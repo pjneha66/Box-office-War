@@ -35,8 +35,8 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 
 ## Build / release
 - [x] Bump version to 48.0 (build.gradle 69, version.json, index meta)
-- [ ] Commit, push `rebuild/overnight`, merge `main` if green
-- [ ] Tag `v48.0`, let Actions build + sign the APK
-- [ ] Verify APK signature and embedded version, publish download link
+- [x] Commit, push `rebuild/overnight`, merge `main` if green
+- [x] Tag `v48.0`, let Actions build + sign the APK
+- [x] Verify APK signature and embedded version, publish download link
 - [x] Update README (rules, screenshots, run/build/install, APK link)
-- [ ] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`
+- [x] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`

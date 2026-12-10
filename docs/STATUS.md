@@ -1,6 +1,6 @@
 # STATUS — read me first
 
-**STATUS: RELEASING** — all tests green; v48.0 tag/APK release in progress.
+**STATUS: RELEASED** — v48.0 APK published and verified.
 
 | Area | State |
 |---|---|
@@ -8,6 +8,9 @@
 | Full test suite | done, exit 0 (see TEST_REPORT.md) |
 | Packaging/offline parity | done, exit 0 |
 | Mobile 360/390/412 check | done, 0 overflow / 0 small targets / 0 errors |
-| APK v48.0 | building via GitHub Actions |
+| APK v48.0 | released, signed, verified |
 
-Blockers: none. See `docs/NEEDS_ME.md` if that changes.
+Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.0
+
+Blockers: none. See `docs/NEEDS_ME.md` for anything that needs you (currently
+only the optional on-device install smoke test, described in MORNING_REPORT.md).
