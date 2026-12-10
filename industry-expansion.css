@@ -1,10 +1,10 @@
 /* Industry Expansion Desk — scoped strategy workspace */
-.industry-desk{--id-bg:#102321;--id-panel:#152c2a;--id-line:#36524c;--id-text:#f2edda;--id-muted:#a8b9ad;--id-gold:#edc47c;color:var(--id-text);display:grid;gap:22px;max-width:1600px;margin:0 auto;font-family:system-ui,sans-serif}
+.industry-desk{--id-bg:var(--surface-1);--id-panel:var(--surface-2);--id-line:var(--line-2);--id-text:var(--text-1);--id-muted:var(--text-2);--id-gold:var(--accent-strong);color:var(--text-1);display:grid;gap:22px;max-width:1600px;margin:0 auto;font-family:system-ui,sans-serif}
 .industry-desk *{box-sizing:border-box}
-.industry-hero{display:flex;align-items:center;justify-content:space-between;gap:28px;padding:clamp(22px,4vw,42px);background:radial-gradient(ellipse at 78% 12%,#344e4059,transparent 38%),linear-gradient(118deg,#192e2b,#101d20 68%);border:1px solid var(--id-line);border-radius:5px;box-shadow:0 16px 44px #0002}
+.industry-hero{display:flex;align-items:center;justify-content:space-between;gap:28px;padding:clamp(22px,4vw,42px);background:radial-gradient(ellipse at 78% 12%,var(--surface-1),transparent 38%),linear-gradient(118deg,#192e2b,#101d20 68%);border:1px solid var(--id-line);border-radius:5px;box-shadow:0 16px 44px var(--shadow)}
 .industry-hero h2{margin:9px 0 10px;font:500 clamp(28px,3.8vw,42px)/1.1 Georgia,serif;letter-spacing:-.5px}
 .industry-hero p,.industry-section-head p{max-width:70ch;margin:0;color:var(--id-muted);font-size:12px;line-height:1.75}
-.industry-hero-stat{min-width:175px;padding:15px 18px;border-left:1px solid #edc47c45;display:grid;gap:6px;text-align:right}
+.industry-hero-stat{min-width:175px;padding:15px 18px;border-left:1px solid var(--accent-wash);display:grid;gap:6px;text-align:right}
 .industry-hero-stat small,.industry-kpi small{font:700 9px/1.5 ui-monospace,monospace;letter-spacing:1.5px;color:#b9bd9a}
 .industry-hero-stat b{font:500 38px/1 Georgia,serif;color:var(--id-gold)}
 .industry-hero-stat b span,.industry-kpi b span{font:12px system-ui;color:var(--id-muted);margin-left:4px}

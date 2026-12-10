@@ -1,9 +1,9 @@
 /* Welcome owns its palette from first paint. Saved in-game themes do not style it.
    No asynchronous style injection, animation or global game-theme overrides. */
 #startScreen.start-screen {
- --welcome-bg:#111019; --welcome-panel:#171520; --welcome-input:#201d2c;
- --welcome-border:#3a324a; --welcome-text:#fbf4f1; --welcome-muted:#c1b7ce;
- --welcome-accent:#ffd9be; --welcome-selected:#2a2539;
+ --welcome-bg:var(--surface-0); --welcome-panel:var(--surface-2); --welcome-input:var(--surface-4);
+ --welcome-border:var(--line-2); --welcome-text:var(--text-1); --welcome-muted:var(--text-2);
+ --welcome-accent:var(--accent-strong); --welcome-selected:var(--surface-3);
  --bg:var(--welcome-bg); --text:var(--welcome-text); --dim:var(--welcome-muted); --dim2:var(--welcome-muted);
  --gold:var(--welcome-accent); --gold2:var(--welcome-accent); --blue:var(--welcome-muted); --green:var(--welcome-text);
  background:var(--welcome-bg)!important; color:var(--welcome-text)!important;

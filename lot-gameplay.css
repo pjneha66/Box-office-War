@@ -1,19 +1,16 @@
 /* Gameplay layer: flat, restrained chrome; the campus is the primary view. */
-.studiolot-viewport { background:#263b36; isolation:isolate; font-family:system-ui,sans-serif; }
-.studiolot-viewport .kairo-top-bar,.studiolot-viewport .kairo-bottom-deck { background:#19292f!important; border:0!important; box-shadow:none!important; border-radius:0!important; gap:8px; }
-.studiolot-viewport button { min-height:44px; min-width:44px; background:#30434b!important; color:#f3ead7!important; border:1px solid #56666a!important; border-radius:4px!important; box-shadow:none!important; text-shadow:none!important; animation:none!important; transform:none!important; font:600 12px system-ui!important; padding:8px 10px!important; }
-.studiolot-viewport button:hover,.studiolot-viewport button:focus-visible { background:#496069!important; outline:2px solid #edce7d; outline-offset:-2px; }
-.studiolot-viewport .kairo-nav-tab.active { border-bottom:3px solid #edce7d!important; }
+.studiolot-viewport { background:var(--surface-1); isolation:isolate; font-family:system-ui,sans-serif; }
+.studiolot-viewport .kairo-top-bar,.studiolot-viewport .kairo-bottom-deck { background:var(--surface-2)!important; border:0!important; box-shadow:none!important; border-radius:0!important; gap:8px; }
+.studiolot-viewport button { min-height:var(--ctl-h)!important; min-width:44px; background:var(--surface-4)!important; color:var(--text-1)!important; border:1px solid var(--line-2)!important; border-radius:var(--r-sm)!important; box-shadow:none!important; text-shadow:none!important; animation:none!important; transform:none!important; font:600 var(--text-sm)/1 var(--font-sans)!important; padding:8px 10px!important; }
+.studiolot-viewport button:hover,.studiolot-viewport button:focus-visible { background:var(--surface-3)!important; outline:2px solid var(--accent-strong); outline-offset:-2px; }
+.studiolot-viewport .kairo-nav-tab.active { border-bottom:3px solid var(--accent-strong)!important; }
 .studiolot-viewport .subtab-pixel-icon { width:24px; height:24px; object-fit:contain; }
 .studiolot-viewport .itch-hud-stat { background:none!important; box-shadow:none!important; border:0!important; }
 .studiolot-viewport .lbl { color:#b9c7c6!important; font-size:10px; }
 .studiolot-viewport .val { color:#f3ead7!important; font-size:13px; }
 #lotStatus { position:absolute; left:12px; bottom:76px; z-index:12; background:#19292f; color:#eee5d2; padding:7px 10px; font-size:12px; max-width:min(580px,85%); pointer-events:none; }
-.lot-inspector { background:#19292f; color:#f3ead7; padding:16px; border:1px solid #8b9a91; border-radius:5px; width:270px; max-height:calc(100dvh - 180px); overflow:auto; font-size:13px; }
-.lot-inspector strong { display:block; font-size:16px; }
-.lot-inspector p { color:#c7d2cf; margin:10px 0; }
-.lot-inspector button,.lot-inspector select { width:100%; margin-top:8px; }
-.lot-inspector select { min-height:44px; background:#30434b; color:#fff; font:inherit; }
+#lotStatus { position:absolute; left:12px; bottom:76px; z-index:12; background:var(--surface-2); color:var(--text-1); padding:7px 10px; font-size:12px; max-width:min(580px,85%); pointer-events:none; border:1px solid var(--line-2); border-radius:var(--r-sm); }
+.lot-inspector { background:var(--surface-2); color:var(--text-1); padding:16px; border:1px solid var(--line-2); border-radius:var(--r-sm); width:270px; max-height:calc(100dvh - 180px); overflow:auto; font-size:13px; }
 #lotPaletteRoot .palette-bar { flex-wrap:wrap; max-width:min(560px,85vw); background:#19292f!important; border:1px solid #8b9a91!important; }
 #btnToggleStats { display:none; } /* Legacy synthetic quality scoreboard, not management data. */
 .studiolot-viewport .kairo-top-bar { flex-wrap:wrap; }
@@ -164,9 +161,9 @@ body::before,body::after { display:none!important; }
 .people-footer>span { color:#a5b3a4; font:11px/1.5 system-ui; }
 @media(max-width:760px){.people-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.lot-people{padding:0 0 12px}.people-card{gap:9px;padding:12px 8px;}}
 @media(max-width:460px){.people-grid{grid-template-columns:1fr}.people-card{min-height:118px}.lot-people h2{font-size:26px}}
-#modalRoot .modal:has(.lot-people) { background:#192e33!important; border:1px solid #6e8271!important; border-top:3px solid #c3aa72!important; border-radius:3px!important; box-shadow:none!important; }
-#modalRoot .modal:has(.lot-people) .modal-head { background:#20393c!important; border-bottom:1px solid #50675c!important; color:#bfcdb6; font:650 11px/1.5 system-ui; letter-spacing:1.4px; }
-#modalRoot .modal-veil:has(.lot-people) { backdrop-filter:none!important; background:#091416e8!important; }
+#modalRoot .modal:has(.lot-people) { background:var(--surface-1); border:1px solid var(--line-2); border-top:3px solid var(--accent-strong); border-radius:3px!important; box-shadow:none!important; }
+#modalRoot .modal:has(.lot-people) .modal-head { background:var(--surface-2); border-bottom:1px solid var(--line-2); color:var(--text-2); font:650 11px/1.5 system-ui; letter-spacing:1.4px; }
+#modalRoot .modal-veil:has(.lot-people) { backdrop-filter:none!important; background:var(--surface-0)!important; }
 
 #modalRoot .modal:has(.lot-people), #modalRoot .modal-veil:has(.lot-people) { animation:none!important; transition:none!important; opacity:1!important; }
 /* Department pass: the same restrained pixel-tycoon finish as Story. */
