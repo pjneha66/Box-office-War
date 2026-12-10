@@ -2184,7 +2184,7 @@ const SECTION_EMOJIS = {
   dashboard: { overview: "🏠", actions: "🗂️", slate: "🎬", macro: "📈" },
   studio: { lot: "🏢", csuite: "👔", board: "♟️", operations: "👥", crisis: "🛡️", heritage: "🏛️", industry: "🎞️", nextwave: "🌊" },
   develop: { scripts: "📝", pitch: "🎬", demographics: "👥", creativity: "🎨", ip: "🔑", talent: "🌟", combos: "🧩", tax: "📍" },
-  boxoffice: { chart: "📊", chains: "🎟️", plf: "🍿", blitz: "📣", territories: "🌍", awards: "🏆", clash: "📡" },
+  boxoffice: { chart: "📊", chains: "🎟️", plf: "🍿", blitz: "📣", territories: "🌍", awards: "🏆", clash: "📡", events: "🎭", formats: "🔁", physical: "💿" },
   productions: { all: "🎬", pre: "📋", shoot: "🎥", post: "✂️", ready: "✅", dated: "🗓️" },
   ott: { home: "🏠", originals: "🎬", deals: "🤝", sports: "🏟️", market: "🌐" },
   live: { home: "🏠", linear: "📺", shows: "🎭", stream: "📡", events: "🗓️", studio: "🎙️" },

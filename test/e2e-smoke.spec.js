@@ -139,7 +139,7 @@ test("every Studio, Create and Market subtab stays reachable on a narrow phone",
   for (const [tab, attribute, count] of [
     ["studio", "data-studiosub", 8],
     ["develop", "data-devsub", 8],
-    ["boxoffice", "data-bosub", 7]
+    ["boxoffice", "data-bosub", 10]
   ]) {
     await page.locator(`#bottomNav [data-tab="${tab}"]`).click();
     const rail = page.locator(`#view .command-section-nav .command-nav-items [${attribute}]`);
@@ -387,13 +387,19 @@ test("portrait desk and dialog controls fit their rails at 320px", async ({ page
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
   await page.locator("#btnStart").click();
+  // Desk rails scroll horizontally on phones, so a control may start off-rail;
+  // it must still scroll fully into view and stay inside the rail once there.
   const expectRailToFit = async (buttons) => {
     await expect(buttons.first()).toBeVisible();
-    expect(await buttons.evaluateAll(items => items.every(button => {
-      const rail = button.parentElement.getBoundingClientRect();
-      const bounds = button.getBoundingClientRect();
-      return bounds.left >= rail.left - 1 && bounds.right <= rail.right + 1;
-    }))).toBe(true);
+    for (let i = 0, n = await buttons.count(); i < n; i++) {
+      const button = buttons.nth(i);
+      await button.scrollIntoViewIfNeeded();
+      expect(await button.evaluate(el => {
+        const rail = el.parentElement.getBoundingClientRect();
+        const bounds = el.getBoundingClientRect();
+        return bounds.left >= rail.left - 1 && bounds.right <= rail.right + 1;
+      }), `rail control ${i} fits after scrolling`).toBe(true);
+    }
   };
   for (const tab of ["dashboard", "studio", "develop", "boxoffice", "productions", "fans", "ott", "live", "empire", "library", "games", "finance"]) {
     await page.evaluate(tab => switchTab(tab), tab);

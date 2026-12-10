@@ -13,6 +13,8 @@ module.exports = defineConfig({
   },
   use: {
     baseURL,
-    launchOptions: { executablePath: process.env.CHROME_PATH }
+    ...(process.env.CHROME_PATH
+      ? { launchOptions: { executablePath: process.env.CHROME_PATH } }
+      : { channel: "chrome" })
   }
 });

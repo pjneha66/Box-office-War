@@ -7,6 +7,7 @@ resumes the existing save on an Android 15 arm64 emulator.
 |---|---|
 | Pure rules module + tests | done (84 checks) |
 | Full test suite | done, exit 0 (see TEST_REPORT.md) |
+| Playwright mobile e2e | 14/14 passing on system Chrome (`npm run test:e2e`) |
 | Packaging/offline parity | done, exit 0 |
 | Mobile 360/390/412 check | done, 0 overflow / 0 small targets / 0 errors |
 | APK v48.1 | released, signed, verified |
@@ -51,6 +52,13 @@ remaining 36px content controls (Profile, Buy, Invest, filter chips, event
 tiers, industry links) to the system's 44px minimum. Verification: all 69
 sub-tab screens swept clean (0 horizontal overflow, 0 sub-40px targets, 0 page
 errors), suite exit 0, packaging exit 0, mobile audit 14/14 PASS.
+
+E2E suite revived (web only): `@playwright/test` is installed and
+`npm run test:e2e` runs the 14 mobile flows against the system Chrome (or
+`CHROME_PATH`). Two assertions predated the UI passes — the Box Office rail now
+has 10 sections, and desk rails scroll horizontally by design — and the run
+also caught three Box Office sections missing their emoji chip (Events, Formats,
+Physical media), now added. Suite, packaging and mobile audit re-run green.
 
 Android back (fixed, web + native, ships in the next APK): the hardware back
 button now peels one layer per press — an open sheet or dialog closes first

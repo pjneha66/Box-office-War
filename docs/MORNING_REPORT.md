@@ -94,9 +94,9 @@ v48.0 because it needs a new build; tracked as a follow-up.
   `window.bowBack()` in `ui.js` plus an `OnBackPressedCallback` in
   `MainActivity` now close the open sheet first, then return the desk to its
   root, and only then exit. Verified on the emulator; ships in the next APK.
-- **Playwright e2e** (`test/e2e-smoke.spec.js`) did not run: `@playwright/test`
-  is not installed locally. Its flows are covered by the jsdom UI suite plus the
-  Chromium mobile audit and the on-device emulator pass.
+- ~~**Playwright e2e** (`test/e2e-smoke.spec.js`) did not run~~ — later revived:
+  `@playwright/test` is installed and `npm run test:e2e` passes 14/14 on the
+  system Chrome.
 - **Legacy `game/` tree** is still in the repo and still exercised by the desk
   guards; it is no longer shipped in the web bundle or APK. The planned Phase 6.5
   removal was not done tonight (nothing depends on it, but deleting 1,000+ files

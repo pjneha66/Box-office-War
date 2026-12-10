@@ -299,7 +299,7 @@ harnesses. Run `npm run test:rules` for the 84 formula and wiring checks.
 
 The [Release APK workflow](.github/workflows/release-apk.yml) builds and publishes signed Android releases. It packages the portrait app from the repository root and bundles its assets for offline play.
 
-To prepare the web bundle for v48.0, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v48.0) and run:
+To prepare the web bundle for v48.1, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v48.1) and run:
 
 ```bash
 node apk/build-www.js --rebuild
@@ -315,11 +315,11 @@ npx serve .        # or: python3 -m http.server 8080
 ```
 
 Install the signed phone build from the
-[v48.0 release](https://github.com/pjneha66/Box-office-War/releases/tag/v48.0):
-download `BoxOfficeWar-48.0.apk` on the device and allow install from the
+[v48.1 release](https://github.com/pjneha66/Box-office-War/releases/tag/v48.1):
+download `BoxOfficeWar-48.1.apk` on the device and allow install from the
 browser/file manager. The app is portrait-locked, runs fully offline, and keeps
 saves in local storage. It updates over earlier releases without losing saves
-(versionCode 69).
+(versionCode 70).
 
 Build the APK yourself:
 
@@ -330,6 +330,14 @@ npm run apk         # node apk/build-www.js --rebuild && cap sync android && gra
 
 A release keystore is required for signing; CI reads it from
 `ANDROID_KEYSTORE_BASE64` and related secrets (never commit keystores).
+
+## Tests
+
+- `npm test` — rules module, engine wiring, jsdom UI flows and the guard suites
+- `npm run test:e2e` — 14 Playwright flows at 320–390 px; uses your installed
+  Google Chrome (falls back to `CHROME_PATH` when set)
+- `npm run test:packaging` — web/APK asset parity, original art and offline
+  precache manifest
 
 ## Screenshots & development tooling
 

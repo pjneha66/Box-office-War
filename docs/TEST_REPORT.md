@@ -75,7 +75,7 @@ viewport at every size).
 
 ## Not run here
 
-- Playwright e2e (`test/e2e-smoke.spec.js`): `@playwright/test` is not installed
-  in this environment. The jsdom UI suite and the Chromium mobile audit cover
-  the same flows.
+- ~~Playwright e2e (`test/e2e-smoke.spec.js`): `@playwright/test` is not
+  installed~~ — later revived: `npm run test:e2e` runs all 14 flows on the
+  system Chrome and passes. See `docs/STATUS.md`.
 - Gradle APK assembly: left to GitHub Actions (signed keystore secrets).

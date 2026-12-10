@@ -31,8 +31,9 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Run packaging/offline test (`test:packaging`)
 - [x] On-device emulator check: install, launch, new career, week advance,
       force-stop + save resume (Android 15 arm64)
-- [~] Playwright mobile e2e (`test/e2e-smoke.spec.js`) — not installed; replaced
-      by jsdom UI suite + Chromium mobile audit
+- [x] Playwright mobile e2e (`test/e2e-smoke.spec.js`) — installed
+      `@playwright/test`, runs on system Chrome, 14/14 passing; stale Box Office
+      section count and scroll-rail assertions updated
 - [x] Record results in `docs/TEST_REPORT.md`
 
 ## Build / release
@@ -42,6 +43,14 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Verify APK signature and embedded version, publish download link
 - [x] Update README (rules, screenshots, run/build/install, APK link)
 - [x] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`
+
+## E2E suite revived (post v48.1)
+- [x] `@playwright/test` dev dependency; `npm run test:e2e` uses system Chrome
+      (`channel: "chrome"` or `CHROME_PATH`)
+- [x] Box Office subtab count 7 → 10; rail assertions allow the by-design
+      horizontal scroll (each control must scroll fully into view)
+- [x] Added missing section emojis for Events, Formats and Physical media
+- [x] 14/14 e2e flows pass; suite, packaging and mobile audit re-run green
 
 ## Android back fix (post v48.1, ships next APK)
 - [x] Root cause: Capacitor 8 `BridgeActivity` has no back interception; back

@@ -1,7 +1,7 @@
 {
   "name": "box-office-war",
   "version": "48.1.0",
-  "description": "A realistic movie-business simulation game that runs in any browser \u2014 phone, tablet, or PC. No installs, no dependencies, no server: pure HTML/CSS/JS, works offline (just open index.html).",
+  "description": "A realistic movie-business simulation game that runs in any browser — phone, tablet, or PC. No installs, no dependencies, no server: pure HTML/CSS/JS, works offline (just open index.html).",
   "main": "data.js",
   "directories": {
     "test": "test"
@@ -33,6 +33,7 @@
     "test:rebuild:ui": "node test/rebuild-ui.mjs",
     "test:rehome": "node test/rehome-tabs.mjs",
     "test:packaging": "node apk/build-www.js && node test/lot-packaging.cjs",
+    "test:e2e": "playwright test -c test/playwright.config.cjs",
     "test:lot:departments": "node test/lot-departments-browser.cjs",
     "test:lot:performance": "node test/lot-performance.cjs",
     "art:furniture": "node scripts/build-furniture-atlas.cjs",
@@ -75,6 +76,7 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@sparticuz/chromium": "^153.0.0",
     "jsdom": "^30.1.3",
     "puppeteer-core": "^25.16.0",
