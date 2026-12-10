@@ -52,7 +52,15 @@ tiers, industry links) to the system's 44px minimum. Verification: all 69
 sub-tab screens swept clean (0 horizontal overflow, 0 sub-40px targets, 0 page
 errors), suite exit 0, packaging exit 0, mobile audit 14/14 PASS.
 
-Known follow-up: Android back exits the app instead of closing the open sheet
-first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
+Android back (fixed, web + native, ships in the next APK): the hardware back
+button now peels one layer per press — an open sheet or dialog closes first
+(locked decision dialogs consume the press without dismissing), then the current
+desk returns to its root section, and only at a desk root does the Activity
+finish. `window.bowBack()` in `ui.js` holds the layer logic; `MainActivity`'s
+`OnBackPressedCallback` calls it through `evaluateJavascript` and only lets the
+default handler run when it returns false. Verified by a jsdom step
+(`android back: sheet first, then desk root, then exit`) and a full on-device
+chain on the `praha_test` Android 15 emulator (More sheet → Inbox sheet →
+Mega-chains → Theatrical chart root → launcher). No crashes, saves safe.
 
 Blockers: none.

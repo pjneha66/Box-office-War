@@ -603,6 +603,65 @@ function closeModal(triggerEl){
   $("#modalRoot").innerHTML="";
   announceSR("Dialog closed.");
 }
+
+/* ── Android hardware back ────────────────────────────────────────────────
+   MainActivity's back dispatcher calls window.bowBack(). Each press peels
+   one layer: the open sheet/dialog first, then a desk back to its root
+   section. Returning false lets the Activity finish (exit the app). */
+function bowBackToRootSub(){
+  switch(TAB){
+    case "dashboard":
+      if(DASHBOARD_SUB==="overview") return false;
+      DASHBOARD_SUB="overview"; render(); return true;
+    case "studio":
+      if(STUDIO_SUB==="lot") return false;
+      STUDIO_SUB="lot"; render(); return true;
+    case "develop":
+      if(DEVELOP_SUB==="scripts") return false;
+      DEVELOP_SUB="scripts"; render(); return true;
+    case "boxoffice":
+      if(BOXOFFICE_SUB==="chart") return false;
+      BOXOFFICE_SUB="chart"; render(); return true;
+    case "ott":
+      if(OTT_SUB==="home") return false;
+      OTT_SUB="home"; render(); return true;
+    case "live":
+      if(liveSub()==="home") return false;
+      G.live.activeSub="home"; G.live.subTab="home"; render(); return true;
+    case "empire":
+      if(empireSub()==="home") return false;
+      if(typeof ensureEmpireState==="function") ensureEmpireState(G);
+      else G.empire=G.empire||{subTab:"home",activeSub:"home"};
+      G.empire.subTab="home"; G.empire.activeSub="home";
+      if(typeof saveGame==="function") saveGame();
+      render(); return true;
+    case "library":
+      if(librarySub()==="overview") return false;
+      librarySet({sub:"overview"}); return true;
+    case "games":
+      if(gamesSub()==="overview") return false;
+      gamesSetSub("overview"); return true;
+    case "finance":
+      if(financeSub()==="ledger") return false;
+      financeSet({sub:"ledger"}); return true;
+  }
+  return false;
+}
+window.bowBack=function(){
+  try{
+    const veil=document.querySelector("#modalRoot .modal-veil");
+    if(veil){
+      // Locked dialogs are a pending studio decision; Escape and the backdrop
+      // are inert for them, so back must be too.
+      if(veil.dataset.locked==="true") return true;
+      const x=veil.querySelector(".modal-x");
+      if(x) x.click(); else closeModal();
+      return true;
+    }
+    if(bowBackToRootSub()) return true;
+  }catch(e){}
+  return false;
+}
 function openCommandPalette(){
   let h = "<h3>⌨️ Command Palette</h3>";
   h += "<input type='text' id='cmdInput' placeholder='Search tabs or actions (Studio, Films, OTT, Greenlight)...' style='width:100%;padding:10px 12px;border-radius:10px;background:#0b0f18;border:1px solid var(--line2);color:var(--text);font-size:14px;margin-bottom:12px' autofocus>";

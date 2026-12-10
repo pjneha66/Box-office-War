@@ -43,6 +43,18 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Update README (rules, screenshots, run/build/install, APK link)
 - [x] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`
 
+## Android back fix (post v48.1, ships next APK)
+- [x] Root cause: Capacitor 8 `BridgeActivity` has no back interception; back
+      finished the Activity with sheets/subtabs open
+- [x] `window.bowBack()` in `ui.js`: sheet/dialog → desk root → exit; locked
+      decision dialogs consume the press without dismissing
+- [x] `OnBackPressedCallback` in `MainActivity` calls `bowBack()` via
+      `evaluateJavascript`, with a pending flag against double presses
+- [x] jsdom step `android back: sheet first, then desk root, then exit`
+- [x] Suite exit 0, packaging exit 0, offline cache `bow-v140-cache`
+- [x] Emulator chain: More sheet → Inbox sheet → Mega-chains → chart root →
+      launcher (saves intact)
+
 ## v48.1 release (UI passes 1–4)
 - [x] Bump version to 48.1 (build.gradle 70, version.json, index meta, asset queries)
 - [x] Advance offline cache to `bow-v139-cache`

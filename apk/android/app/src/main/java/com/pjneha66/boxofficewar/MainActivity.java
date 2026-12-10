@@ -2,6 +2,9 @@ package com.pjneha66.boxofficewar;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.webkit.WebView;
+
+import androidx.activity.OnBackPressedCallback;
 
 import com.getcapacitor.BridgeActivity;
 
@@ -26,5 +29,33 @@ public class MainActivity extends BridgeActivity {
     } catch (Exception e) {
       // never block startup over cache hygiene
     }
+
+    // Back peels one UI layer in the web app — an open sheet first, then a
+    // desk back to its root section — and only finishes the Activity when
+    // window.bowBack() reports nothing left to close.
+    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+      private boolean pending = false;
+
+      @Override
+      public void handleOnBackPressed() {
+        WebView webView = (bridge != null) ? bridge.getWebView() : null;
+        if (webView == null) {
+          setEnabled(false);
+          getOnBackPressedDispatcher().onBackPressed();
+          return;
+        }
+        if (pending) return;
+        pending = true;
+        webView.evaluateJavascript(
+            "(window.bowBack && window.bowBack()) ? 'handled' : 'exit'",
+            result -> {
+              pending = false;
+              if (result == null || !result.contains("handled")) {
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+              }
+            });
+      }
+    });
   }
 }

@@ -90,9 +90,10 @@ v48.0 because it needs a new build; tracked as a follow-up.
 
 ## What is not done / known gaps
 
-- **Android back button** is not intercepted: back at a tab or with the More
-  sheet open exits to the launcher. Needs a small native back handler; not
-  released in v48.0.
+- ~~**Android back button** is not intercepted~~ — fixed after v48.1:
+  `window.bowBack()` in `ui.js` plus an `OnBackPressedCallback` in
+  `MainActivity` now close the open sheet first, then return the desk to its
+  root, and only then exit. Verified on the emulator; ships in the next APK.
 - **Playwright e2e** (`test/e2e-smoke.spec.js`) did not run: `@playwright/test`
   is not installed locally. Its flows are covered by the jsdom UI suite plus the
   Chromium mobile audit and the on-device emulator pass.

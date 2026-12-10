@@ -997,6 +997,37 @@ step("v32.6 itch.io assets expansion suite verification", ()=>{
   window.eval("closeModal();G.projects=G.projects.filter(p=>p.id!==9911);");
 });
 
+step("android back: sheet first, then desk root, then exit", ()=>{
+  if(typeof window.bowBack!=="function") throw new Error("window.bowBack is not exposed for the Android back dispatcher");
+
+  // A desk section returns to its root before the app may exit.
+  window.eval("switchTab('studio'); STUDIO_SUB='lot'; render();");
+  click($("[data-studiosub='operations']"));
+  if(window.eval("STUDIO_SUB")!=="operations") throw new Error("studio did not enter the operations section");
+  if(window.eval("window.bowBack()")!==true) throw new Error("back did not consume the subtab press");
+  if(window.eval("STUDIO_SUB")!=="lot") throw new Error("back did not return studio to its root section");
+  if(window.eval("window.bowBack()")!==false) throw new Error("back must report exit at the desk root");
+
+  // An open sheet closes before the subtab changes, and the next press exits.
+  window.eval("moreSheet()");
+  if(!$("#modalRoot .modal-veil")) throw new Error("more sheet did not open");
+  if(window.eval("window.bowBack()")!==true) throw new Error("back did not consume the sheet press");
+  if($("#modalRoot .modal-veil")) throw new Error("back did not close the more sheet");
+
+  // A locked dialog is a pending decision: back is consumed but must not dismiss it.
+  window.eval("openModal('<h3>Decision</h3><p>Pick one.</p>',{locked:true,noX:true})");
+  if(window.eval("window.bowBack()")!==true) throw new Error("back was not consumed by the locked dialog");
+  if(!$("#modalRoot .modal-veil")) throw new Error("back dismissed a locked decision dialog");
+  window.eval("closeModal()");
+
+  // Save-backed desks route through their own setters.
+  window.eval("switchTab('finance'); render();");
+  click($("[data-finsub='deals']"));
+  if(window.eval("financeSub()")!=="deals") throw new Error("finance did not enter the deals section");
+  if(window.eval("window.bowBack()")!==true) throw new Error("back did not consume the finance subtab press");
+  if(window.eval("financeSub()")!=="ledger") throw new Error("back did not return finance to the ledger");
+});
+
 console.log("");
 if(errors.length){ console.log("ERRORS:"); errors.forEach(e=>console.log(" -", e)); process.exit(1); }
 console.log("UI TEST PASSED ✅");
