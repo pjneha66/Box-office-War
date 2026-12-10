@@ -14,6 +14,12 @@ on an Android 15 arm64 emulator.
 
 Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.0
 
+Post-release (web only, commit `1a69e26`): Home/Create declutter — toasts
+capped at 2 main events + inbox summary (max 3 on screen), single-row nav and
+genre scrollers. Full suite, packaging and mobile audit re-run green; live on
+web via the network-first `?v=` strategy. The v48.0 APK does not include this
+pass; a new build would be needed to ship it to Android.
+
 Known follow-up: Android back exits the app instead of closing the open sheet
 first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
 
