@@ -2363,7 +2363,7 @@ function commandDevelopAudience(){
   }).join(""):`<div class="command-empty"><b>Audience model unavailable.</b><small>The demographics engine did not load.</small></div>`;
   const dial=(last&&last.dialData&&last.dialData.length)?`<div class="develop-dial">${last.dialData.map(d=>`<div><b>${d.score}%</b><i style="height:${clamp(d.score,10,100)}%"></i><small>${esc(String(d.timestamp).split(" ")[0])}</small></div>`).join("")}</div>`:`<div class="command-empty"><b>No dial curve on file.</b><small>Run a screening to plot the minute-by-minute focus-group reaction.</small></div>`;
   return `<section class="command-deck command-develop">
-    ${developHead("02 / AUDIENCE LAB","Test the film before the public does.",`Focus-group your active slate across four audience quadrants, then send in a script doctor if the third act sags.`)}
+    ${developHead("02 / AUDIENCE LAB","Test the film before the public does.",`Focus-group your slate across four quadrants, then send in a script doctor if act three sags.`)}
     <div class="command-telemetry">${commandMetric("LAST SCREENED",last?esc(last.projectTitle):"None yet",last?"Most recent dial test":"Run your first test below")}${commandMetric("CRITICS SCORE",last?last.criticsScore+"%":"—",last&&last.certifiedFresh?"Certified fresh":"Awaiting a screening")}${commandMetric("AUDIENCE SCORE",last?last.audienceScore+"%":"—","Popcornmeter estimate")}${commandMetric("STRONGEST QUADRANT",best?esc(best.q.name):"—",best?best.score+"% affinity":"No dial data")}</div>
     <div class="develop-lead">
       <section class="develop-brief">
@@ -2729,7 +2729,7 @@ function commandDevelopCombos(){
     return `<section class="develop-combo-genre"><header><span>${DATA.GENRES[g].emoji}</span><h3>${esc(DATA.GENRES[g].name)}</h3><b>${chips.length} / ${themes.length}</b></header><div class="develop-combo-chips">${chips.map(c=>`<span class="develop-combo ${c.state}" title="${esc(c.th.name)} — ${c.state==="love"?"great match (+5 quality, +8% opening)":c.state==="clash"?"clash (−4 quality)":"not yet discovered"}"><b>${c.th.emoji||"#"}</b><span>${esc(c.th.name)}</span><i>${c.state==="love"?"★":c.state==="clash"?"✕":"?"}</i></span>`).join("")}</div></section>`;
   }).join("");
   return `<section class="command-deck command-develop">
-    ${developHead("06 / COMBOS CODEX","Learn what your audience rewards.",`Genre × theme chemistry is discovered by releasing films. The codex records every pairing your studio has proved.`)}
+    ${developHead("06 / COMBOS CODEX","Learn what your audience rewards.",`Genre × theme chemistry is discovered by releasing films. The codex records what you prove.`)}
     <div class="command-telemetry">${commandMetric("DISCOVERED",love+clash+" / "+total,"Pairings on record")}${commandMetric("GREAT MATCHES",love,"+5 quality · +8% opening")}${commandMetric("CLASHES",clash,"−4 quality")}${commandMetric("UNDISCOVERED",unknown,"Ship a film to reveal")}</div>
     <div class="develop-progress"><div><span style="width:${total?clamp((love+clash)/total*100,0,100):0}%"></span></div><small>${love+clash} of ${total} pairings discovered · ${Math.round(total?((love+clash)/total*100):0)}% of the codex</small></div>
     <div class="develop-filters" role="group" aria-label="Filter combos">${filters.map(([k,label,n])=>`<button data-combo-filter="${k}" class="${DEVELOP_COMBO_FILTER===k?"active":""}" aria-pressed="${DEVELOP_COMBO_FILTER===k}">${label} <b>${n}</b></button>`).join("")}</div>
@@ -4767,7 +4767,7 @@ function backlotScene(){
 function produceHead(){
   const w=woyOf(G.week), m=DATA.seasonOf(w);
   const dateBadge=`<div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div>`;
-  return `<header class="command-heading"><div><span class="command-edition">PRODUCTION OFFICE / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">02 / THE LOT</span><h1>From set to screen</h1><p>Physical production, post, and the handoff to distribution. Every dollar burns weekly; every week moves a film closer to the marquee.</p></div>${dateBadge}</header>`;
+  return `<header class="command-heading"><div><span class="command-edition">PRODUCTION OFFICE / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">02 / THE LOT</span><h1>From set to screen</h1><p>Production, post and the handoff to distribution — every week moves a film closer to the marquee.</p></div>${dateBadge}</header>`;
 }
 function produceTelemetry(){
   const inProd=inProdProjects(), ready=readyProjects();
@@ -5750,16 +5750,16 @@ const BOXOFFICE_SECTIONS = [
   ["physical","Physical media"]
 ];
 const BOXOFFICE_COPY = {
-  chart: ["03 / THE WEEKEND","What the town is paying to see","Every screen reports on Monday morning. This is who won the weekend, who is still earning, and where your own runs stand against the town."],
-  chains: ["03 / SCREENS","The circuits decide how wide you open","Five chains hold most of the domestic screens. Booking relations set your print count; court them before the next date, not after."],
-  plf: ["03 / PREMIUM","Large format is where the margin lives","IMAX and Dolby screens carry ticket surcharges and concession splits. Master the deliverables and the premium run pays for itself."],
-  blitz: ["03 / CAMPAIGN","Marketing is a spend curve, not a switch","Outdoor, digital, radio and premieres each buy a different kind of attention. Pace the blitz against the corridor you actually dated."],
-  territories: ["03 / TERRITORIES","Where the money crosses borders","Regional splits, local audience scores and city-level grosses. A strong domestic run still only tells half of the story."],
-  awards: ["03 / SEASON","Awards are a second release","Bodies and festivals run on their own calendar. A campaign that lands in the right week reopens a picture that already closed."],
-  clash: ["03 / COLLISION","Read the corridor before you date","Twelve weekends of seasonality, holidays and rival slates. Two tentpoles on one date costs both of them screens."],
-  events: ["03 / EVENT CINEMA","One-night shows in your chains","Concerts, opera, live sports and comedy screened theatrically. License fee up front, you set the ticket price — weather and chain taste decide the house."],
-  formats: ["03 / FORMAT RIGHTS","Package hits as remakes","Sell closed library hits as script-bible formats to foreign studios. Upfront fee, plus backend royalties when a remake beats the original."],
-  physical: ["03 / PHYSICAL MEDIA","Press runs after theaters","DVD/Blu-ray and Collector's Editions with sell-through tails — press run up front, revenue trickles in weekly."]
+  chart: ["03 / THE WEEKEND","What the town is paying to see","Every screen reports on Monday morning — who won the weekend, and where your runs stand."],
+  chains: ["03 / SCREENS","The circuits decide how wide you open","Five chains hold most domestic screens. Court booking relations before the date, not after."],
+  plf: ["03 / PREMIUM","Large format is where the margin lives","IMAX and Dolby screens carry surcharges and concession splits. Master the deliverables."],
+  blitz: ["03 / CAMPAIGN","Marketing is a spend curve, not a switch","Outdoor, digital, radio and premieres buy different attention. Pace spend against your date."],
+  territories: ["03 / TERRITORIES","Where the money crosses borders","Regional splits, local scores and city grosses — a domestic run is only half the story."],
+  awards: ["03 / SEASON","Awards are a second release","Bodies and festivals keep their own calendar. The right week reopens a closed picture."],
+  clash: ["03 / COLLISION","Read the corridor before you date","Twelve weekends of seasonality and rivals. Two tentpoles on one date cost both screens."],
+  events: ["03 / EVENT CINEMA","One-night shows in your chains","Concerts, sports and comedy on your screens. Upfront fee, you set the price."],
+  formats: ["03 / FORMAT RIGHTS","Package hits as remakes","Sell library hits as script-bible formats. Upfront fee plus backend royalties."],
+  physical: ["03 / PHYSICAL MEDIA","Press runs after theaters","DVD/Blu-ray and Collector's Editions — press run up front, revenue trickles weekly."]
 };
 function boxOfficeHead(){
   const w=woyOf(G.week), m=DATA.seasonOf(w);
@@ -6649,11 +6649,11 @@ function financeHead(){
   /* A brand-new career has no weekly snapshots yet — say so instead of
      claiming a profit on a window of zero weeks. */
   const verdict = !t ? "The ledger module did not load."
-    : t.weeks===0 ? "No weekly ledger recorded yet — the first snapshot lands when you advance a week."
+    : t.weeks===0 ? "No weekly ledger yet — advance a week to record the first snapshot."
     : t.P>0 ? "Profitable across the trailing "+t.weeks+" week"+(t.weeks===1?"":"s")+"."
     : t.P<0 ? "Loss-making across the trailing "+t.weeks+" week"+(t.weeks===1?"":"s")+"."
     : "Flat across the trailing "+t.weeks+" week"+(t.weeks===1?"":"s")+".";
-  return `<header class="command-heading"><div><span class="command-edition">TREASURY DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">LEDGER / CAPITAL / FORECAST / EQUITY / DEALS</span><h1>Follow the money.</h1><p>${esc(verdict)} Every figure below is read from the weekly ledger the engine actually writes — categories, commitments and rates included. Nothing on this desk is estimated for effect.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
+  return `<header class="command-heading"><div><span class="command-edition">TREASURY DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">LEDGER / CAPITAL / FORECAST / EQUITY / DEALS</span><h1>Follow the money.</h1><p>${esc(verdict)} Read straight from the weekly ledger.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
 }
 function financeNav(){
   const active=financeSub(), secs=financeSections();
@@ -7076,7 +7076,7 @@ function viewFinance(){
 /* If finance-desk.js failed to load the tab must still say something true
    rather than throwing inside the render boundary. */
 function financeHeadLegacyFallback(){
-  return `<header class="command-heading"><div><span class="command-edition">TREASURY DESK</span><span class="command-eyebrow">MODULE MISSING</span><h1>The treasury desk did not load.</h1><p>finance-desk.js is missing from this build, so the ledger cannot be read. Your save is untouched — reload the page, and if it persists the file needs to be restored to the script list in index.html.</p></div></header>`+
+  return `<header class="command-heading"><div><span class="command-edition">TREASURY DESK</span><span class="command-eyebrow">MODULE MISSING</span><h1>The treasury desk did not load.</h1><p>finance-desk.js is missing from this build. Your save is safe — reload; if it persists, restore the file in index.html.</p></div></header>`+
     financeEmpty("Ledger offline","No financial data can be shown until the module loads.",`<div class="finance-filter-row"><button class="produce-ghost" onclick="location.reload()">Reload</button></div>`);
 }
 
@@ -8431,7 +8431,7 @@ function libraryFilteredSeries(){
 /* ── shell ── */
 function libraryHead(){
   const w=woyOf(G.week), m=DATA.seasonOf(w);
-  return `<header class="command-heading"><div><span class="command-edition">LIBRARY DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">CATALOGUE / RIGHTS / RESTORATION / ARCHIVE</span><h1>The studio catalogue.</h1><p>Every title you own and where it lives — theatrical runs, licences, your own platform, the physical line and the restoration lab. A title enters the catalogue once it has played somewhere.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
+  return `<header class="command-heading"><div><span class="command-edition">LIBRARY DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">CATALOGUE / RIGHTS / RESTORATION / ARCHIVE</span><h1>The studio catalogue.</h1><p>Every title you own and where it lives — theatrical, licences, streaming, physical, restoration.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
 }
 function libraryNav(){
   const active=librarySub();
@@ -8929,7 +8929,7 @@ function foundGameStudio() {
 /* ── shell ── */
 function gamesHead() {
   const w = woyOf(G.week), m = DATA.seasonOf(w);
-  return `<header class="command-heading"><div><span class="command-edition">GAME STUDIO DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">DEVELOP / CATALOG / STAFF / CONTRACTS / AWARDS / HARDWARE</span><h1>Ship the next classic.</h1><p>Plan a title, shepherd it through Alpha → Beta → Master → Debug, squash bugs into research data, and launch to a four-critic review out of 40.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2, "0")}</b><small>${esc(m.month)}</small></div></header>`;
+  return `<header class="command-heading"><div><span class="command-edition">GAME STUDIO DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">DEVELOP / CATALOG / STAFF / CONTRACTS / AWARDS / HARDWARE</span><h1>Ship the next classic.</h1><p>Ship a title from Alpha → Beta → Master → Debug to a four-critic review out of 40.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2, "0")}</b><small>${esc(m.month)}</small></div></header>`;
 }
 function gamesNav() {
   const active = gamesSub();
@@ -9517,7 +9517,7 @@ function empireNav(){
 /* ── v35.0 EMPIRE DESK shell — head, telemetry and produce-panel surfaces ── */
 function empireHead(){
   const w=woyOf(G.week), m=DATA.seasonOf(w);
-  return `<header class="command-heading"><div><span class="command-edition">EMPIRE DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">FRANCHISES / UNIVERSES / DIVISIONS / ENDGAME CROWN</span><h1>The empire command desk.</h1><p>Franchises, shared universes, divisions and the endgame crown — the global entertainment conglomerate, every empire decision in one place.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
+  return `<header class="command-heading"><div><span class="command-edition">EMPIRE DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">FRANCHISES / UNIVERSES / DIVISIONS / ENDGAME CROWN</span><h1>The empire command desk.</h1><p>Franchises, shared universes and divisions — every empire decision in one place.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
 }
 function empireTelemetry(){
   const ewb=(typeof empireWeeklyBreakdown==="function")?empireWeeklyBreakdown():{total:G.franchises.reduce((a,f)=>a+frWeeklyIncome(f),0)};
@@ -11983,7 +11983,7 @@ function livePrimeProgrammed(ch){
 }
 function liveHead(){
   const w=woyOf(G.week), m=DATA.seasonOf(w);
-  return `<header class="command-heading"><div><span class="command-edition">LIVE DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">BROADCAST / SHOWS / STREAM / EVENTS / HOSTS</span><h1>The broadcast command desk.</h1><p>Broadcast &amp; Live Entertainment Network — channels, the 24-hour grid, the live stream, the event calendar and your on-air hosts — every broadcast decision in one place.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
+  return `<header class="command-heading"><div><span class="command-edition">LIVE DESK / YEAR ${yearOf(G.week)}</span><span class="command-eyebrow">BROADCAST / SHOWS / STREAM / EVENTS / HOSTS</span><h1>The broadcast command desk.</h1><p>Broadcast &amp; Live Entertainment Network — channels, the grid, streams and hosts in one place.</p></div><div class="command-date"><span>WEEK</span><b>${String(w).padStart(2,"0")}</b><small>${esc(m.month)}</small></div></header>`;
 }
 function liveNav(){
   const active=liveSub();

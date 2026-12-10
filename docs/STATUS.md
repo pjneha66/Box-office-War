@@ -32,6 +32,17 @@ second scrollable rail. Studio and Market each shed two to three rows of
 buttons (~100–190px) before the week's content. Suite (exit 0), packaging
 (exit 0) and mobile audit (14/14 PASS) re-run green.
 
+UI pass 4 (also web only): every desk intro paragraph longer than ~110
+characters was rewritten at the source (Box Office's ten sections, Finance,
+Library, Empire, Live, Games, Production, Develop) so the heading block no
+longer pushes the first card below the fold. The More sheet is compacted —
+destination tiles 64px → ~47px, tighter gaps and type — so all eight desks and
+both accordions fit one 360×800 screen. A portrait-only touch floor raises the
+remaining 36px content controls (Profile, Buy, Invest, filter chips, event
+tiers, industry links) to the system's 44px minimum. Verification: all 69
+sub-tab screens swept clean (0 horizontal overflow, 0 sub-40px targets, 0 page
+errors), suite exit 0, packaging exit 0, mobile audit 14/14 PASS.
+
 Known follow-up: Android back exits the app instead of closing the open sheet
 first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
 

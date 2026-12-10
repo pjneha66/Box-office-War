@@ -2433,3 +2433,46 @@ html[data-skin="game"][data-layout="vertical"] #app #view .nw-guide-milestones .
 :root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools > button > span {
   white-space: nowrap;
 }
+
+/* More Desks: eight destination tiles at 64px plus the accordion rows filled
+   a phone screen before the first specialist tool. Tighten the tiles so the
+   whole desk list reads at a glance; 56px still clears the tap minimum. */
+:root[data-layout="vertical"] #modalRoot .more-destinations {
+  margin-bottom: 10px;
+}
+:root[data-layout="vertical"] #modalRoot .more-destinations .grid {
+  gap: 6px;
+}
+html[data-skin="game"][data-layout="vertical"] #modalRoot .more-destinations button {
+  min-height: 56px;
+  padding: 5px 9px 6px !important;
+  gap: 1px;
+}
+:root[data-layout="vertical"] #modalRoot .more-destinations button b {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+:root[data-layout="vertical"] #modalRoot .more-destinations button small {
+  font-size: 10px;
+  line-height: 1.25;
+}
+:root[data-layout="vertical"] #modalRoot .more-tool-group {
+  margin-top: 10px;
+}
+:root[data-layout="vertical"] #modalRoot .more-tool-group h4 {
+  margin: 0 0 6px;
+}
+
+/* Touch floor for every content control. The desk libraries still emitted
+   36px buttons (Profile, Buy, Invest, filter chips, event tiers) — under the
+   system's own 44px minimum (--v-tap). components.css pins controls to
+   --ctl-h (36px) with !important, so this floor has to match. Modal actions
+   keep their taller 48px, and the More tiles stay compact at 44+. */
+:root[data-layout="vertical"] #app #view button,
+:root[data-layout="vertical"] #app #view a.btn,
+:root[data-layout="vertical"] #modalRoot button {
+  min-height: var(--v-tap) !important;
+}
+:root[data-layout="vertical"] #modalRoot .modal-actions .btn {
+  min-height: 48px !important;
+}
