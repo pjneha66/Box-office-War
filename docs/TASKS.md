@@ -1,0 +1,42 @@
+# TASKS — overnight rebuild board
+
+Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
+
+## Architect
+- [x] Inspect repo, stack, release gate, save format
+- [x] Write `docs/ANALYSIS.md` (how the game works, bugs, UX debt)
+- [x] Confirm branch `rebuild/overnight` and push access
+- [x] Decide stack: keep vanilla web + Capacitor (D2)
+- [x] Decide rules source: shipped v47.7 rules (D1)
+
+## Game logic
+- [x] Create pure `logic/game-rules.js` (no DOM/storage)
+- [x] Move opening base, star factor, marketing effect, legs/decay, weekly gross,
+      rentals, holiday/piracy, breakeven, ledger net, competition into the module
+- [x] Delegate `engine.js` to the module, keep inline fallback (D3)
+- [x] Unit tests for every formula + edge cases (`test/game-rules.mjs`, 68 checks)
+- [x] Wiring tests proving delegation (`test/game-rules-wiring.mjs`, 16 checks)
+- [x] Load module in app, service worker, APK bundle, smoke harness
+
+## UI / UX (mobile-first)
+- [x] Fix broken `#modalRoot` selector in `lot-gameplay.css`
+- [x] Verify 360×800, 390×844, 412×915: launch, Home, Create, Market, More
+- [x] Screenshot each size; fix any overflow/overlap/cut-off text found
+- [x] Re-check Studio Lot and People dialog at 360 px width
+- [x] Confirm 48 px touch targets and bottom-reachable primary actions
+
+## QA
+- [x] Run fast suite (`npm test`) after the rules extraction
+- [x] Run guard suites (`test:guards`)
+- [x] Run packaging/offline test (`test:packaging`)
+- [~] Playwright mobile e2e (`test/e2e-smoke.spec.js`) — not installed; replaced
+      by jsdom UI suite + Chromium mobile audit
+- [x] Record results in `docs/TEST_REPORT.md`
+
+## Build / release
+- [x] Bump version to 48.0 (build.gradle 69, version.json, index meta)
+- [ ] Commit, push `rebuild/overnight`, merge `main` if green
+- [ ] Tag `v48.0`, let Actions build + sign the APK
+- [ ] Verify APK signature and embedded version, publish download link
+- [x] Update README (rules, screenshots, run/build/install, APK link)
+- [ ] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`

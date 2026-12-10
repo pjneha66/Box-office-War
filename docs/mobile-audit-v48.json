@@ -1,0 +1,110 @@
+[
+  {
+    "size": "360x800",
+    "tab": "home",
+    "scrollW": 360,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "360x800",
+    "tab": "create",
+    "scrollW": 360,
+    "wide": 6,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "360x800",
+    "tab": "market",
+    "scrollW": 360,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "360x800",
+    "tab": "more",
+    "scrollW": 360,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "360x800",
+    "pageErrors": 0
+  },
+  {
+    "size": "390x844",
+    "tab": "home",
+    "scrollW": 390,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "390x844",
+    "tab": "create",
+    "scrollW": 390,
+    "wide": 6,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "390x844",
+    "tab": "market",
+    "scrollW": 390,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "390x844",
+    "tab": "more",
+    "scrollW": 390,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "390x844",
+    "pageErrors": 0
+  },
+  {
+    "size": "412x915",
+    "tab": "home",
+    "scrollW": 412,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "412x915",
+    "tab": "create",
+    "scrollW": 412,
+    "wide": 6,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "412x915",
+    "tab": "market",
+    "scrollW": 412,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "412x915",
+    "tab": "more",
+    "scrollW": 412,
+    "wide": 0,
+    "smallTargets": 0,
+    "smallDetail": []
+  },
+  {
+    "size": "412x915",
+    "pageErrors": 0
+  }
+]

@@ -61,3 +61,19 @@ v47.3–v47.7 pass.
 ## D9 — Offline cache bump
 Adding `logic/game-rules.js` required a new precache entry. Cache name bumped
 `bow-v136-cache` → `bow-v137-cache` so installed PWAs pick up the new shell.
+For the v48.0 release the cache is bumped again to `bow-v138-cache` because the
+versioned asset URLs and `index.html` changed.
+
+## D10 — Fix desk dead ends in code, not in the guard
+The desk-action guard found `mentor-pool` rendering only stat rows when no
+mentee/mentor pairing was available. Rather than widening the guard, the desk
+now renders a real "Advance a week" action in that state, so the player always
+has a next step. The guard contract stays strict (every desk must be
+interactive, declared read-only, or explain a gated state).
+
+## D11 — Stale UI assertion corrected against the shipped UI
+`test/ui-test.mjs` still expected the pre-v47.3 Industry heading copy
+("Every desk. One industry."), which no longer exists in the app. The assertion
+now checks the current subtitle ("One control room for production…"), keeping
+the same 24-system and ESG-install checks. Confirmed the phrase was removed in
+`d909818` (v47.3 Parallax release), not by this work.

@@ -35,6 +35,7 @@ game_screenshot.png
 .opencode/
 .agents/
 .workbuddy-ai/
+.v2c/
 
 # ── BOS2 icon source dump (only the 35 referenced files are tracked) ──
 assets/bos2-icons/

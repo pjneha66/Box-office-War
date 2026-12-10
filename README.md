@@ -5,19 +5,39 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v47.3** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v47.3/BoxOfficeWar-47.3.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v47.3) · [MIT license](LICENSE)
+**Android v48.0** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.0/BoxOfficeWar-48.0.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.0) · [MIT license](LICENSE)
 
-## Android v47.3 screenshots
+## Android v48.0 screenshots
 
-The Parallax interface ships with a redesigned start screen, portrait navigation, and updated Studio Lot and pitch dialogs. These screenshots show the web assets bundled in the signed APK at a 390 × 844 phone viewport. The Market screen uses sample titles to show the weekend chart.
+Captured from the web assets bundled in the signed APK at a 390 × 844 phone
+viewport (touch enabled, portrait). Every main tab is reachable from the bottom
+navigation and fits without horizontal scroll.
 
 | Start screen | Home | Create |
 | --- | --- | --- |
-| ![Parallax start screen and new career controls](assets/screenshots/v47.3/start.png) | ![Parallax Home dashboard](assets/screenshots/v47.3/home.png) | ![Create desk and script market](assets/screenshots/v47.3/create.png) |
+| ![Start screen with origin cards](assets/screenshots/v48.0/start.png) | ![Home dashboard](assets/screenshots/v48.0/390-home.png) | ![Create desk](assets/screenshots/v48.0/390-create.png) |
 
-| Market | Studio Lot | Film pitch |
+| Market | More | 360 px Home |
 | --- | --- | --- |
-| ![Market desk and weekend box office chart](assets/screenshots/v47.3/market.png) | ![Studio Lot with room tabs and production controls](assets/screenshots/v47.3/studio-lot.png) | ![Film pitch dialog and genre selection](assets/screenshots/v47.3/film-pitch.png) |
+| ![Market desk](assets/screenshots/v48.0/390-market.png) | ![More menu](assets/screenshots/v48.0/390-more.png) | ![Home at 360 px](assets/screenshots/v48.0/360-home.png) |
+
+## What is new in v48.0 — one rules engine, phone-first QA
+
+- **Pure box-office rules module.** Opening weekend, legs, decay, weekly gross,
+  rentals, holiday/piracy lifts, marketing saturation, star power, breakeven and
+  the ledger now live in `logic/game-rules.js` with no DOM or storage access.
+  `engine.js` delegates to it and keeps inline fallbacks, so the simulation can
+  be unit-tested directly. 84 checks cover the formulas and the wiring.
+- **Mobile audit at the three target widths.** Automated Chromium runs at
+  360×800, 390×844 and 412×915 assert no page errors, no horizontal overflow,
+  and 44 px minimum touch targets across Home, Create, Market and More. A 360 px
+  tab/subtab sweep also runs every desk.
+- **Touch and layout fixes.** Genre chips, script-market filters, dialog close
+  buttons, produce/develop actions and the genre-board link now meet 44 px.
+- **No dead-end desks.** The mentoring pool now offers a working "Advance a
+  week" action when no pairing is available, instead of a screen of stat rows.
+- **Release plumbing.** The APK bundle now copies the nested `logic/` directory
+  correctly; Capacitor staging is verified against the rebuilt bundle.
 
 ## What is new in v46.1 — the cashflow forecast tells the truth
 
@@ -233,15 +253,67 @@ state object, autosaved to local storage after every week, zero dependencies:
   boards and credit ratings, bonds, mezzanine debt, stock price, dynasty
   succession (retire and inherit as your heir).
 
+## Core rules (v48.0)
+
+All box-office math lives in [`logic/game-rules.js`](logic/game-rules.js) as
+pure functions — no DOM, no storage, testable in Node:
+
+- **Rentals** — the studio keeps 53% of domestic gross and 48% of worldwide
+  gross, scaled by the film's distribution split.
+- **Opening weekend** — base by budget/scale × star factor × marketing effect,
+  clamped to $1.2M–$320M. Star factor gains +0.075 per power point (capped at 6),
+  with floors for scandal (−18%) and toxic press (−7%). Marketing saturates
+  above $45M (log curve), then multiplies by upgrades, distribution and CMO.
+- **Legs and decay** — legs combine quality, genre, holiday (+0.12), audience
+  score, piracy (8-week tail), release pattern/rollout, premium formats,
+  animation tech, campaign and awards pressure; clamped 1.45–4.4. Weekly decay is
+  `1 − 1/legs`, and each week's gross compounds from the opening.
+- **Holiday / piracy** — holiday weekends add 18%; piracy shaves the weekly
+  tail once the cam-rip window opens.
+- **Breakeven** — `(budget + marketing) / 0.48` worldwide rentals.
+- **Ledger** — weekly net excludes financing transactions and rounds to one
+  decimal.
+- **Competition** — counter-programming weight against rival releases, clamped
+  so a crowded weekend can never zero a film.
+
+The engine delegates to this module and keeps inline fallbacks for legacy
+harnesses. Run `npm run test:rules` for the 84 formula and wiring checks.
+
 ## Build & packaging
 
 The [Release APK workflow](.github/workflows/release-apk.yml) builds and publishes signed Android releases. It packages the portrait app from the repository root and bundles its assets for offline play.
 
-To prepare the web bundle for v47.3, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v47.3) and run:
+To prepare the web bundle for v48.0, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v48.0) and run:
 
 ```bash
 node apk/build-www.js --rebuild
 ```
+
+## Run locally & install on Android
+
+No build step is needed to play. Open `index.html` in a browser, or serve the
+folder for service-worker/offline testing:
+
+```bash
+npx serve .        # or: python3 -m http.server 8080
+```
+
+Install the signed phone build from the
+[v48.0 release](https://github.com/pjneha66/Box-office-War/releases/tag/v48.0):
+download `BoxOfficeWar-48.0.apk` on the device and allow install from the
+browser/file manager. The app is portrait-locked, runs fully offline, and keeps
+saves in local storage. It updates over earlier releases without losing saves
+(versionCode 69).
+
+Build the APK yourself:
+
+```bash
+npm ci
+npm run apk         # node apk/build-www.js --rebuild && cap sync android && gradlew assembleRelease
+```
+
+A release keystore is required for signing; CI reads it from
+`ANDROID_KEYSTORE_BASE64` and related secrets (never commit keystores).
 
 ## Screenshots & development tooling
 
