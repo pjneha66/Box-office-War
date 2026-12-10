@@ -5,9 +5,9 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v48.1** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.1/BoxOfficeWar-48.1.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.1) · [MIT license](LICENSE)
+**Android v48.2** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.2/BoxOfficeWar-48.2.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.2) · [MIT license](LICENSE)
 
-## Android v48.1 screenshots
+## Android v48.2 screenshots
 
 Captured from the web assets bundled in the signed APK at a 390 × 844 phone
 viewport (touch enabled, portrait). Every main tab is reachable from the bottom
@@ -21,8 +21,19 @@ navigation and fits without horizontal scroll.
 | --- | --- | --- |
 | ![Market desk](assets/screenshots/v48.0/390-market.png) | ![More menu](assets/screenshots/v48.0/390-more.png) | ![Home at 360 px](assets/screenshots/v48.0/360-home.png) |
 
-The signed APK was also installed over v48.0 and resumed an existing career on
-an Android 15 emulator — see `assets/screenshots/v48.1/device-*.png`.
+The visuals carry over from v48.1; the signed APK is installed over the previous
+release on an Android 15 emulator and resumes the existing career.
+
+## What is new in v48.2 — back works like an app, e2e made real
+
+- **Android back peels one layer.** Back closes the open sheet or dialog first,
+  then returns the current desk to its root section, and only then exits.
+  Locked decision dialogs consume the press without dismissing.
+- **14 Playwright phone flows run in the project.** `npm run test:e2e` drives
+  the real app on the system Chrome — launch, resume, Market, every More desk,
+  Studio Lot rooms and dialog rails.
+- **Box Office rail completed.** Events, Format rights and Physical media got
+  their missing section chips; all 10 sections match.
 
 ## What is new in v48.1 — quieter desks on a phone
 
@@ -299,7 +310,7 @@ harnesses. Run `npm run test:rules` for the 84 formula and wiring checks.
 
 The [Release APK workflow](.github/workflows/release-apk.yml) builds and publishes signed Android releases. It packages the portrait app from the repository root and bundles its assets for offline play.
 
-To prepare the web bundle for v48.1, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v48.1) and run:
+To prepare the web bundle for v48.2, check out the [release tag](https://github.com/pjneha66/Box-office-War/tree/v48.2) and run:
 
 ```bash
 node apk/build-www.js --rebuild
@@ -315,11 +326,11 @@ npx serve .        # or: python3 -m http.server 8080
 ```
 
 Install the signed phone build from the
-[v48.1 release](https://github.com/pjneha66/Box-office-War/releases/tag/v48.1):
-download `BoxOfficeWar-48.1.apk` on the device and allow install from the
+[v48.2 release](https://github.com/pjneha66/Box-office-War/releases/tag/v48.2):
+download `BoxOfficeWar-48.2.apk` on the device and allow install from the
 browser/file manager. The app is portrait-locked, runs fully offline, and keeps
 saves in local storage. It updates over earlier releases without losing saves
-(versionCode 70).
+(versionCode 71).
 
 Build the APK yourself:
 

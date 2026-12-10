@@ -44,6 +44,15 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Update README (rules, screenshots, run/build/install, APK link)
 - [x] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`
 
+## v48.2 release (Android back + e2e)
+- [x] Bump version to 48.2 (build.gradle 71, version.json, index meta, asset queries)
+- [x] Advance offline cache to `bow-v142-cache`
+- [x] Suite exit 0, e2e 14/14, packaging exit 0, mobile audit 14/14
+- [ ] Tag `v48.2`, Actions builds and publishes the signed APK
+- [ ] Verify certificate matches v48.1, install over v48.1 on the emulator,
+      exercise the back chain
+- [ ] Update STATUS, README links and device screenshots
+
 ## E2E suite revived (post v48.1)
 - [x] `@playwright/test` dev dependency; `npm run test:e2e` uses system Chrome
       (`channel: "chrome"` or `CHROME_PATH`)
