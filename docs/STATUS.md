@@ -20,6 +20,11 @@ genre scrollers. Full suite, packaging and mobile audit re-run green; live on
 web via the network-first `?v=` strategy. The v48.0 APK does not include this
 pass; a new build would be needed to ship it to Android.
 
+UI pass 2 (also web only): toasts docked above the week bar as full-width
+snackbars (never covering nav or the brief), three-row Up Next checklist
+collapsed to one tappable rail, dashboard switcher frame removed, genre row
+trails off with a fade. Suite, packaging and mobile audit green.
+
 Known follow-up: Android back exits the app instead of closing the open sheet
 first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
 
