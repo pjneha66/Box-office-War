@@ -21,8 +21,9 @@ navigation and fits without horizontal scroll.
 | --- | --- | --- |
 | ![Market desk](assets/screenshots/v48.0/390-market.png) | ![More menu](assets/screenshots/v48.0/390-more.png) | ![Home at 360 px](assets/screenshots/v48.0/360-home.png) |
 
-The visuals carry over from v48.1; the signed APK is installed over the previous
-release on an Android 15 emulator and resumes the existing career.
+The visuals carry over from v48.1. The signed APK was installed over the
+previous release on an Android 15 emulator, resumed the existing career, and
+closed its More sheet on back — see `assets/screenshots/v48.2/device-*.png`.
 
 ## What is new in v48.2 — back works like an app, e2e made real
 

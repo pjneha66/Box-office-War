@@ -30,5 +30,7 @@ as an update and keeps your studio.
 `npm test` green (rules, smoke, UI flows, balance, scenarios, sandbox, guards,
 bundle integrity), `npm run test:e2e` green (14/14 Playwright flows at 320–390
 px), `npm run test:packaging` green, and the Chromium mobile audit passes 14/14
-at 360×800, 390×844 and 412×915. See
+at 360×800, 390×844 and 412×915. On-device: installed over v48.1 on the
+Android 15 emulator, the saved career resumed, and back closed the More sheet,
+returned Mega-chains to the chart root, then exited from the root. See
 [`docs/TEST_REPORT.md`](https://github.com/pjneha66/Box-office-War/blob/main/docs/TEST_REPORT.md).

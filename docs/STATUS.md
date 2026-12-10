@@ -1,7 +1,8 @@
 # STATUS — read me first
 
-**STATUS: VERIFIED ON DEVICE** — v48.1 APK installs over v48.0, launches and
-resumes the existing save on an Android 15 arm64 emulator.
+**STATUS: VERIFIED ON DEVICE** — v48.2 APK installs over v48.1, launches,
+resumes the existing save and handles hardware back layer by layer on an
+Android 15 arm64 emulator.
 
 | Area | State |
 |---|---|
@@ -10,10 +11,21 @@ resumes the existing save on an Android 15 arm64 emulator.
 | Playwright mobile e2e | 14/14 passing on system Chrome (`npm run test:e2e`) |
 | Packaging/offline parity | done, exit 0 |
 | Mobile 360/390/412 check | done, 0 overflow / 0 small targets / 0 errors |
-| APK v48.1 | released, signed, verified |
-| On-device emulator check | done — v48.1 installed over v48.0, launched, resumed saved career |
+| APK v48.2 | released, signed, verified |
+| On-device emulator check | done — v48.2 installed over v48.1, resumed career, back chain verified |
 
-Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.1
+Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.2
+
+v48.2 (commit `74448f2`, tag `v48.2`): the Android back fix and the revived
+e2e suite. Back now closes the open sheet first, returns the desk to its root
+section second, and exits only at a root; locked decision dialogs consume the
+press without dismissing. Signed by the same certificate as v48.1 (SHA-256
+`e09e7ce9…ecac2d`), versionCode 71. Installed over v48.1 on the `praha_test`
+Android 15 emulator without uninstalling; the saved Parallax Pictures career
+resumed intact. On-device chain checked: More sheet → back (sheet closes, app
+alive) → Mega-chains → back (chart root) → back (launcher) → relaunch (career
+restored). Asset: `BoxOfficeWar-48.2.apk`. Screenshots:
+`assets/screenshots/v48.2/device-*.png`.
 
 v48.1 (commit `61b5885`, tag `v48.1`): first APK since v48.0 — carries UI
 passes 1–4 (Home/Create declutter, docked toasts, single-rail desk switchers,
