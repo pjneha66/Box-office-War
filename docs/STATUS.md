@@ -25,6 +25,13 @@ snackbars (never covering nav or the brief), three-row Up Next checklist
 collapsed to one tappable rail, dashboard switcher frame removed, genre row
 trails off with a fade. Suite, packaging and mobile audit green.
 
+UI pass 3 (also web only): every desk switcher — Studio, Create, Market and the
+game desks — is now the same one-row scrolling pill rail, and the secondary
+tool row (Collection, Screenings, … on Market; the three Create tools) rides a
+second scrollable rail. Studio and Market each shed two to three rows of
+buttons (~100–190px) before the week's content. Suite (exit 0), packaging
+(exit 0) and mobile audit (14/14 PASS) re-run green.
+
 Known follow-up: Android back exits the app instead of closing the open sheet
 first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
 

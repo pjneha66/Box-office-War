@@ -2375,3 +2375,61 @@ html[data-skin="game"][data-layout="vertical"] #app #view .nw-guide-milestones .
   -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%);
   mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%);
 }
+
+/* Every desk switcher, not just Home and Create: as a three-column grid these
+   cost Studio two rows and Market three before the week's content. One
+   scrollable pill row keeps every section reachable in 44px of height. */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  width: 100%;
+  padding: 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items::-webkit-scrollbar {
+  display: none;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items > button {
+  flex: 0 0 auto;
+  min-height: 44px !important;
+  padding: 0 12px !important;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items > button > span {
+  white-space: nowrap;
+}
+
+/* The secondary tool row (Collection, Screenings, … on Market; the three
+   Create desks) is one rank below the section switcher, but as a grid it
+   still costs up to two extra rows. Same rail, one row, sideways scroll. */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  gap: 4px;
+  width: 100%;
+  overflow-x: auto !important;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  border: 0 !important;
+  padding: 0 !important;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools::-webkit-scrollbar {
+  display: none;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools > button {
+  flex: 0 0 auto;
+  width: auto !important;
+  min-height: 44px !important;
+  padding: 0 12px !important;
+  white-space: nowrap;
+  border-radius: 8px !important;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools > button > span {
+  white-space: nowrap;
+}
