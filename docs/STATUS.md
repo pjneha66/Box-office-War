@@ -1,7 +1,7 @@
 # STATUS — read me first
 
-**STATUS: VERIFIED ON DEVICE** — v48.0 APK installs, launches and resumes saves
-on an Android 15 arm64 emulator.
+**STATUS: VERIFIED ON DEVICE** — v48.1 APK installs over v48.0, launches and
+resumes the existing save on an Android 15 arm64 emulator.
 
 | Area | State |
 |---|---|
@@ -9,10 +9,19 @@ on an Android 15 arm64 emulator.
 | Full test suite | done, exit 0 (see TEST_REPORT.md) |
 | Packaging/offline parity | done, exit 0 |
 | Mobile 360/390/412 check | done, 0 overflow / 0 small targets / 0 errors |
-| APK v48.0 | released, signed, verified |
-| On-device emulator check | done — install, launch, new career, week advance, save restore |
+| APK v48.1 | released, signed, verified |
+| On-device emulator check | done — v48.1 installed over v48.0, launched, resumed saved career |
 
-Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.0
+Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.1
+
+v48.1 (commit `61b5885`, tag `v48.1`): first APK since v48.0 — carries UI
+passes 1–4 (Home/Create declutter, docked toasts, single-rail desk switchers,
+trimmed intros, compact More sheet, 44px content touch floor). Signed by the
+same certificate as v48.0 (SHA-256 `e09e7ce9…ecac2d`), installed over v48.0 on
+the `praha_test` Android 15 emulator without uninstalling, and the existing
+career resumed intact — the new rail and More sheet render on device as
+verified in the browser. Asset: `BoxOfficeWar-48.1.apk`, versionCode 70.
+Screenshots: `assets/screenshots/v48.1/device-*.png`.
 
 Post-release (web only, commit `1a69e26`): Home/Create declutter — toasts
 capped at 2 main events + inbox summary (max 3 on screen), single-row nav and

@@ -5,9 +5,9 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v48.0** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.0/BoxOfficeWar-48.0.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.0) · [MIT license](LICENSE)
+**Android v48.1** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.1/BoxOfficeWar-48.1.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.1) · [MIT license](LICENSE)
 
-## Android v48.0 screenshots
+## Android v48.1 screenshots
 
 Captured from the web assets bundled in the signed APK at a 390 × 844 phone
 viewport (touch enabled, portrait). Every main tab is reachable from the bottom
@@ -20,6 +20,22 @@ navigation and fits without horizontal scroll.
 | Market | More | 360 px Home |
 | --- | --- | --- |
 | ![Market desk](assets/screenshots/v48.0/390-market.png) | ![More menu](assets/screenshots/v48.0/390-more.png) | ![Home at 360 px](assets/screenshots/v48.0/360-home.png) |
+
+The signed APK was also installed over v48.0 and resumed an existing career on
+an Android 15 emulator — see `assets/screenshots/v48.1/device-*.png`.
+
+## What is new in v48.1 — quieter desks on a phone
+
+- **One-rail desk switchers.** Studio, Create, Market and the game desks now
+  share one horizontally scrolling 44 px pill rail, with secondary tools on a
+  second rail; Studio and Market each reclaim two to three rows of buttons.
+- **Shorter desk intros.** Long intro paragraphs were rewritten at the source so
+  the first card lands above the fold at 360 px.
+- **Compact More sheet.** All eight destination desks and both specialist
+  accordions fit one phone screen.
+- **44 px touch floor.** Remaining 36 px controls (Profile, Buy, Invest, filter
+  chips, event tiers) meet the touch minimum; 69 sub-tab screens swept with
+  zero overflow and zero errors.
 
 ## What is new in v48.0 — one rules engine, phone-first QA
 

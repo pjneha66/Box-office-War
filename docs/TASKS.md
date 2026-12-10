@@ -42,3 +42,12 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Verify APK signature and embedded version, publish download link
 - [x] Update README (rules, screenshots, run/build/install, APK link)
 - [x] Write `RELEASE_NOTES.md` and `docs/MORNING_REPORT.md`
+
+## v48.1 release (UI passes 1–4)
+- [x] Bump version to 48.1 (build.gradle 70, version.json, index meta, asset queries)
+- [x] Advance offline cache to `bow-v139-cache`
+- [x] Suite (exit 0), packaging (exit 0), mobile audit (14/14), 69-screen sweep (0 flags)
+- [x] Tag `v48.1`, Actions built and published the signed APK
+- [x] Verify certificate matches v48.0 (`e09e7ce9…ecac2d`), install over v48.0 on
+      emulator, resume saved career, check rail + More sheet on device
+- [x] Update STATUS, RELEASE_NOTES and README
