@@ -38,6 +38,7 @@ const GAME_FILES = [
 const FILES = [
   "index.html",
   "design-tokens.css", "style.css", "ui-v33.css", "lot-life.css", "bow-restyle.css", "lot-gameplay.css", "welcome.css", "command-deck.css", "pitch-board.css", "industry-expansion.css", "studio-nextwave.css", "theme-studio.css", "landscape-phone.css",
+  "logic/game-rules.js",
   "data.js", "engine.js", "industry-expansion-suite.js", "studio-nextwave-suite.js", "i18n.js", "ui.js", "settings-studio.js",
   "cast-catalog.js",
   "finance-desk.js", "finance-tools.js", "v31-features.js", "bo-charts.js", "gamestudio-desk.js",

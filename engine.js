@@ -11,6 +11,11 @@
 
 let G = null; // global game state
 
+/* Pure rules module (logic/game-rules.js). It loads before engine.js in the app
+   and in the Node smoke bundle; the inline formulas below stay as a fallback for
+   tooling that evaluates engine.js on its own. */
+const BOW_RULES = (typeof GameRules !== "undefined") ? GameRules : null;
+
 /* ═══════════ state ═══════════ */
 function newGame(archId, name, opts){
   opts = opts||{};
@@ -119,7 +124,7 @@ function spend(cat, amt){
   G.studio.cash -= amt;
   G.weekTx[cat] = Math.round(((G.weekTx[cat]||0)-amt)*10)/10;
 }
-function weekNet(tx){ let n=0; for(const k in tx){ if(k!=="financing") n+=tx[k]; } return Math.round(n*10)/10; }
+function weekNet(tx){ if(BOW_RULES) return BOW_RULES.netLedger(tx); let n=0; for(const k in tx){ if(k!=="financing") n+=tx[k]; } return Math.round(n*10)/10; }
 
 /* ═══════════ save / load — versioned schema + migrations (v4) + named slots + IndexedDB sync (v23) ═══════════ */
 const SAVE_KEY = "bow_save";
@@ -2299,7 +2304,9 @@ function expectedOpening(p, weekAbs){
      dynamically removed by clearCustomGenres — and an unguarded g.mass threw
      mid-tick instead of falling back to the neutral drama profile. */
   const S=DATA.SCALES[p.scale]||DATA.SCALES.mid, g=DATA.GENRES[p.genre]||DATA.GENRES.drama||{mass:1,openBoost:1};
-  let base = S.openBase * g.mass * (g.openBoost||1) * (G.infl||1);
+  let base = BOW_RULES
+    ? BOW_RULES.openingBase({ scaleOpenBase:S.openBase, genreMass:g.mass, genreOpenBoost:(g.openBoost||1), inflation:(G.infl||1) })
+    : S.openBase * g.mass * (g.openBoost||1) * (G.infl||1);
   if(G.studio && G.studio.hypeSurge){ base*=1.10; } // v27: influence-bought hype surge (consumed at release)
   if(p.scale==="tentpole"&&repPerk("blockbuster")) base*=1.03; // blockbuster houses open big
   if(p.scale==="tentpole") base*=1+specBonus("blockbuster");
@@ -2309,15 +2316,33 @@ function expectedOpening(p, weekAbs){
   if(p.genre==="animation"||p.genre==="fantasy") base*=1+specBonus("family");
   if(p.foreignLang) base *= 0.75;
   const starP = p.cast.reduce((s,c)=>s+effectivePower(c, "NA"),0);
-  let starF = 1 + 0.075*Math.min(starP, 6);
   const scandalous = p.cast.filter(c=>c.scandal>0).length;
-  if(scandalous) starF *= Math.max(0.82, 1 - 0.06*scandalous);
-  if(p.cast.some(c=>c.toxic && !c.rehabbed)) starF *= 0.93;
+  const hasToxic = p.cast.some(c=>c.toxic && !c.rehabbed);
+  let starF;
+  if(BOW_RULES){
+    starF = BOW_RULES.starFactor({ castPowers:p.cast.map(c=>effectivePower(c, "NA")), scandalCount:scandalous, toxic:hasToxic });
+  }else{
+    starF = 1 + 0.075*Math.min(starP, 6);
+    if(scandalous) starF *= Math.max(0.82, 1 - 0.06*scandalous);
+    if(hasToxic) starF *= 0.93;
+  }
   const rec = recMarketing(p);
-  let mktEff = p.marketing || 0;
-  if(mktEff > 45){ mktEff = 45 + Math.log10(1 + (mktEff - 45)) * 16; }
-  let mktF = clamp(Math.pow(Math.max(mktEff,1)/rec, 0.45), 0.5, 1.55) * (G.upgrades.marketing?1.10:1) * (hqOwned("dist")?1.05:1);
-  if(G.execs.cmo || (G.execs && G.execs.cmo)){ const cm=execObj("cmo"); if(cm) mktF*=1+0.12*lvlMult(cm); }   // v14: leveled CMO markets harder
+  let mktF;
+  if(BOW_RULES){
+    const cm = (G.execs && G.execs.cmo) ? execObj("cmo") : null;
+    mktF = BOW_RULES.marketingEffect({
+      marketing: p.marketing || 0,
+      recommended: rec,
+      upgradeMarketing: !!(G.upgrades && G.upgrades.marketing),
+      ownsDistribution: !!hqOwned("dist"),
+      cmoLevelMult: cm ? lvlMult(cm) : 0
+    });
+  }else{
+    let mktEff = p.marketing || 0;
+    if(mktEff > 45){ mktEff = 45 + Math.log10(1 + (mktEff - 45)) * 16; }
+    mktF = clamp(Math.pow(Math.max(mktEff,1)/rec, 0.45), 0.5, 1.55) * (G.upgrades.marketing?1.10:1) * (hqOwned("dist")?1.05:1);
+    if(G.execs.cmo || (G.execs && G.execs.cmo)){ const cm=execObj("cmo"); if(cm) mktF*=1+0.12*lvlMult(cm); }   // v14: leveled CMO markets harder
+  }
   const season = seasonOfW(weekAbs).season;
   let fr = 1;
   if(p.franchise){
@@ -2401,14 +2426,36 @@ function legsOf(film){
      players type one). A missing row must not throw mid-run; fall back to the
      drama profile (the neutral mid-table genre) instead of crashing the tick. */
   const g=DATA.GENRES[film.genre] || DATA.GENRES.drama || { legsAdj: 0 };
+  const aud = (typeof audienceScoreOf==="function")? audienceScoreOf(film) : film.quality.aud;
+  const pat = DATA.PATTERNS ? DATA.PATTERNS.find(x=>x.id===(film.pattern||"wide")) : null;
+  const roll = DATA.ROLLOUTS ? DATA.ROLLOUTS.find(x=>x.id===(film.rollout||"day")) : null;
+  if(BOW_RULES){
+    return BOW_RULES.legs({
+      qualityOverall: film.quality.overall,
+      genreLegsAdj: g.legsAdj,
+      holiday: !!seasonOfW(film.releaseWeek).holiday,
+      audienceScore: aud,
+      piracyPenalty: film.piracyPenalty || 0,
+      patternLegs: pat ? pat.legs : 0,
+      rolloutLegs: roll ? roll.legs : 0,
+      premium: !!(film.imax || film.premium),
+      animationTech: !!(techDone("anim") && film.genre==="animation"),
+      animationBonus: film.genre==="animation" ? specBonus("animation") : 0,
+      campaignLegs: film.campaignLegs || 0,
+      embargoActive: !!film.embargoActive,
+      embargoCritic: film.quality.critic,
+      abilityLegs: projectAbilities(film).legs,
+      collectionLegs: (typeof BoxOfficeCollection!=="undefined" && BoxOfficeCollection.legsBonus) ? BoxOfficeCollection.legsBonus(film) : 0,
+      warRoomLegs: (typeof WarRoom!=="undefined" && WarRoom.legsBoostFor) ? WarRoom.legsBoostFor(film) : 0
+    });
+  }
   let legs = 1.6 + (film.quality.overall-30)*0.028 + (g.legsAdj||0);
   if(seasonOfW(film.releaseWeek).holiday) legs += 0.12;
-  const aud = (typeof audienceScoreOf==="function")? audienceScoreOf(film) : film.quality.aud;
   if(aud>=85) legs += 0.08;
   if(aud<=40) legs -= 0.10;
   if(film.piracyPenalty) legs -= film.piracyPenalty*8;
-  const pat = DATA.PATTERNS ? DATA.PATTERNS.find(x=>x.id===(film.pattern||"wide")) : null; if(pat) legs+=pat.legs;
-  const roll = DATA.ROLLOUTS ? DATA.ROLLOUTS.find(x=>x.id===(film.rollout||"day")) : null; if(roll) legs+=roll.legs;
+  if(pat) legs+=pat.legs;
+  if(roll) legs+=roll.legs;
   if(film.imax || film.premium) legs+=0.05;
   if(techDone("anim") && film.genre==="animation") legs+=0.1;
   if(film.genre==="animation") legs+=specBonus("animation");
@@ -2422,6 +2469,7 @@ function legsOf(film){
 }
 
 function breakevenWW(p){ // worldwilde gross needed
+  if(BOW_RULES) return BOW_RULES.breakeven(p.budget, (p.marketing||recMarketing(p)), BOW_RULES.WORLDWIDE_SHARE);
   return (p.budget + (p.marketing||recMarketing(p))) / 0.48;
 }
 
@@ -2926,7 +2974,7 @@ function releaseFilm(p){
     expected *= wm.theatrical;
   }
   const noise = 0.85 + rnd()*0.34;
-  let opening = clamp(expected*noise, 1.2, 320);
+  let opening = BOW_RULES ? BOW_RULES.openingClamp(expected*noise) : clamp(expected*noise, 1.2, 320);
   if(G.theaterCap>0) opening *= 0.55;
   if(G.studio && G.studio.hypeSurge){ G.studio.hypeSurge=false; log("🌐 Hype surge lands — the influence campaign adds +10% to the opening.","gold"); }
   const q = p.quality;
@@ -3034,8 +3082,8 @@ function releaseFilm(p){
 function tickTheatrical(){
   for(const f of G.films){
     if(!f.inTheaters) continue;
-    if(f.legs===0){ f.legs=legsOf(f); f.decay = 1-1/f.legs; }
-    let gross = f.opening * Math.pow(f.decay, f.weeksOut);
+    if(f.legs===0){ f.legs=legsOf(f); f.decay = BOW_RULES ? BOW_RULES.decayOf(f.legs) : 1-1/f.legs; }
+    let gross = BOW_RULES ? BOW_RULES.weeklyGross(f.opening, f.decay, f.weeksOut) : f.opening * Math.pow(f.decay, f.weeksOut);
     if(G.theaterCap>0) gross*=0.55;
     if(G.piracy && DATA.PIRACY) gross *= 1 - clamp(G.piracy/100,0,1)*DATA.PIRACY.maxGrossDamage;  // v5: piracy meter bleeds live runs
     /* v43: Collection Command — player levers (screen expansion, event pricing,
@@ -3056,12 +3104,12 @@ function tickTheatrical(){
     // v17: Multi-territory gross breakdown
     if(typeof calcTerritoryGross==="function"){
       f.dom += gross; // track domestic (US/CA) gross
-      const rentals = Math.round(gross*0.53*splitMult*10)/10;
+      const rentals = BOW_RULES ? BOW_RULES.rentals(gross, splitMult) : Math.round(gross*0.53*splitMult*10)/10;
       earn("theatrical", rentals);
       f.rentalsDom = (f.rentalsDom||0) + rentals;
     }else{
       f.dom += gross;
-      const rentals = Math.round(gross*0.53*splitMult*10)/10;
+      const rentals = BOW_RULES ? BOW_RULES.rentals(gross, splitMult) : Math.round(gross*0.53*splitMult*10)/10;
       earn("theatrical", rentals);
       f.rentalsDom = (f.rentalsDom||0) + rentals;
     }

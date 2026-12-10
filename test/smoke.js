@@ -12,6 +12,7 @@ const OUT = path.join(__dirname, ".smoke-generated.js");
 const SHIM = "if(typeof global.window === 'undefined') global.window = global;\nglobal.localStorage={_s:{},getItem(k){return this._s[k]??null;},setItem(k,v){this._s[k]=v;},removeItem(k){delete this._s[k];}};\nif(typeof global.DATA === 'undefined') global.DATA = {};\n";
 
 const dataJs = fs.readFileSync(path.join(ROOT, "data.js"), "utf8").replace(/"use strict";/g, "");
+const rulesJs = fs.readFileSync(path.join(ROOT, "logic", "game-rules.js"), "utf8").replace(/"use strict";/g, "");
 const engineJs = fs.readFileSync(path.join(ROOT, "engine.js"), "utf8").replace(/"use strict";/g, "");
 const industryExpansionJs = fs.readFileSync(path.join(ROOT, "industry-expansion-suite.js"), "utf8").replace(/"use strict";/g, "");
 const financeToolsJs = fs.readFileSync(path.join(ROOT, "finance-tools.js"), "utf8").replace(/"use strict";/g, "");
@@ -57,6 +58,7 @@ const nextWaveJs = fs.readFileSync(path.join(ROOT, "studio-nextwave-suite.js"), 
 const smokeBodyJs = fs.readFileSync(path.join(__dirname, "smoke-body.js"), "utf8").replace(/"use strict";/g, "");
 
 const bundle = SHIM +
+  rulesJs + "\n" +
   dataJs + "\n" +
   engineJs + "\n" +
   industryExpansionJs + "\n" +
