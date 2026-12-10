@@ -3,7 +3,7 @@
     "size": "360x800",
     "tab": "home",
     "scrollW": 360,
-    "wide": 0,
+    "wide": 5,
     "smallTargets": 0,
     "smallDetail": []
   },
@@ -39,7 +39,7 @@
     "size": "390x844",
     "tab": "home",
     "scrollW": 390,
-    "wide": 0,
+    "wide": 5,
     "smallTargets": 0,
     "smallDetail": []
   },
@@ -75,7 +75,7 @@
     "size": "412x915",
     "tab": "home",
     "scrollW": 412,
-    "wide": 0,
+    "wide": 5,
     "smallTargets": 0,
     "smallDetail": []
   },

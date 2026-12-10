@@ -303,14 +303,17 @@ function scoreBadge(q){
 function toast(t,k){
   const host=$("#toasts"); if(!host) return;
   const d=document.createElement("div"); d.className="toast "+(k||""); d.textContent=t;
-  host.appendChild(d); setTimeout(()=>d.remove(), 5200);
+  host.appendChild(d);
+  /* Hard ceiling across weeks: fast-forwarding must not stack a wall of cards. */
+  while(host.children.length>3) host.removeChild(host.firstElementChild);
+  setTimeout(()=>d.remove(), 5200);
 }
 
 /* ═══ v28.16: notification bell — everything lands in the 🔔 inbox; only main
    events (gold/bad) pop as toasts, capped so a busy week can never flood the
    screen. Weak events are inbox-only. Same-week duplicates (the flash list is
    flashed once per action AND per week tick) are recorded once. ═══ */
-const TOAST_CAP=4;
+const TOAST_CAP=2;
 function flashes(list){
   const items=(list||[]).filter(f=>f&&f.t);
   if(!items.length) return;

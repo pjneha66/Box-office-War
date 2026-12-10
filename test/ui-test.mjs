@@ -565,13 +565,13 @@ step("v28.16 bell inbox — main flashes toast (capped), weak inbox-only, dedupe
   window.eval("flashes(G.flash);");
   const notifs=window.eval("G.notifications.length");
   if(notifs!==10) throw new Error("expected 10 notifications, got "+notifs);
-  const before=window.document.querySelectorAll("#toasts .toast").length;
+  $$(".toast").forEach(t=>t.remove());
   window.eval("G._nfWk=null; G._nfK={}; G.notifications=[]; flashes(G.flash);");   // clean re-run for toast assertions
-  const toasts=[...window.document.querySelectorAll("#toasts .toast")].slice(before).map(t=>t.textContent);
-  if(toasts.length!==5) throw new Error("expected 5 toasts (4 main + summary), got "+toasts.length+": "+JSON.stringify(toasts));
+  const toasts=[...window.document.querySelectorAll("#toasts .toast")].map(t=>t.textContent);
+  if(toasts.length!==3) throw new Error("expected 3 toasts (2 main + summary), got "+toasts.length+": "+JSON.stringify(toasts));
   if(toasts.some(t=>t.includes("weak buzz"))) throw new Error("weak events must not toast");
   const summary=toasts.find(t=>t.includes("🔔"));
-  if(!summary || !summary.includes("6 more")) throw new Error("overflow summary wrong: "+summary);
+  if(!summary || !summary.includes("8 more")) throw new Error("overflow summary wrong: "+summary);
   if(toasts.filter(t=>t==="MAIN crisis").length!==1) throw new Error("main events not deduped in toasts");
   window.eval("flashes(G.flash);");   // same week again — must not double-record
   const notifs2=window.eval("G.notifications.length");
