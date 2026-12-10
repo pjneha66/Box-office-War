@@ -1,6 +1,7 @@
 # STATUS — read me first
 
-**STATUS: RELEASED** — v48.0 APK published and verified.
+**STATUS: VERIFIED ON DEVICE** — v48.0 APK installs, launches and resumes saves
+on an Android 15 arm64 emulator.
 
 | Area | State |
 |---|---|
@@ -9,8 +10,11 @@
 | Packaging/offline parity | done, exit 0 |
 | Mobile 360/390/412 check | done, 0 overflow / 0 small targets / 0 errors |
 | APK v48.0 | released, signed, verified |
+| On-device emulator check | done — install, launch, new career, week advance, save restore |
 
 Release: https://github.com/pjneha66/Box-office-War/releases/tag/v48.0
 
-Blockers: none. See `docs/NEEDS_ME.md` for anything that needs you (currently
-only the optional on-device install smoke test, described in MORNING_REPORT.md).
+Known follow-up: Android back exits the app instead of closing the open sheet
+first (see `docs/MORNING_REPORT.md`). No crashes, saves safe.
+
+Blockers: none.

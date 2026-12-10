@@ -60,16 +60,42 @@ three widths. Full detail in `docs/TEST_REPORT.md`.
 | Bundled web assets | 620 files |
 | Signing cert SHA-256 | matches v47.7 exactly |
 
-No device or emulator was attached to this machine, so verification was
-headless (manifest, signature, embedded assets), not an on-device install.
+No device or emulator was attached when this report was first written; it has
+since been verified on an Android emulator — see below.
+
+## On-device verification (Android 15 emulator)
+
+API 35 arm64 AVD (`praha_test`, Pixel 7 profile), headless, Google APIs image:
+
+| Step | Result |
+| --- | --- |
+| `adb install BoxOfficeWar-48.0.apk` | Success |
+| Cold launch | `MainActivity` resumed in ~1.5 s, no FATAL EXCEPTION in logcat |
+| Start screen | renders portrait, safe areas correct, all buttons reachable |
+| Create career | starts Y1 Jan W1, Home dashboard, bottom nav |
+| Next Week | advances to W2, weekly events toasts, cash updates |
+| Create tab | script market + genre chips render; chips meet 44 px |
+| Force-stop + relaunch | start screen shows "SAVED CAREER · Blackwater Pics · Y1 W2 · $109.8M" |
+| Resume career | restores the same W2 dashboard and cash |
+| Portrait lock | `screenOrientation=1` in the manifest; no rotation |
+
+Evidence: `assets/screenshots/v48.0/device-start.png` and
+`device-home-resumed.png`. Only benign WebView code-cache warnings in logcat.
+
+**One UX gap found:** the Android back button is not handled by the app. It
+exits to the launcher even when the "More" sheet or a sub-tab is open. Nothing
+crashes and saves are safe, but a native back handler that closes the top sheet
+first, then returns to Home, would be the expected behavior. Not changed in
+v48.0 because it needs a new build; tracked as a follow-up.
 
 ## What is not done / known gaps
 
-- **On-device smoke test**: no emulator/phone attached here. The APK is
-  structurally verified; please install it once when convenient.
+- **Android back button** is not intercepted: back at a tab or with the More
+  sheet open exits to the launcher. Needs a small native back handler; not
+  released in v48.0.
 - **Playwright e2e** (`test/e2e-smoke.spec.js`) did not run: `@playwright/test`
   is not installed locally. Its flows are covered by the jsdom UI suite plus the
-  Chromium mobile audit.
+  Chromium mobile audit and the on-device emulator pass.
 - **Legacy `game/` tree** is still in the repo and still exercised by the desk
   guards; it is no longer shipped in the web bundle or APK. The planned Phase 6.5
   removal was not done tonight (nothing depends on it, but deleting 1,000+ files

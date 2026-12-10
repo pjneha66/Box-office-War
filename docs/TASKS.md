@@ -29,6 +29,8 @@ Legend: [x] done · [~] in progress · [ ] queued · [!] blocked
 - [x] Run fast suite (`npm test`) after the rules extraction
 - [x] Run guard suites (`test:guards`)
 - [x] Run packaging/offline test (`test:packaging`)
+- [x] On-device emulator check: install, launch, new career, week advance,
+      force-stop + save resume (Android 15 arm64)
 - [~] Playwright mobile e2e (`test/e2e-smoke.spec.js`) — not installed; replaced
       by jsdom UI suite + Chromium mobile audit
 - [x] Record results in `docs/TEST_REPORT.md`
