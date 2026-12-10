@@ -290,6 +290,9 @@ function mentorAction(a, elx) {
   switch (a) {
     case "mentor-start": r = mentorStart(id, key); break;
     case "mentor-stop": r = mentorStop(id); break;
+    case "mentor-wait":
+      if (typeof onAdvance === "function") { onAdvance(); return true; }
+      return false;
     default: return false;
   }
   if (r && r.err) {
@@ -346,7 +349,7 @@ function mentorProgramDesk() {
 function mentorPoolDesk() {
   mentorEnsure();
   var pool = mentorPool(), roster = mentorRoster();
-  var html = "", i, j, t, cands, mt, fee, gain, can, head;
+  var html = "", i, j, t, cands, mt, fee, gain, can, head, actionable = 0;
   html += '<div class="card">'
     + statrow("Young talent on the market", String(pool.length))
     + statrow("Mentors free to take a mentee", String(roster.length))
@@ -354,9 +357,6 @@ function mentorPoolDesk() {
     + statrow("Mentor bar", "power ≥ " + MENTOR_MENTOR_POWER + " · skill ≥ " + MENTOR_MENTOR_SKILL)
     + "</div>";
   html += '<div class="sechead"><h2>Young talent</h2></div>';
-  if (!pool.length) {
-    html += '<div class="card"><div class="empty"><span class="em">🎓</span>Nobody on the market fits the programme right now (power ≤ 3, age ≤ 32). New talent arrives most weeks.</div></div>';
-  }
   if (S.mentor.active.length >= MENTOR_MAX_ACTIVE) {
     html += '<div class="card"><div class="statrow"><span class="k">Programme full — end a mentorship to start another</span><span class="v">'
       + S.mentor.active.length + " / " + MENTOR_MAX_ACTIVE + "</span></div></div>";
@@ -381,8 +381,15 @@ function mentorPoolDesk() {
         + " · +" + gain + " skill · " + fm(fee) + "</span>"
         + '<button class="btn sm" data-action="mentor-start" data-id="' + esc(mt.id) + '" data-key="' + esc(t.id) + '" '
         + (can ? "" : "disabled") + ">Start · after " + fm(S.studio.cash - fee) + "</button></div>";
+      actionable++;
     }
     html += "</div>";
+  }
+  if (!actionable) {
+    html += '<div class="card"><div class="empty"><span class="em">🌱</span>'
+      + (pool.length ? "No free mentor can take a mentee this week." : "Nobody on the market fits the programme right now (power ≤ 3, age ≤ 32).")
+      + ' The talent market refreshes most weeks.</div>'
+      + '<button class="btn" data-action="mentor-wait">Advance a week →</button></div>';
   }
   return html;
 }

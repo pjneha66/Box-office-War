@@ -1185,7 +1185,22 @@ html[data-skin="game"][data-layout="vertical"] #modalRoot .more-destinations but
 :root[data-layout="vertical"] #app #view .develop-script-market .develop-filters button {
   min-width: 0;
   max-width: 100%;
+  min-height: 44px !important;
+  padding: 8px 12px;
+  font-size: 12px !important;
   white-space: normal;
+}
+/* Dialogs and sheets: the close control must meet the 44px touch minimum even
+   inside compact heads. */
+:root[data-layout="vertical"] #modalRoot .modal-x,
+:root[data-layout="vertical"] #modalRoot .modal-head .modal-x {
+  min-width: 44px !important;
+  min-height: 44px !important;
+  align-items: center;
+  justify-content: center;
+}
+:root[data-layout="vertical"] #app #view :is(.produce-action, .produce-ghost, .command-secondary, .develop-action, .develop-ghost, .develop-link) {
+  min-height: 44px !important;
 }
 :root[data-layout="vertical"] #app #view .command-studio-nav .command-nav-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 :root[data-layout="vertical"] #modalRoot .studio-destination-modal .modal-head { background: transparent !important; }

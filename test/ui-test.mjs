@@ -108,7 +108,7 @@ step("Industry Expansion desk surfaces 24 systems and installs ESG", ()=>{
   window.eval("G.studio.cash=Math.max(G.studio.cash,250)");
   const nav=$("[data-studiosub='industry']"); if(!nav) throw new Error("Industry section missing from Studio navigation");
   click(nav);
-  if(!$("#view").textContent.includes("Every desk. One industry.")) throw new Error("Industry Expansion heading missing");
+  if(!$("#view").textContent.includes("One control room for production")) throw new Error("Industry Expansion heading missing");
   if($$(".industry-system-card").length!==24) throw new Error("expected 24 linked system cards, got "+$$(".industry-system-card").length);
   const install=$("[data-esg-program='solar']"); if(!install) throw new Error("solar program action missing");
   click(install);

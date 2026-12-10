@@ -87,7 +87,9 @@ fs.mkdirSync(WWW, { recursive: true });
 for (const f of FILES) {
   const src = path.join(ROOT, f);
   if (!fs.existsSync(src)) throw new Error("missing from the bundle manifest: " + f);
-  fs.copyFileSync(src, path.join(WWW, f));
+  const dest = path.join(WWW, f);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
 }
 if (fs.existsSync(path.join(ROOT, "assets"))) fs.cpSync(path.join(ROOT, "assets"), path.join(WWW, "assets"), { recursive: true, filter: skipJunk });
 // The UI system lives in system/ (tokens, legacy palette map, components, and
