@@ -784,8 +784,9 @@ html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-checklist .nw
   overflow: hidden;
 }
 
-/* the dashboard rail is four short tiles — denser columns keep it on ONE row
-   at 320px so the hero CTA still clears the pinned action bar (e2e asserts it) */
+/* the dashboard rail is exactly four short tiles — pin it to one row at any
+   width so the hero CTA still clears the pinned action bar (e2e asserts it);
+   labels wrap to two lines inside their cells on the narrowest phones */
 :root[data-layout="vertical"] #app #view[data-screen="dashboard"] .command-section-nav .command-nav-items {
-  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
 }

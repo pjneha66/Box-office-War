@@ -91,13 +91,11 @@ const setsFlag = /setAttribute\(\s*["']data-layout["']/.test(rootHtml);
 check("root index.html sets the data-layout flag (the call, not the word)", setsFlag,
   setsFlag ? "set by script in <head>" : "NO setAttribute('data-layout') — shell cannot activate");
 
-/* The retired tree must stay distinguishable from the product, so a bundle
-   containing the wrong one is detectable. mobile-shell.js and phone-ux.js were
-   loaded only by game/. */
-const gameHtml = readFileSync(path.join(root, "game", "index.html"), "utf8");
-check("retired game/ is distinguishable from the product",
-  gameHtml.indexOf("mobile-shell.js") >= 0 && rootHtml.indexOf("mobile-shell.js") < 0,
-  "game-only markers present only in game/");
+/* The retired game/ tree was deleted in v48.3 (one shipped app). Its
+   page-only markers must never sneak back into the shipped page. */
+const retiredInRoot = ["mobile-shell.js", "phone-ux.js"].filter((m) => rootHtml.indexOf(m) >= 0);
+check("retired game/ markers are gone from the shipped page", retiredInRoot.length === 0,
+  retiredInRoot.length ? "still referenced: " + retiredInRoot.join(", ") : "clean");
 
 console.log("\n" + (failures ? `FAILED ${failures}/${total}` : "ALL RELEASE-MODE CHECKS PASSED"));
 process.exit(failures ? 1 : 0);
