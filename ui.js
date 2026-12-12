@@ -6009,7 +6009,7 @@ function boxOfficeFormatsPanel(){
       body += "<div class='fr-card-head'><b>"+esc(f.title)+"</b><span class='fr-fee'>"+fmtM(fee)+" upfront</span></div>";
       body += "<div class='fr-card-body'>";
       body += "<div class='fr-meta'>WW "+fmtG(f.ww||0)+" · aud "+Math.round(fr._audience(f))+tierTxt+" · genre "+esc((DATA.GENRES&&DATA.GENRES[f.genre])?DATA.GENRES[f.genre].name:f.genre)+"</div>";
-      body += "<div class='fr-actions'><button class='fr-sell-btn' data-fr-sell='"+f.id+"'>Package as format</button></div>";
+      body += "<div class='fr-actions'><button class='fr-sell-btn' data-fmt-sell='"+f.id+"'>Package as format</button></div>";
       body += "</div></div>";
     }
   } else {

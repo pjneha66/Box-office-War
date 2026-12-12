@@ -594,9 +594,10 @@ try{
     assert.equal($$('#view .command-empire > .produce-panel').length,1,`${sub}: exactly one active panel`);
     assert(/EMPIRE DESK \/ YEAR \d+/.test(viewText()),`${sub}: EMPIRE DESK / YEAR n eyebrow`);
     assert(viewText().includes('The empire command desk.'),`${sub}: command heading`);
-    const subLine=$('#view .command-heading p').textContent.toLowerCase();
+    /* the heading block (eyebrow + subtitle) names every empire pillar */
+    const subLine=$('#view .command-heading').textContent.toLowerCase();
     for(const word of ['franchises','universes','divisions','endgame crown'])
-      assert(subLine.includes(word),`${sub}: subtitle names ${word}`);
+      assert(subLine.includes(word),`${sub}: heading names ${word}`);
     assert.equal($$('#view .command-telemetry .command-metric').length,4,`${sub}: four telemetry metrics`);
     const head=$('#view .command-heading'), nav=$('#view .command-empire-nav'),
       tel=$('#view .command-telemetry'), panel=$('#view .command-empire > .produce-panel');
@@ -626,7 +627,8 @@ try{
   assert(metric(0).querySelector('small').textContent.includes('tier 2+'),'owned metric names the tier-2+ count');
   const telIncome=metric(1).querySelector('strong').textContent;
   assert.equal(telIncome,'+'+w.fmtM(w.eval('empireWeeklyBreakdown().total')),'telemetry income equals empireWeeklyBreakdown().total');
-  assert(metric(1).querySelector('small').textContent.includes('tickEmpire()'),'income metric states the weekly settlement source');
+  /* v48.3: engine-identifier copy leaks were rewritten as plain English. */
+  assert(metric(1).querySelector('small').textContent.includes('Settles weekly'),'income metric states the weekly settlement source');
   assert.equal(metric(2).querySelector('strong').textContent,w.fmtM(16.5),'franchise earnings metric is sum(fr.earned)');
   assert(metric(2).querySelector('span').textContent.includes('FRANCHISE EARNINGS'),'earnings metric labelled franchise earnings');
   assert(metric(2).querySelector('small').textContent.includes('Lifetime'),'earnings metric honestly labelled as lifetime');

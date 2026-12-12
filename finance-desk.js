@@ -105,6 +105,8 @@
        were being reported as "(unmapped)" — and worse, silently dropped from
        the profit figure (see _rollBuckets). */
     linearTv:    { label: "Linear TV & syndication", icon: "📡", bucket: "streaming" },
+    /* v41 Event cinema books its one-night profits here. */
+    events:      { label: "Event cinema",      icon: "🎟", bucket: "otherrev" },
     boxoffice:   { label: "Territory royalties",  icon: "🌍", bucket: "licensing" },
     merch:       { label: "Concessions & merch",  icon: "🍿", bucket: "empire" },
     game_revenue:{ label: "Game royalties",       icon: "🕹", bucket: "games" },

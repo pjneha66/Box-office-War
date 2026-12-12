@@ -231,7 +231,7 @@
           h+="<div class='fr-card-head'><b>"+this._esc(f.title)+"</b><span class='fr-fee'>"+this._fmtM(fee)+" upfront</span></div>";
           h+="<div class='fr-card-body'>";
           h+="<div class='fr-meta'>WW "+this._fmtG(f.ww)+" · aud "+Math.round(this._audience(f))+tierTxt+" · genre "+this._esc((DATA.GENRES&&DATA.GENRES[f.genre])?DATA.GENRES[f.genre].name:f.genre)+"</div>";
-          h+="<div class='fr-actions'><button class='fr-sell-btn' data-fr-sell='"+f.id+"'>Package as format</button></div>";
+          h+="<div class='fr-actions'><button class='fr-sell-btn' data-fmt-sell='"+f.id+"'>Package as format</button></div>";
           h+="</div></div>";
         }
       } else {
@@ -259,9 +259,9 @@
       const r = root || (typeof document !== "undefined" ? document : null);
       if(!r || !r.querySelectorAll) return;
       const self = this;
-      r.querySelectorAll("[data-fr-sell]").forEach(b=>{
+      r.querySelectorAll("[data-fmt-sell]").forEach(b=>{
         b.onclick=()=>{
-          const id = b.getAttribute("data-fr-sell");
+          const id = b.getAttribute("data-fmt-sell");
           self._beep("click");
           const res = self.sellFormat(id);
           if(!res.ok){ self._beep("bad"); self._toast(res.err,"bad"); return; }

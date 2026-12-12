@@ -19,7 +19,8 @@ assert($('.command-boxoffice'),'box office must render the command deck');
 assert.equal($('.command-boxoffice').classList.contains('command-deck'),true);
 assert.equal($$('#view .command-section-nav').length,1,'exactly one section rail');
 assert.equal($$('#view .subnav-pills').length,0,'legacy pill strip must be gone');
-assert.equal($$('.command-boxoffice-nav .command-nav-items button').length,7,'seven market readings');
+/* v48.2: the Box Office rail grew to ten sections (events, formats, physical). */
+assert.equal($$('.command-boxoffice-nav .command-nav-items button').length,10,'ten market readings');
 assert.equal($('.command-boxoffice-nav .command-nav-items button.active span').textContent,'Theatrical chart');
 assert($('.command-edition').textContent.includes('BOX OFFICE DESK'));
 assert.equal($('.command-heading h1').textContent,'Box Office');
@@ -28,12 +29,14 @@ assert.equal($('#view').dataset.screen,'boxoffice');
 /* one rail on every viewport — the desk no longer renders a second mobile strip */
 assert.equal($$('#subTabs [data-bosub]').length,0,'no duplicate mobile strip hooks');
 assert.equal($('#subTabs').style.display,'none','legacy strip stays collapsed on this desk');
-assert.equal($$('.command-boxoffice-nav [data-bosub]').length,7,'the branded rail carries every reading to mobile');
+/* v48.2: ten readings ride the branded rail. */
+assert.equal($$('.command-boxoffice-nav [data-bosub]').length,10,'the branded rail carries every reading to mobile');
 
 /* 2 — each reading renders a branded panel and no bare legacy card stack */
 const labels={
   chart:'Theatrical chart',chains:'Mega-chains',plf:'PLF & concessions',
-  blitz:'Marketing blitz',territories:'Territory deals',awards:'Awards circuit',clash:'Clash radar'
+  blitz:'Marketing blitz',territories:'Territory deals',awards:'Awards circuit',clash:'Clash radar',
+  events:'Event cinema',formats:'Format rights',physical:'Physical media'
 };
 for(const [key,label] of Object.entries(labels)){
   w.eval(`closeModal();BOXOFFICE_SUB='${key}';switchTab('boxoffice');`);
