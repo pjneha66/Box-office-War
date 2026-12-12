@@ -1,0 +1,785 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   BOX OFFICE WAR — "MIDNIGHT PREMIERE" UI REDESIGN
+   ═══════════════════════════════════════════════════════════════════════════
+   Loaded last in index.html, so it wins the cascade over every legacy layer,
+   the Toybox skin and the vertical shell.
+
+   Specificity note: vertical.css scopes its portrait palette and its quiet
+   Next-Week treatment to `html[data-skin="game"][data-layout="vertical"]`
+   (two attributes + element) and its fab/nav rules to double IDs
+   (#app #fabWeek, #app #bottomNav). Every override here is written at or
+   above that level — `…:root` adds a class to the html prefix, and
+   nav/fab/modal rules carry both IDs — so this file genuinely wins.
+
+   What changes:
+   • Palette — deep blue-black cinema surfaces (the old violet-graphite read
+     muddy), champagne-gold accent, calm indigo for links/info (the old raw
+     #4c8de0 fought the gold everywhere).
+   • Chrome — app bar, status chips, desk rails, bottom nav and the Next Week
+     action bar get a coherent pill language with one gradient hero CTA.
+   • Material — cards pick up a faint top light and softer borders; buttons
+     and links are re-inked site-wide through the semantic tokens.
+
+   Pinned values the portrait e2e suite asserts are left untouched: the sheet
+   scrim rgba(8,8,8,.72), the 12px card radius on pitch/panel surfaces and the
+   16px dialog radius. Nothing here changes layout metrics, bar heights or
+   the 44px touch floor.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── palette ──
+   The :root arm covers landscape/desktop; the html-attr arm covers portrait
+   at specificity above vertical.css's own palette block. */
+:root,
+html[data-skin="game"][data-layout="vertical"]:root {
+  /* primitives */
+  --p-neutral-0:  #07080d;
+  --p-neutral-1:  #0c0e16;
+  --p-neutral-2:  #121420;
+  --p-neutral-3:  #181b2a;
+  --p-neutral-4:  #202334;
+  --p-neutral-5:  #2a2e42;
+  --p-neutral-6:  #383d55;
+  --p-neutral-7:  #4c5470;
+  --p-neutral-8:  #767e99;
+  --p-neutral-9:  #9ba3bd;
+  --p-neutral-10: #ccd2e2;
+  --p-neutral-11: #f0f2fa;
+
+  --p-gold-300: #f8ddab;
+  --p-gold-400: #efc276;
+  --p-gold-500: #d8a44e;
+  --p-gold-600: #a97b26;
+  --p-gold-900: #32230d;
+
+  --p-green-400: #46c98a;
+  --p-red-400:   #e2605a;
+  --p-blue-400:  #8095e6;
+  --p-amber-400: #e3ac52;
+  --p-violet-400:#a48ae8;
+
+  /* semantic */
+  --accent:        var(--p-gold-400);
+  --accent-strong: var(--p-gold-300);
+  --accent-dim:    var(--p-gold-600);
+  --accent-ink:    #261a06;
+  --accent-wash:   rgba(239, 194, 118, .14);
+
+  --success-wash: rgba(70, 201, 138, .14);
+  --danger-wash:  rgba(226, 96, 90, .14);
+  --info-wash:    rgba(128, 149, 230, .14);
+  --warn-wash:    rgba(227, 172, 82, .14);
+
+  --gold-gradient: linear-gradient(135deg, var(--p-gold-500), var(--p-gold-400) 52%, var(--p-gold-300));
+  --gold-glow: var(--accent-wash);
+
+  --shadow-sm: 0 1px 2px rgba(2, 3, 8, .4);
+  --shadow: 0 2px 10px rgba(2, 3, 8, .45), 0 1px 2px rgba(2, 3, 8, .3);
+  --shadow-lg: 0 14px 36px rgba(2, 3, 8, .55), 0 2px 8px rgba(2, 3, 8, .35);
+  --shadow-xl: 0 24px 64px rgba(2, 3, 8, .6);
+  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, .05);
+
+  --heading-weight: 800;
+  --heading-tracking: -.014em;
+  --label-tracking: .08em;
+
+  --v-radius: 16px;
+
+  /* Toybox skin accents follow the new palette */
+  --gx-green: var(--p-gold-400);
+  --gx-green-hi: var(--p-gold-300);
+  --gx-green-deep: var(--p-gold-600);
+  --gx-green-edge: var(--p-gold-900);
+  --gx-ink: var(--accent-ink);
+}
+
+/* portrait convenience: the shell's private aliases follow the palette */
+html[data-skin="game"][data-layout="vertical"]:root {
+  --portrait-line: var(--line-1);
+  --portrait-violet: var(--p-violet-400);
+}
+
+/* Links and inline references: calm indigo, never the old neon blue. */
+#app a, #view a, .view a, .modal a { color: var(--p-blue-400); }
+#app a:visited, #view a:visited { color: var(--p-violet-400); }
+
+/* ═══ APP BAR (portrait chrome) ═══ */
+:root[data-layout="vertical"] #app .command-header-row,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-row {
+  background:
+    radial-gradient(120% 200% at 18% -60%, rgba(239, 194, 118, .07), transparent 55%),
+    linear-gradient(180deg, var(--p-neutral-1), var(--surface-0));
+  border-bottom: 1px solid var(--line-1);
+}
+:root[data-layout="vertical"] #app .command-header-mark,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-mark {
+  background: var(--gold-gradient);
+  color: var(--accent-ink);
+  font-weight: 800;
+  box-shadow: 0 2px 10px rgba(216, 164, 78, .28), var(--shadow-inner);
+}
+:root[data-layout="vertical"] #app .command-header-identity .brand {
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+:root[data-layout="vertical"] #app .command-header-eyebrow {
+  color: var(--text-3);
+  letter-spacing: .1em;
+}
+
+/* status chips → quiet tokens with a tinted value */
+:root[data-layout="vertical"] #app .command-header-ledger .chip,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-ledger .chip {
+  background: var(--surface-2);
+  border: 1px solid var(--line-1);
+  border-radius: 12px;
+  box-shadow: var(--shadow-inner);
+}
+:root[data-layout="vertical"] #app .command-header-ledger .chip > span {
+  color: var(--text-3);
+  letter-spacing: .09em;
+}
+:root[data-layout="vertical"] #app .command-header-ledger .chip > b {
+  color: var(--text-1);
+}
+:root[data-layout="vertical"] #app .chip-cash { border-color: rgba(239, 194, 118, .35); }
+:root[data-layout="vertical"] #app .chip-cash > b { color: var(--accent-strong); }
+:root[data-layout="vertical"] #app .chip-debt > b { color: var(--danger); }
+
+/* ═══ DESK SWITCHER RAILS (portrait) ═══ */
+:root[data-layout="vertical"] #app .subtabs > *,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > * {
+  border-radius: 11px;
+  border-color: var(--line-1);
+  background: var(--surface-2);
+  font-weight: 600;
+  color: var(--text-2);
+  transition: background var(--fast), color var(--fast), border-color var(--fast);
+}
+:root[data-layout="vertical"] #app .subtabs > *:active,
+:root[data-layout="vertical"] #app .subtabs > .active,
+:root[data-layout="vertical"] #app .subtabs > [aria-pressed="true"],
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > .active,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > [aria-pressed="true"] {
+  background: var(--accent-wash);
+  border-color: rgba(239, 194, 118, .4);
+  color: var(--accent-strong);
+}
+
+/* secondary rail on Market/Studio */
+:root[data-layout="vertical"] #app #view .desk-tools button,
+:root[data-layout="vertical"] #app #view .rail2 button {
+  color: var(--accent-strong);
+}
+
+/* ═══ BOTTOM NAV ═══
+   vertical.css addresses these through #app #bottomNav; carry both IDs. */
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav {
+  background:
+    linear-gradient(180deg, var(--p-neutral-1), var(--p-neutral-0));
+  border-top: 1px solid var(--line-1);
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab {
+  border-radius: 14px;
+  color: var(--text-3);
+  transition: color var(--fast), background var(--fast);
+  position: relative;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab .portrait-nav-icon {
+  filter: saturate(.85) brightness(.95);
+  transition: filter var(--fast);
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active {
+  background: var(--accent-wash);
+  color: var(--accent-strong) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active .portrait-nav-icon {
+  filter: none;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active .portrait-nav-label {
+  font-weight: 700;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--gold-gradient);
+}
+
+/* ═══ NEXT WEEK — the one hero CTA ═══
+   vertical.css gives the fab a quiet surface at #app #fabWeek (two ids);
+   this block carries the same two ids plus the html prefix, so it wins. */
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek,
+:root[data-layout="vertical"] #app .fab-week {
+  background: linear-gradient(180deg, #f2c98b, #dfa54f) !important;
+  color: #2a1c07 !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 22px rgba(216, 164, 78, .32), inset 0 1px 0 rgba(255, 255, 255, .28) !important;
+  font-weight: 800 !important;
+  transform: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek:hover {
+  background: linear-gradient(180deg, #f7d5a2, #e8b35e) !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek:active {
+  background: linear-gradient(180deg, #e8b96f, #d2973f) !important;
+  box-shadow: 0 4px 14px rgba(216, 164, 78, .28) !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #fabWeekMeta {
+  color: rgba(42, 28, 7, .8) !important;
+  font-weight: 700 !important;
+}
+
+/* primary in-content CTA mirrors the hero */
+.command-primary,
+.nw-primary {
+  background: linear-gradient(180deg, #f2c98b, #dfa54f) !important;
+  color: #2a1c07 !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  font-weight: 800 !important;
+  box-shadow: 0 4px 14px rgba(216, 164, 78, .22), inset 0 1px 0 rgba(255, 255, 255, .25) !important;
+}
+
+/* ═══ FIRST-RUN / UP-NEXT MILESTONES ═══ */
+.nw-guide-head > span {
+  color: var(--text-3) !important;
+  letter-spacing: .1em;
+}
+.nw-guide-head > b { color: var(--p-violet-400); }
+.nw-step {
+  border-radius: 12px !important;
+  border-color: var(--line-1) !important;
+  background: var(--surface-2) !important;
+}
+.nw-check {
+  border-color: var(--p-neutral-6) !important;
+  background: var(--surface-3) !important;
+  color: var(--accent-strong) !important;
+}
+.nw-step.is-done .nw-check {
+  background: var(--accent-wash) !important;
+  border-color: rgba(239, 194, 118, .5) !important;
+}
+.nw-step-title { color: var(--text-1); font-weight: 600; }
+.nw-step-sub { color: var(--text-3); }
+.nw-step-arrow { color: var(--p-neutral-7); }
+.nw-step:active { background: var(--accent-wash) !important; }
+
+/* header utilities stay quiet (they were rendering as big cream pills) */
+:root[data-layout="vertical"] #app .command-header-utilities .btn,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities .btn {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  color: var(--text-1) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--shadow-inner) !important;
+}
+:root[data-layout="vertical"] #app .command-header-utilities .btn b { color: var(--accent-strong); }
+
+/* ═══ BUTTONS ═══ */
+#app .btn,
+#view .btn,
+.modal .btn {
+  border-radius: 12px;
+  font-weight: 700;
+}
+#app .btn-primary,
+#view .btn-primary,
+.modal .btn-primary,
+.itch-btn-primary {
+  background: var(--gold-gradient);
+  color: var(--accent-ink);
+  border: 0;
+  box-shadow: 0 3px 12px rgba(216, 164, 78, .24), var(--shadow-inner);
+}
+#app .btn-alt,
+#view .btn-alt {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+  border: 1px solid rgba(239, 194, 118, .35);
+}
+#app .btn-icon,
+#view .btn-icon {
+  color: var(--text-2);
+}
+.bell-badge {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* ═══ CARDS & PANELS — one material ═══
+   Radius on the tested pitch/panel surfaces is pinned by e2e (12px) and is
+   NOT overridden here; the material change is colour, border and light. */
+#app .card,
+#view .card,
+#view .fold,
+.modal .card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .022), transparent 34%),
+    var(--surface-2);
+  border: 1px solid var(--line-1);
+  box-shadow: var(--shadow-inner);
+}
+#app .card h3, #view .card h3 { letter-spacing: var(--heading-tracking); }
+
+/* section eyebrows: gold, not the old mixed purples */
+#app .command-eyebrow, #view .command-eyebrow,
+.command-kicker, .desk-kicker {
+  color: var(--accent-dim) !important;
+  letter-spacing: .1em;
+}
+
+/* ═══ TABLES / ROWS ═══ */
+#view table th {
+  color: var(--text-3);
+  letter-spacing: .07em;
+  font-weight: 700;
+}
+#view table td, #view table th { border-color: var(--line-1); }
+
+/* ═══ SHEETS & DIALOGS (scrim pinned by e2e — veil colour stays) ═══ */
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .modal {
+  background: var(--surface-1);
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  box-shadow: var(--shadow-xl);
+}
+#modalRoot .modal-head {
+  border-color: var(--line-1);
+}
+#modalRoot .modal-x {
+  background: var(--surface-3);
+  color: var(--text-1);
+}
+
+/* toasts: docked snackbars */
+#toasts .toast, .toast {
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  color: var(--text-1);
+  box-shadow: var(--shadow-lg);
+}
+#saveIndicator {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  color: var(--text-2) !important;
+  border-radius: 999px !important;
+}
+
+/* ═══ START SCREEN ═══ */
+.start-screen .welcome-masthead h1 {
+  font-weight: 800;
+  letter-spacing: -.02em;
+}
+.start-screen .welcome-eyebrow {
+  color: var(--accent-strong);
+  letter-spacing: .14em;
+}
+.start-card {
+  border: 1px solid var(--line-1);
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .02), transparent 30%),
+    var(--surface-1);
+}
+.start-card .field-label {
+  color: var(--text-3);
+  letter-spacing: .1em;
+}
+#studioName {
+  border-radius: 12px;
+}
+.name-suggests button {
+  border-radius: 11px;
+  background: var(--surface-2);
+  border-color: var(--line-1);
+  color: var(--text-2);
+}
+.arch-list > * {
+  border-radius: 14px;
+}
+.arch-list [aria-pressed="true"] {
+  border-color: rgba(239, 194, 118, .5) !important;
+  box-shadow: 0 0 0 1px rgba(239, 194, 118, .3), var(--shadow);
+}
+
+/* ═══ SCROLLBARS / FOCUS ═══ */
+::-webkit-scrollbar-thumb {
+  background: var(--p-neutral-5);
+}
+
+/* Desktop/landscape tabs keep the same language */
+.tabs .tab {
+  border-radius: 10px;
+}
+.tabs .tab.active {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+}
+
+/* ═══ LATE TIE-BREAKS ═══
+   vertical.css scopes several portrait treatments with !important and
+   hardcoded violet hexes (#252034/#191623 hero, olive portrait-line, green
+   view vignette). Same selectors here, later file, so these win. */
+:root[data-layout="vertical"] #app {
+  --portrait-ink: var(--text-1);
+  --portrait-line: var(--line-1);
+}
+:root[data-layout="vertical"] #app #view {
+  background-image:
+    radial-gradient(120% 70% at 15% -10%, rgba(239, 194, 118, .05), transparent 55%),
+    linear-gradient(165deg, rgba(128, 149, 230, .04), transparent 340px) !important;
+}
+:root[data-layout="vertical"] #app .bottomnav {
+  background: linear-gradient(180deg, var(--p-neutral-1), var(--p-neutral-0)) !important;
+  border-top: 1px solid var(--line-1);
+}
+:root[data-layout="vertical"] #app #view .command-dashboard .command-brief {
+  background:
+    radial-gradient(240px circle at 95% 0%, rgba(239, 194, 118, .10), transparent 65%),
+    radial-gradient(220px circle at 0% 100%, rgba(128, 149, 230, .06), transparent 60%),
+    linear-gradient(160deg, var(--p-neutral-2), var(--p-neutral-1)) !important;
+}
+:root[data-layout="vertical"] #app #view .command-dashboard .command-brief .command-primary {
+  background: linear-gradient(180deg, #f2c98b, #dfa54f) !important;
+  color: #2a1c07 !important;
+}
+html[data-skin="game"] #app .nw-checklist .nw-step {
+  background: var(--surface-2) !important;
+  border-color: var(--line-1) !important;
+  border-radius: 12px !important;
+}
+.nw-guide-milestones .nw-check {
+  border-color: var(--p-neutral-6);
+  background: var(--surface-3);
+}
+.nw-step.is-done .nw-check {
+  color: var(--accent-strong);
+  border-color: rgba(239, 194, 118, .5);
+  background: var(--accent-wash);
+}
+
+/* header polish: the mark must not leak its raw "BW" text under the
+   studio-initial disc, and the Inbox pill stops reading as a big cream blob */
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-mark {
+  font-size: 0 !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-mark::before {
+  font: 700 15px/1 Georgia, serif;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities #btnBell {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  color: var(--text-1) !important;
+  font-size: 12px !important;
+  min-height: 34px !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities #btnBell b {
+  color: var(--accent-strong);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   DECLUTTER PASS — every tab's top region
+   The header (brand + chips + rails + heading) stacked four heavy rows
+   before content. This compacts each layer and removes duplication:
+   the studio name and the week date already live in the app bar.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* 1 · header chips: smaller, quieter */
+:root[data-layout="vertical"] #app .command-header-ledger .chip {
+  min-height: 42px !important;
+  padding: 4px 9px !important;
+  border-radius: 11px !important;
+  gap: 1px;
+}
+:root[data-layout="vertical"] #app .command-header-ledger .chip > span {
+  font-size: 7.5px !important;
+  letter-spacing: .08em;
+}
+:root[data-layout="vertical"] #app .command-header-ledger .chip > b {
+  font-size: 12.5px !important;
+}
+
+/* 2 · header buttons: the Inbox pill was a full-height blob */
+:root[data-layout="vertical"] #app .command-header-utilities .btn,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities #btnBell {
+  min-height: 30px !important;
+  padding: 3px 10px !important;
+  font-size: 11.5px !important;
+}
+
+/* 3 · desk switcher rails: one quiet language, no gold border on active */
+:root[data-layout="vertical"] #app .subtabs > *,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > *,
+:root[data-layout="vertical"] #app #view .command-section-nav button {
+  min-height: 38px;
+  padding: 6px 11px !important;
+  font-size: 12.5px !important;
+  border-radius: 10px !important;
+  font-weight: 600;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav button {
+  background: var(--surface-2);
+  border: 1px solid var(--line-1);
+  color: var(--text-2);
+}
+:root[data-layout="vertical"] #app #view .command-section-nav button small {
+  display: none;              /* the decorative "01" counters */
+}
+:root[data-layout="vertical"] #app #view .command-section-nav button.active,
+:root[data-layout="vertical"] #app #view .command-section-nav button[aria-current="page"] {
+  background: var(--accent-wash);
+  border-color: var(--line-1);
+  color: var(--accent-strong);
+}
+:root[data-layout="vertical"] #app .subtabs > .active,
+:root[data-layout="vertical"] #app .subtabs > [aria-pressed="true"] {
+  border-color: var(--line-1);          /* was a heavy gold outline */
+}
+
+/* secondary tool row: ghost buttons so hierarchy reads */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools button {
+  background: transparent;
+  border-color: transparent;
+  color: var(--accent-strong);
+  min-height: 36px;
+}
+
+/* 4 · hide the scrollbar strips on every horizontal rail */
+#app .subtabs::-webkit-scrollbar,
+#app .subtabs *::-webkit-scrollbar,
+#app #view .command-section-nav::-webkit-scrollbar,
+#app #view .command-section-nav *::-webkit-scrollbar,
+#app #view .develop-filters::-webkit-scrollbar,
+#app #view .develop-filters *::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+#app .subtabs,
+#app #view .command-section-nav,
+#app #view .command-section-nav .command-nav-items,
+#app #view .command-section-nav .command-nav-tools,
+#app #view .develop-filters {
+  scrollbar-width: none;
+}
+
+/* 5 · page heading: compact, no duplicates */
+:root[data-layout="vertical"] #app #view .command-heading {
+  gap: 2px;
+  margin: 10px 0 8px;
+}
+:root[data-layout="vertical"] #app #view .command-heading .command-edition {
+  display: none;              /* "NEW / …" marketing tag on every desk */
+}
+:root[data-layout="vertical"] #app #view .command-heading .command-eyebrow {
+  font-size: 9.5px !important;
+  margin: 0 0 2px;
+}
+:root[data-layout="vertical"] #app #view .command-heading h1 {
+  font-size: clamp(19px, 5vw, 23px) !important;
+  margin: 0;
+}
+:root[data-layout="vertical"] #app #view .command-heading p {
+  font-size: 12px;
+  color: var(--text-3);
+  margin: 2px 0 0;
+}
+/* the dashboard repeats the studio name under the app bar brand — drop it */
+:root[data-layout="vertical"] #app #view .command-dashboard .command-heading h1 {
+  display: none;
+}
+
+/* week block: keep (e2e pins its display) but quiet */
+:root[data-layout="vertical"] #app #view .command-date {
+  min-width: 0;
+  gap: 1px;
+}
+:root[data-layout="vertical"] #app #view .command-date span {
+  font-size: 8.5px !important;
+}
+:root[data-layout="vertical"] #app #view .command-date b {
+  font: 800 17px/1.05 system-ui, sans-serif !important;
+}
+:root[data-layout="vertical"] #app #view .command-date small {
+  font-size: 10px;
+}
+
+/* 6 · genre filter chips: same quiet language as the rails */
+:root[data-layout="vertical"] #app #view .develop-filters button {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 10px;
+}
+:root[data-layout="vertical"] #app #view .develop-filters button.active {
+  background: var(--accent-wash);
+  color: var(--accent-strong);
+  box-shadow: none;
+}
+
+/* ═══ SCROLLBAR-COVER FOR THE PORTRAIT RAILS ═══
+   WebKit engines draw an overlay thumb for touch scrollers that ignores
+   ::-webkit-scrollbar and scrollbar-width (the grey strip under the desk
+   rails). The thumb always paints at the scroller's bottom edge, so: extend
+   the scroller by 14px of padding, pull the layout back up with a negative
+   margin, and let the rail container's own overflow:hidden clip that zone.
+   Scrolling is untouched; the thumb zone is simply outside the clip. */
+:root[data-layout="vertical"] #app #view .command-section-nav {
+  overflow: hidden !important;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items,
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools {
+  padding-bottom: 14px !important;
+  margin-bottom: -14px !important;
+}
+/* the Create desk's genre chip row gets the same cover */
+:root[data-layout="vertical"] #app #view .develop-script-market {
+  overflow: hidden;
+}
+:root[data-layout="vertical"] #app #view .develop-filters {
+  padding-bottom: 14px !important;
+  margin-bottom: -14px !important;
+}
+
+/* tool row: true ghost buttons (vertical.css pins a 1px border on them) */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools button {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--accent-strong) !important;
+}
+
+/* the thumb zone lands under the tools row — lift that row above the
+   scroller's composited scrollbar layer and paint it with the nav surface */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools {
+  position: relative;
+  z-index: 3;
+  background: var(--surface-1);
+  margin-top: -16px !important;
+  padding-top: 16px !important;
+}
+
+/* genre chips: wrap instead of scroll — no scrollbar zone at all */
+:root[data-layout="vertical"] #app #view .develop-filters {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  overflow-x: visible !important;
+  padding-bottom: 0 !important;
+  margin-bottom: 0 !important;
+}
+:root[data-layout="vertical"] #app #view .develop-filters button.active,
+:root[data-layout="vertical"] #app #view .develop-filters button[aria-pressed="true"] {
+  background: var(--accent-wash) !important;
+  color: var(--accent-strong) !important;
+  box-shadow: none !important;
+}
+
+/* refine the cover: on rails that HAVE a tools row, the lifted tools row
+   already covers the thumb zone — the items track must keep its full height
+   so the pills are not clipped by the cover */
+:root[data-layout="vertical"] #app #view .command-section-nav:has(.command-nav-tools) .command-nav-items {
+  margin-bottom: 0 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   PLAY-QA FIX BATCH — errors found by the full play-sweep
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* 1 · desk rails wrap instead of scroll — nothing hidden, "Cr"-style mid-word
+   clipping impossible, no scrollbar thumb, no stale retained scroll.
+   Grid, not flex-wrap: a trailing row of two pills must not stretch into two
+   half-width mega-pills (flex-grow did exactly that) — grid keeps every cell
+   the same width, and a short last row stays left-aligned at normal size. */
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items,
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools {
+  display: grid !important;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)) !important;
+  gap: 6px !important;
+  overflow: visible !important;
+  height: auto !important;
+  padding-bottom: 2px !important;
+  margin-bottom: 0 !important;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-items > button,
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools > button {
+  flex: none !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+:root[data-layout="vertical"] #app #view .command-section-nav .command-nav-tools {
+  margin-top: 0 !important;
+  padding-top: 0 !important;
+}
+/* rails that never scroll never need the thumb cover */
+:root[data-layout="vertical"] #app #view .command-section-nav:has(.command-nav-tools) .command-nav-items {
+  margin-bottom: 0 !important;
+}
+
+/* 2 · UP NEXT milestones: the ✓ badge overlapped the step text */
+.nw-step {
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) auto !important;
+}
+.nw-step-body { min-width: 0; }
+
+/* 3 · fused section kickers ("AFTER THEATER — PHYSICAL PRESS RUNclosed runs…") */
+#view .fr-head small,
+#view .pm-head small,
+#view .ec-head small,
+#view .command-ec-head small {
+  display: block;
+  margin-top: 2px;
+}
+
+/* 4 · content must clear the pinned Next Week action bar */
+:root[data-layout="vertical"] #app #view {
+  padding-bottom: calc(var(--v-action-h, 64px) + 18px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* 5 · film sheets: the ✕ button sat on the title */
+#modalRoot .modal h3,
+#modalRoot .modal-head h3,
+#modalRoot .produce-modal-head h3,
+#modalRoot .command-dialog-hero h2 {
+  padding-right: 34px;
+}
+
+/* 6 · sheet footers overlap the last rows of scrolling bodies */
+#modalRoot .produce-modal-body,
+#modalRoot .modal-body,
+#modalRoot .command-dialog .trophy-gallery,
+#modalRoot .command-dialog .ott-body,
+#modalRoot .studio-destination-modal {
+  padding-bottom: 14px !important;
+}
+
+/* 7 · format/physical/event kickers: keep the small line readable */
+#view .fr-head, #view .pm-head { display: block; }
+
+/* UP NEXT milestones: out-stubborn vertical.css's grid columns so the
+   ✓ badge never sits on the step text */
+html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-checklist .nw-step {
+  display: grid !important;
+  grid-template-columns: 20px minmax(0, 1fr) auto !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-checklist .nw-step .nw-check {
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-checklist .nw-step .nw-step-body {
+  min-width: 0;
+  overflow: hidden;
+}

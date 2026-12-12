@@ -5,7 +5,7 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v48.2** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.2/BoxOfficeWar-48.2.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.2) · [MIT license](LICENSE)
+**Android v48.3** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.3/BoxOfficeWar-48.3.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.3) · [MIT license](LICENSE)
 
 ## Android v48.2 screenshots
 
@@ -30,7 +30,7 @@ closed its More sheet on back — see `assets/screenshots/v48.2/device-*.png`.
 - **Android back peels one layer.** Back closes the open sheet or dialog first,
   then returns the current desk to its root section, and only then exits.
   Locked decision dialogs consume the press without dismissing.
-- **14 Playwright phone flows run in the project.** `npm run test:e2e` drives
+- **13 Playwright phone flows run in the project.** `npm run test:e2e` drives
   the real app on the system Chrome — launch, resume, Market, every More desk,
   Studio Lot rooms and dialog rails.
 - **Box Office rail completed.** Events, Format rights and Physical media got
@@ -177,7 +177,7 @@ certificate (SHA-256 `E0:9E:7C:E9:…:AC:2D`).
 
 ## What was new in v43.2 — New UI (Rebuild) + Collection Command
 
-Ships the modern rebuilt UI from `game/` with the **Box Office Collection Command** desk:
+Ships the modern rebuilt UI with the **Box Office Collection Command** desk:
 
 • Portrait-first design with CSS variables and inline SVG icon sprite
 • Studio / Develop / Now playing / **Collection** / Ledger / More tabs
@@ -346,16 +346,15 @@ A release keystore is required for signing; CI reads it from
 ## Tests
 
 - `npm test` — rules module, engine wiring, jsdom UI flows and the guard suites
-- `npm run test:e2e` — 14 Playwright flows at 320–390 px; uses your installed
+- `npm run test:e2e` — 13 Playwright flows at 320–390 px; uses your installed
   Google Chrome (falls back to `CHROME_PATH` when set)
 - `npm run test:packaging` — web/APK asset parity, original art and offline
   precache manifest
 
 ## Screenshots & development tooling
 
-- `node scripts/capture-readme-shots.mjs` — legacy README screenshot capture
-- `node scripts/capture-rebuild-screens.mjs` — full gallery: every view and all
-  78 feature desks, portrait + landscape (`rebuild-notes/ss/`)
+- `node scripts/capture-readme-shots.mjs` — README screenshot capture into
+  `assets/screenshots/`
 - `node scripts/capture-store-screenshots.cjs` — legacy v41 store art
 
 ## License

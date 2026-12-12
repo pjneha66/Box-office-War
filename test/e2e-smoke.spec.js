@@ -1,20 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-test("legacy career keeps its name and resumes the saved week", async ({ page }) => {
-  await page.goto("/game/index.html");
-  await page.fill("#studioName", "E2E Studio");
-  await page.click('[data-action="pick-origin"][data-origin="veteran"]');
-  await expect(page.locator("#studioName")).toHaveValue("E2E Studio");
-  await page.click('[data-action="start-game"]');
-  await expect(page.locator("#hudStudio")).toContainText("E2E Studio");
-  await page.getByRole("button", { name: "Advance one week" }).click();
-  await page.getByRole("button", { name: "Close summary" }).click();
-  const week = await page.locator("#hudWeek").textContent();
-  await page.reload({ waitUntil: "domcontentloaded" });
-  await expect(page.locator("#hudStudio")).toContainText("E2E Studio");
-  await expect(page.locator("#hudWeek")).toHaveText(week);
-});
-
 test("portrait launch choices keep focus and protect occupied save slots", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");

@@ -19,11 +19,11 @@ slot exports.
   keystore stored in repo secrets. Version is triple-checked across
   `apk/android/app/build.gradle`, `version.json`, and the `app-version` meta tag.
 - **Tests**: Node scripts (`test/*.mjs`, `test/*.cjs`) plus Puppeteer/Playwright
-  browser harnesses. `npm test` is the fast gate; `test:rebuild`, `test:lot`,
-  `test:management` cover deeper systems.
-- **Retired tree**: `game/` is the old landscape app. The APK packages the root
-  app via `apk/build-www.js`; `game/` remains for history and some legacy test
-  harnesses still load it.
+  browser harnesses. `npm test` is the fast gate; `test:lot`, `test:management`,
+  `test:regression` and `test:e2e` cover deeper systems.
+- **Deleted tree**: `game/` — the old landscape rewrite — has been removed
+  along with the legacy harnesses that loaded it. There is one app: the root
+  app, which the APK packages via `apk/build-www.js`.
 
 ## Main files
 | File | Role |

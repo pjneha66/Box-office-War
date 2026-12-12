@@ -42,6 +42,10 @@
         austerityMode: false
       };
       generateQuarterlyDirectives(S);
+    } else if (!S.boardTargets.activeDirectives.length && !(S.boardTargets.quarterlyHistory || []).length) {
+      /* Careers created before this module existed carry an empty board —
+         give them their first mandate instead of a permanent "0 COMMITMENTS". */
+      generateQuarterlyDirectives(S);
     }
     return S.boardTargets;
   }

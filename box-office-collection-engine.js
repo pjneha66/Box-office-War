@@ -146,6 +146,9 @@
     var b = blankState();
     if (!s.bump || typeof s.bump !== "object") s.bump = b.bump;
     if (s.bump.screens == null) s.bump.screens = 0;
+    /* Migration: older sessions could write a bucket keyed "undefined"/"null"
+       when a film lookup raced a save/load — drop them. */
+    ["undefined", "null"].forEach(function (junk) { delete s.bump[junk]; });
     if (!s.bump.priceMode) s.bump.priceMode = "standard";
     if (!s.weekly || typeof s.weekly !== "object") s.weekly = b.weekly;
     if (!s.corridor || typeof s.corridor !== "object") s.corridor = b.corridor;
@@ -166,7 +169,7 @@
   }
   function keyOf(f) { return f ? String(f.id) : null; }
   function recFor(G, f) {
-    var s = ensure(G); if (!s || !f) return null;
+    var s = ensure(G); if (!s || !f || f.id == null) return null;
     var k = keyOf(f);
     if (!s.bump[k] || typeof s.bump[k] !== "object") s.bump[k] = {};
     var rec = s.bump[k];
@@ -607,7 +610,7 @@
     h += "<p class='produce-lead'>Every lever is paid for from studio cash and pays back through the normal ledger. The valve is the industry's appetite for extra spend — past it, more money buys less.</p>";
     h += "<div class='produce-stats boc-stats'>" +
       "<div class='stat'><b>" + fmt(wk.generated || 0) + "</b><span>Collected this week</span></div>" +
-      "<div class='stat'><b>" + fmt(wk.uplift || 0) + "</b><span>Lever uplift this week</span></div>" +
+      "<div class='stat'><b>" + fmt(wk.uplift || 0) + "</b><span>" + ((wk.uplift || 0) <= 0 && clocksOf(G).length ? "Lever uplift — paid on the next weekly tick" : "Lever uplift this week") + "</span></div>" +
       "<div class='stat'><b>" + fmt(cum) + "</b><span>Lever uplift, last " + (s.history || []).length + " weeks</span></div>" +
       "<div class='stat'><b>" + used + "%</b><span>Valve used (" + fmt(valve) + "/wk)</span></div></div>";
     if (wk.damped > 0) h += "<p class='produce-note'>🛡 The valve damped " + fmt(wk.damped) + " of " + fmt(wk.requested || 0) + " requested uplift this week — the market only has so many seats.</p>";

@@ -1,39 +1,17 @@
-/* Builds the APK web bundle: copies the game files into www/ and strips the
+/* Builds the APK web bundle: copies the root app into www/ and strips the
    service-worker registration (Capacitor serves assets locally from the app
-   bundle — a cache-first SW inside the APK would only risk stale builds). */
+   bundle — a cache-first SW inside the APK would only risk stale builds).
+
+   There is exactly one app: the root index.html. The old game/ tree (a v47.7
+   phone-first rewrite that shared no code with the root app) has been deleted;
+   build-www.js used to carry a GAME_FILES list for it, removed with the tree. */
 const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
 const WWW = path.join(__dirname, "www");
 
-/* --rebuild: package the ROOT app (index.html + the system/ UI layer) as the
-   whole APK bundle.
-
-   History: this flag used to package game/, a separate phone-first rewrite
-   that shared no code with the root app. The root app has since gained the
-   portrait shell (system/vertical.css) and the APK is locked to portrait
-   (AndroidManifest screenOrientation="portrait"), so game/ is now the older
-   of the two — packaging it would ship an APK that looks nothing like the app
-   in the browser. Phase 6 folds the two back together; this is that fold.
-
-   GAME_FILES is kept, unreferenced, so the Phase 6.5 deletion of game/ can be
-   checked against the exact list that used to ship. Nothing reads it now. */
 const REBUILD = process.argv.includes("--rebuild");
-const GAME_FILES = [
-  "index.html", "style.css", "boc-premium.css", "data.js", "cast-banks.js", "box-office-sim-2-cast.js", "cast-bridge.js", "engine.js", "ui.js",
-  "mobile-shell.css", "mobile-shell.js", "phone-ux.js",
-  "tv.js", "empire.js", "pr.js", "biz.js", "ott.js", "games.js", "library.js",
-  "exhibition.js", "creative.js", "finance.js", "challenges.js", "i18n.js", "sound.js",
-  "posters.js", "people.js", "media.js", "strategy.js", "meta.js",
-  "tech.js", "events2.js", "bizdeal.js", "slots.js", "meta2.js",
-  "crew.js", "mastery.js", "world.js", "licensing.js", "awards.js", "festivals.js",
-  "social_viral.js", "stadium.js", "talent_agency.js", "cameo.js",
-  "box-office-collection-engine.js", "opsuite.js", "liveops.js", "mktblitz.js", "consolehw.js",
-  "rivals.js", "sequel.js", "craft.js", "mentor.js", "legacy.js", "window.js", "labor.js", "awardsplus.js",
-  "help.js",
-  "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"
-];
 
 const FILES = [
   "index.html",

@@ -304,6 +304,15 @@
     catch (e) { return null; }
   }
   function activeInfo() {
+    /* Prefer the live career when one is loaded — the saved snapshot lags
+       behind every purchase until the next autosave lands. */
+    try {
+      if (typeof G !== "undefined" && G && G.studio && G.studio.name) {
+        const meta = (typeof activeSaveMeta === "function") ? activeSaveMeta() : null;
+        return { name: G.studio.name, week: G.week, cash: G.studio.cash, rep: G.studio.rep,
+                 slot: (meta && meta.slot) || 1 };
+      }
+    } catch (e) {}
     try { return typeof activeSaveMeta === "function" ? activeSaveMeta() : null; }
     catch (e) { return null; }
   }

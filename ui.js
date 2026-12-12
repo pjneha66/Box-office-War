@@ -280,7 +280,26 @@ const $$ = s=>[...document.querySelectorAll(s)];
    "Schindler's List" truncated the field and allowed handler injection.
    Never feed the result to textContent/.value; the entities are HTML-only. */
 function esc(s){ return String(s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function stars(n){ let s=""; for(let i=1;i<=5;i++) s+= i<=n? "★":"<span class='off'>★</span>"; return "<span class='stars'>"+s+"</span>"; }
+function nOf(n,w,pl){ return n+" "+(n===1?w:(pl||w+"s")); }
+/* Start screen: origin cards show the capital AFTER the selected scenario's
+   modifier (e.g. Rising Producer $130M − Film Lab $20M = $110M), because that
+   is the figure the game actually grants on launch. */
+function scenarioCashMod(){
+  try{ const sc=DATA.SCENARIOS[SEL.scenario]||DATA.SCENARIOS.standard; return sc?(sc.cash||0):0; }catch(e){ return 0; }
+}
+function updateOriginCapital(){
+  const al=document.getElementById("archList"); if(!al||typeof DATA==="undefined") return;
+  const scen=DATA.SCENARIOS[SEL.scenario]||DATA.SCENARIOS.standard, mod=scenarioCashMod();
+  al.querySelectorAll("[data-origin]").forEach(d=>{
+    const a=(DATA.ARCHETYPES||[]).find(x=>x.id===d.dataset.origin); if(!a) return;
+    const cap=d.querySelector(".start-origin-stats b");
+    if(cap){
+      cap.textContent=fmtM(a.cash+mod);
+      cap.title=mod?("Base "+fmtM(a.cash)+" — the "+((scen&&scen.name)||"")+" scenario adjusts it by "+(mod>0?"+":"−")+fmtM(Math.abs(mod))):"";
+    }
+  });
+}
+function stars(n){ let s=""; for(let i=1;i<=5;i++) s+= i<=n? "★":"<span class='off'>★</span>"; return "<span class='stars' title='Star power "+Math.max(0,Math.min(5,Math.round(n||0)))+"/5 — box-office draw, not skill. Skill is the number next to it.'>"+s+"</span>"; }
 function meter(v, max, cls){ return "<div class='bar'><i style='width:"+clamp(v/max*100,2,100)+"%"+(cls?";background:"+cls:"")+"'></i></div>"; }
 function genreIconHtml(genre, extraClass = ""){
   const g = DATA.genreOf(genre);
@@ -761,7 +780,7 @@ window.addEventListener("DOMContentLoaded", ()=>{
         <img src="${avatarSrc}" alt="" class="arch-avatar" width="40" height="40">
         <span class="start-choice-copy"><strong class="start-choice-title">${esc(cleanName)}</strong><span class="a-sub">${esc(a.sub)}</span></span>
       </span><span class="start-origin-stats">
-        <span><small>Capital</small><b>${fmtM(a.cash)}</b></span>
+        <span><small>Capital</small><b>${fmtM(a.cash + (typeof scenarioCashMod==="function"?scenarioCashMod():0))}</b></span>
         <span><small>Reputation</small><b>${a.rep}</b></span>
         <span><small>Overhead</small><b>$${a.overhead}M/wk</b></span>
       </span>`;
@@ -1132,9 +1151,7 @@ function moreSheet(){
 
   const specialists=[
     ["Distribution &amp; markets",[
-      ["Territory Licensing","Foreign sales &amp; rights","qaTerritory"],
-      ["OTT Streamer","Subscriber tiers &amp; catalog","qaOtt"],
-      ["Linear TV EPG","Broadcast schedule","qaLiveTv"]
+      ["Territory Licensing","Foreign sales &amp; rights","qaTerritory"]
     ]],
     ["Talent &amp; production",[
       ["Agency Packaging","Cast and crew packages","qaAgency"],
@@ -1153,7 +1170,6 @@ function moreSheet(){
     ["Prestige &amp; expansion",[
       ["Comic-Con Hall H","Conventions &amp; fan events","qaConventions"],
       ["Franchise Dynasty","Studio succession","qaDynasty"],
-      ["Game Studio","Game adaptations &amp; live ops","qaGames"],
       ["Sandbox Creator","Custom talent, rivals &amp; franchises","qaSandbox"]
     ]],
     ["Career tools",[
@@ -1173,8 +1189,8 @@ function moreSheet(){
   const actions={
     qaTerritory:()=>openTerritoryDealsModal(),
     qaClash:()=>{ BOXOFFICE_SUB="clash"; switchTab("boxoffice"); },
-    qaOtt:()=>switchTab("ott"),
-    qaLiveTv:()=>switchTab("live"),
+    /* qaOtt / qaLiveTv / qaGames tiles removed — those desks are already in
+       the More game-desks grid; orphaned handlers would crash the render. */
     qaAgency:()=>openAgencyPackagingModal(),
     qaContracts:()=>openTalentContractsModal(),
     qaFacilities:()=>openStudioFacilitiesModal(),
@@ -1189,7 +1205,6 @@ function moreSheet(){
     qaFestivals:()=>openFestivalPrModal(),
     qaConventions:()=>openFanClubModal(),
     qaDynasty:()=>openDynastyModal(),
-    qaGames:()=>switchTab("games"),
     qaSandbox:()=>openCustomSandboxModal(),
     moreAch:()=>achievementsModal(),
     moreHall:()=>hallOfFameModal(),
@@ -1309,7 +1324,7 @@ function _renderImpl(){
     const brandMark = $(".command-header-mark");
     if(brandMark) brandMark.dataset.initial = Array.from(G.studio.name.trim())[0]?.toUpperCase() || "B";
     const weekMeta = $("#fabWeekMeta");
-    if(weekMeta) weekMeta.textContent = "Overhead −" + fmtM(weeklyOverhead());
+    if(weekMeta) weekMeta.textContent = "Burn " + fmtM(weeklyOverhead()) + "/wk";
     setCashChip(G.studio.cash);
     $("#chipDebt").textContent=fmtM(G.studio.debt);
     $("#chipDebtWrap").style.display = G.studio.debt>0.5? "":"none";
@@ -2354,7 +2369,7 @@ function developTrendBoard(){
 function developMarketTable(){
   const rows=developMarketRows();
   return `<section class="develop-panel"><div class="develop-panel-head"><div><span class="command-eyebrow">52-WEEK READ</span><h2>Genre intelligence</h2><p>Your own runs and rival slates, measured against the current corridor.</p></div></div>
-  <div class="develop-table-wrap" role="region" aria-label="Genre trends table" tabindex="0"><table class="develop-table"><thead><tr><th scope="col">Genre</th><th scope="col">Heat</th><th scope="col">Quarter Δ</th><th scope="col">Your runs (52w)</th><th scope="col">Rivals dated (12w)</th><th scope="col">Verdict</th></tr></thead><tbody>${rows.map(r=>{const G0=DATA.GENRES[r.g];const cls=r.heat>=1.07?"good":r.heat<=0.94?"bad":"mid";return `<tr><th scope="row">${G0.emoji} ${esc(G0.name)}</th><td><b class="${cls}">${r.heat.toFixed(2)}×</b></td><td>${r.delta>0?"+":""}${r.delta.toFixed(2)}</td><td>${r.rec.n?`${r.rec.hits} hits · ${r.rec.flops} flops · ${r.rec.n} runs`:"no runs yet"}</td><td>${r.comp.live?r.comp.live+" live · ":""}${r.comp.soon} dated</td><td>${esc(genreOpp(r.g,r.heat,r.delta,r.rec,r.comp))}</td></tr>`}).join("")}</tbody></table></div></section>`;
+  <div class="develop-table-wrap" role="region" aria-label="Genre trends table" tabindex="0"><table class="develop-table"><thead><tr><th scope="col">Genre</th><th scope="col">Heat</th><th scope="col">Quarter Δ</th><th scope="col">Your runs (52w)</th><th scope="col">Rivals dated (12w, all studios)</th><th scope="col">Verdict</th></tr></thead><tbody>${rows.map(r=>{const G0=DATA.GENRES[r.g];const cls=r.heat>=1.07?"good":r.heat<=0.94?"bad":"mid";return `<tr><th scope="row">${G0.emoji} ${esc(G0.name)}</th><td><b class="${cls}">${r.heat.toFixed(2)}×</b></td><td>${r.delta>0?"+":""}${r.delta.toFixed(2)}</td><td>${r.rec.n?`${r.rec.hits} hits · ${r.rec.flops} flops · ${r.rec.n} runs`:"no runs yet"}</td><td>${r.comp.live?r.comp.live+" live · ":""}${r.comp.soon} dated</td><td>${esc(genreOpp(r.g,r.heat,r.delta,r.rec,r.comp))}</td></tr>`}).join("")}</tbody></table></div></section>`;
 }
 function developSeasonStrip(){
   if(!DATA.seasonOf) return "";
@@ -2389,7 +2404,7 @@ function commandDevelopScripts(){
         <h2>${hottest?`${esc(DATA.GENRES[hottest.g].name)} is running at ${hottest.heat.toFixed(2)}×.`:`The market is flat this week.`}</h2>
         <p>${ideas.length?`Pick a spec, pitch it to the board, or greenlight it straight into development. A writer adds up to +11 to the script; a director shapes the tone.`:`Your desk is empty. Pitch a new film or buy rights to refill the development slate.`}</p>
         <div class="develop-brief-actions"><button class="develop-action" id="btnPitchFilm">Pitch a film <span>↗</span></button><button class="develop-ghost" id="btnPitchSeries">Pitch a series</button></div>
-        <footer><span>ON THE DESK</span><b>${ideas.length} draft(s) · ${writers} writer(s) free</b><small>${filtered.length} matches your genre filter · ${inSlate} project(s) already in the slate</small></footer>
+        <footer><span>ON THE DESK</span><b>${nOf(ideas.length,"draft")} · ${nOf(writers,"writer")} free</b><small>${filtered.length} matches your genre filter · ${inSlate} ${inSlate===1?"project":"projects"} already in the slate</small></footer>
       </section>
       ${developSnapshot()}
     </div>
@@ -2427,7 +2442,7 @@ function commandDevelopAudience(){
     <div class="develop-lead">
       <section class="develop-brief">
         <span class="command-eyebrow">THE RESEARCH DESK</span>
-        <h2>${active.length?`${active.length} project(s) can be dial-tested.`:`Nothing to test yet.`}</h2>
+        <h2>${active.length?`${active.length} ${active.length===1?"project":"projects"} can be dial-tested.`:`Nothing to test yet.`}</h2>
         <p>${active.length?"A dial test costs $0.35M per project. You get a critics and audience estimate, four quadrant scores, and the minute the room disengages.":"Greenlight a film first. Dial tests only run on unreleased projects in the slate."}</p>
         <div class="develop-brief-actions"><button class="develop-action" id="btnOpenDemographicsModal" ${active.length?"":"disabled"}>Open the research desk <span>↗</span></button></div>
         <footer><span>WHAT IT COSTS</span><b>$0.35M per screening</b><small>Tests, comparisons, and script doctors all sit behind this desk.</small></footer>
@@ -2464,7 +2479,7 @@ function commandDevelopCraft(){
         <h2>${level>=5?"Tier 5 · full quorum.":`Tier ${level} · room for ${staff} writers.`}</h2>
         <p>Each tier keeps two more screenwriters on contract, generating spec work between productions. Expansion costs $1.5M per tier and tops out at Tier 5.</p>
         <div class="develop-brief-actions">${level>=5?`<button class="develop-ghost" disabled>Maximum tier reached</button>`:`<button class="develop-action" id="btnExpandWritersRoom">Expand the room — ${fmtM(upgradeCost)}</button>`}<button class="develop-ghost" id="btnOpenRemakeVaultModal">Open the remake vault</button></div>
-        <footer><span>VAULT</span><b>${remakes} classic(s) remade</b><small>Remakes inherit nostalgia awareness from the original release.</small></footer>
+        <footer><span>VAULT</span><b>${nOf(remakes,"classic")} remade</b><small>Remakes inherit nostalgia awareness from the original release.</small></footer>
       </section>
       <section class="develop-panel develop-inline-panel"><div class="develop-panel-head"><div><span class="command-eyebrow">LENS LIBRARY</span><h2>Camera &amp; format</h2><p>Fitted per project in the panel below. Quality bonuses are applied to the film immediately.</p></div></div><div class="develop-lenses">${lensCards||'<div class="command-empty"><b>No lens formats available.</b><small>The creativity suite did not load.</small></div>'}</div></section>
     </div>
@@ -2607,11 +2622,11 @@ function castDirRows(){
 function castDirRow(t){
   if(t.catalog){
     const signed=castSigned(t.id), cost=castSignCost(t);
-    return `<article class="cast-row" data-cast-id="${t.id}"><div class="cast-row-id"><b>${esc(t.name)}</b><small>${esc(castRoleLabel(t))} · catalog</small></div><div class="cast-row-stats"><b>${stars(t.power||0)}</b><small>Skill ${t.skill||0} · ${fmtM(t.fee||0)}</small></div><div class="cast-row-state"><span class="develop-badge${signed?" on":""}">${signed?"ON YOUR ROSTER":"SIGN · "+fmtM(cost)}</span></div><div class="cast-row-actions">${signed?"":`<button class="develop-ghost" data-cast-sign="${t.id}">Sign</button>`}</div></article>`;
+    return `<article class="cast-row" data-cast-id="${t.id}"><div class="cast-row-id"><b>${esc(t.name)}</b><small>${esc(castRoleLabel(t))} · catalog</small></div><div class="cast-row-stats"><b>${stars(t.power||0)}</b><small>Power ${t.power||0}/5 · Skill ${t.skill||0} · ${fmtM(t.fee||0)}</small></div><div class="cast-row-state"><span class="develop-badge${signed?" on":""}">${signed?"ON YOUR ROSTER":"SIGN · "+fmtM(cost)}</span></div><div class="cast-row-actions">${signed?"":`<button class="develop-ghost" data-cast-sign="${t.id}">Sign</button>`}</div></article>`;
   }
   const free=castIsFree(t), fee=(typeof actorFee==="function")?actorFee(t):(t.fee||0);
   const pf=castPinned("film",t), ps=castPinned("series",t);
-  return `<article class="cast-row${free?"":" busy"}" data-cast-id="${t.id}"><div class="cast-row-id"><b>${esc(t.name)}</b><small>${esc(castRoleLabel(t))}${t.isAnimal?" 🐾":""}${t.abilityKnown&&t.abilityName?" · "+esc(t.abilityName):""}</small></div><div class="cast-row-stats"><b>${stars(t.power||0)}</b><small>Skill ${t.skill||0} · ${fmtM(fee)}</small></div><div class="cast-row-state"><span class="develop-badge${free?" on":""}">${free?"FREE NOW":"BOOKED · FROM W"+(t.bookedUntil||G.week)}</span></div><div class="cast-row-actions"><button class="develop-ghost" data-cast-profile="${t.id}">Profile</button><button class="develop-ghost${pf?" on":""}" data-cast-pin="film:${t.id}" aria-pressed="${pf}">${pf?"Pinned · film ✓":"Pin · film"}</button><button class="develop-ghost${ps?" on":""}" data-cast-pin="series:${t.id}" aria-pressed="${ps}">${ps?"Pinned · series ✓":"Pin · series"}</button></div></article>`;
+  return `<article class="cast-row${free?"":" busy"}" data-cast-id="${t.id}"><div class="cast-row-id"><b>${esc(t.name)}</b><small>${esc(castRoleLabel(t))}${t.isAnimal?" 🐾":""}${t.abilityKnown&&t.abilityName?" · "+esc(t.abilityName):""}</small></div><div class="cast-row-stats"><b>${stars(t.power||0)}</b><small>Power ${t.power||0}/5 · Skill ${t.skill||0} · ${fmtM(fee)}</small></div><div class="cast-row-state"><span class="develop-badge${free?" on":""}">${free?"FREE NOW":"BOOKED · FROM W"+(t.bookedUntil||G.week)}</span></div><div class="cast-row-actions"><button class="develop-ghost" data-cast-profile="${t.id}">Profile</button><button class="develop-ghost${pf?" on":""}" data-cast-pin="film:${t.id}" aria-pressed="${pf}">${pf?"Pinned · film ✓":"Pin · film"}</button><button class="develop-ghost${ps?" on":""}" data-cast-pin="series:${t.id}" aria-pressed="${ps}">${ps?"Pinned · series ✓":"Pin · series"}</button></div></article>`;
 }
 function castDirPinsMarkup(){
   const chips=castPinChips();
@@ -2704,7 +2719,7 @@ function signScout(id){
 }
 function castScoutMarkup(){
   const roster=castScoutRoster();
-  const cards=roster.map(t=>{ const free=castIsFree(t); return `<article class="cast-scout-card"><header><b>${esc(t.name)}</b><span class="develop-badge${t.isAnimal?" on":""}">${t.isAnimal?"🐾 "+esc((t.species||"animal").toUpperCase()):"ACTOR"}</span></header><p>${stars(t.power)} · skill ${t.skill} · fee ${fmtM(actorFee(t))}</p><small>${t.abilityKnown&&t.abilityName?esc(t.abilityName):"Undisclosed read"}${free?"":" · booked"}</small><button class="develop-action" data-cast-sign="${t.id}">Sign 3-picture deal · $4M</button></article>`; }).join("");
+  const cards=roster.map(t=>{ const free=castIsFree(t); return `<article class="cast-scout-card"><header><b>${esc(t.name)}</b><span class="develop-badge${t.isAnimal?" on":""}">${t.isAnimal?"🐾 "+esc((t.species||"animal").toUpperCase()):"ACTOR"}</span></header><p>${stars(t.power)} · power ${t.power}/5 · skill ${t.skill} · fee ${fmtM(actorFee(t))}</p><small>${t.abilityKnown&&t.abilityName?esc(t.abilityName):"Undisclosed read"}${free?"":" · booked"}</small><button class="develop-action" data-cast-sign="${t.id}">Sign 3-picture deal · $4M</button></article>`; }).join("");
   return `<details class="cast-scout"><summary>Scout room — sign new performers <span>${roster.length} on the wire</span></summary><p class="develop-muted">Fresh reads from the agencies. Signing moves them into your directory permanently on a three-picture deal.</p><div class="cast-scout-grid">${cards||`<div class="command-empty"><b>The wire is quiet.</b><small>Refresh to pull new reads.</small></div>`}</div><footer><button class="develop-ghost" id="castScoutRefresh">Refresh scout reports · $1.0M</button></footer></details>`;
 }
 
@@ -2764,7 +2779,7 @@ function castPickRow(t,opts){
   const pact=(typeof activePicturePact==="function")?activePicturePact(t):null;
   const meta=[esc(castRoleLabel(t))+(t.isAnimal?" 🐾":""),ability.replace(/^ · /,""),pact?("Studio partner · "+pact.picturesRemaining+" pictures"):"",t.multiDeal?("multi-picture · "+t.multiDeal.left+" left"):""].filter(Boolean).join(" · ");
   const state=sel?"ON CALL":pact?"PARTNER · "+pact.picturesRemaining+" PIC":"PICK";
-  return `<button type="button" class="cast-pick${sel?" sel":""}${free?"":" busy"}" ${opts.attr||""} aria-pressed="${sel}"><span class="cast-pick-main"><b>${esc(t.name)}</b><small>${meta}</small></span><span class="cast-pick-stats"><b>${stars(t.power||0)}</b><small>Skill ${t.skill||0} · ${fmtM(fee)}</small></span><span class="cast-pick-state">${state}</span></button>`;
+  return `<button type="button" class="cast-pick${sel?" sel":""}${free?"":" busy"}" ${opts.attr||""} aria-pressed="${sel}"><span class="cast-pick-main"><b>${esc(t.name)}</b><small>${meta}</small></span><span class="cast-pick-stats"><b>${stars(t.power||0)}</b><small>Power ${t.power||0}/5 · Skill ${t.skill||0} · ${fmtM(fee)}</small></span><span class="cast-pick-state">${state}</span></button>`;
 }
 function castPinsPanel(){
   const total=(G.talent||[]).length, animals=(G.talent||[]).filter(t=>t.isAnimal).length;
@@ -3270,7 +3285,8 @@ function greenlightAside(r){
       ${r.packFee>0?pitchMoneyRow("Agency packaging",fmtM(r.packFee)):""}
       ${pitchMoneyRow("Negative cost",fmtM(r.budget))}
       ${pitchMoneyRow("Marketing (P&A)",fmtM(r.mkt))}
-      ${pitchMoneyRow("All-in",fmtM(r.allIn))}
+      ${pitchMoneyRow("All-in (ex-P&A)",fmtM(r.allIn))}
+      ${pitchMoneyRow("All-in with P&A",fmtM(r.allInWithMkt))}
       ${pitchMoneyRow("Studio cash",fmtM(G.studio.cash))}
     </div>
     <div class="pitch-side-block"><span class="command-eyebrow">WATCH OUT</span>
@@ -4941,7 +4957,7 @@ function viewProductions(){
   // Ready for release
   h+=`<section class="produce-panel"><div class="produce-panel-head"><div><span class="command-eyebrow">DISTRIBUTION</span><h2>Ready for release — ${readyFiltered.length}${readyFiltered.length!==readyAll.length?` of ${readyAll.length}`:""}</h2><p>Test it, date it, and get it to screens. P&A, window, and corridors decide the opening.</p></div><span class="produce-stamp">${readyAll.length} IN THE CAN</span></div>`;
   if(!readyFiltered.length){
-    h+=`<div class="produce-cards"><div class="produce-empty"><b>${readyAll.length?`No ready film matches “${PROD_FILTER}”.`:"Nothing in the can yet."}</b><p>${readyAll.length?"Switch the filter to “All” or “Ready” to see every finished picture.":"Finish a shoot and the film lands here — test screening, then theatrical or streaming."}</p></div></div></section>`;
+    h+=`<div class="produce-cards"><div class="produce-empty"><b>${readyAll.length?`No ready film matches “${PROD_FILTER}”.`:"Nothing in the can yet."}</b><p>${readyAll.length?(PROD_FILTER==="ready"?"Every ready picture already has a date — switch the filter to “Dated”.":"Switch the filter to “All” to see every finished picture."):"Finish a shoot and the film lands here — test screening, then theatrical or streaming."}</p></div></div></section>`;
   } else {
     h+=`<div class="produce-cards">`;
     for(const p of readyFiltered){
@@ -5357,7 +5373,7 @@ function openFilmDetailsModal(filmId){
     kpi("Domestic",fmtG(sp.dom),domPct+"% of worldwide")+
     kpi("International",fmtG(sp.intl),intlPct+"% of worldwide")+
     kpi("Worldwide",fmtG(sp.ww),"all territories")+
-    kpi("Net studio profit",(profit>=0?"+":"")+fmtM(profit),profit>=0?"above breakeven":"below breakeven",profit>=0?"good":"bad")+
+    kpi("Gross vs breakeven",(profit>=0?"+":"")+fmtM(profit),profit>=0?"worldwide above breakeven":"worldwide below breakeven",profit>=0?"good":"bad")+
     kpi("Production budget",fmtM(f.budget),"negative cost")+
     kpi("P&A marketing",fmtM(f.marketing||0),"prints and advertising")+
     kpi("Rentals received",fmtM(f.rentalsDom||Math.round(sp.dom*0.53*10)/10),"~53% of domestic")+
@@ -5369,7 +5385,7 @@ function openFilmDetailsModal(filmId){
       {label:"Domestic",value:sp.dom,tone:"gold"},
       {label:"International",value:sp.intl,tone:"teal"}
     ],{format:BOCharts.money}):"")+
-    "<p class='bo-figure-cap'>Breakeven for this release is <b>"+fmtG(be)+"</b> worldwide. Legs stand at "+legs+"× the opening weekend.</p></figure>";
+    "<p class='bo-figure-cap'>Breakeven for this release is <b>"+fmtG(be)+"</b> worldwide. The decay model called for "+legs+"× legs; the realized multiplier landed at "+mult+"×.</p></figure>";
 
   if(regs && regs.length){
     const maxReg=Math.max.apply(null, regs.map(r=>r.gross||0).concat([0.1]));
@@ -5855,7 +5871,7 @@ function boxOfficeChartPanel(){
     return boxOfficePanel("THE WEEKEND CHART","Where the money went","Nothing is playing this week. A film earns nothing until it is dated.","<div class='bo-empty'><b>The multiplex is dark.</b><p>No picture is on screens right now. Finish a film, then date it from Productions to open a run.</p><button class='produce-action' onclick=\"switchTab('productions')\">Open productions →</button></div>","NO RUNS");
   }
   const max=Math.max(0,...chart.map(c=>c.gross||0));
-  const rows=chart.map((c,i)=>`<div class="bo-chart-row${c.mine?" mine":""}"><span class="bo-rank">#${i+1}</span><div class="bo-chart-name"><b>${esc(c.title)}</b><small>${(DATA.GENRES[c.genre]||{}).name||esc(c.genre||"Feature")} · wk ${c.weeksOut}${c.mine?" · Your studio":" · "+esc(c.studio||"independent")}</small></div><span class="bo-chart-bar" aria-hidden="true"><i style="width:${(max ? Math.max(0,c.gross||0)/max*100 : 0)}%${c.mine?"":";background:"+(c.color||"#4a5570")}"></i></span><b class="bo-chart-gross">${fmtG(c.gross||0)}</b></div>`).join("");
+  const rows=chart.map((c,i)=>`<div class="bo-chart-row${c.mine?" mine":""}"><span class="bo-rank">#${i+1}</span><div class="bo-chart-name"><b>${esc(c.title)}</b><small>${(DATA.GENRES[c.genre]||{}).name||esc(c.genre||"Feature")} · wk ${Math.max(1,(c.weeksOut||1)-1)}${c.mine?" · Your studio":" · "+esc(c.studio||"independent")}</small></div><span class="bo-chart-bar" aria-hidden="true"><i style="width:${(max ? Math.max(0,c.gross||0)/max*100 : 0)}%${c.mine?"":";background:"+(c.color||"#4a5570")}"></i></span><b class="bo-chart-gross">${fmtG(c.gross||0)}</b></div>`).join("");
   const mine=chart.filter(c=>c.mine).length;
   const market=chart.reduce((sum,c)=>sum+(c.gross||0),0);
   const studioGross=chart.reduce((sum,c)=>sum+(c.mine?(c.gross||0):0),0);
@@ -5931,7 +5947,7 @@ function boxOfficeEventsPanel(){
     body += "<div class='ec-card' data-ec-event='"+ev.id+"'>";
     body += "<div class='ec-card-head'><b>"+esc(ev.name)+"</b><span class='ec-cost'>license "+fmtM(ev.cost)+"</span></div>";
     body += "<div class='ec-card-body'>";
-    body += "<div class='ec-draw'>est. draw "+fmtG(ev.draw/1000)+"K · taste: "+esc(ev.taste)+"</div>";
+    body += "<div class='ec-draw'>est. draw "+(ev.draw/1000).toFixed(1)+"K · taste: "+esc(ev.taste)+"</div>";
     body += "<div class='ec-chains'>";
     for(const chain of ec.chains()){
       const taste = (chain.taste && chain.taste[ev.taste]) || 1;
@@ -6320,7 +6336,7 @@ function ottRiskBadge(){
 /* C1 — the history collected by tickStreamer, finally given a reading. */
 function ottSubscriberRoomPanel(){
   const st=G.streamer;
-  if(!st) return ottPanel("SUBSCRIBER ROOM","Subscriber room","Sixteen weeks of subscribers and revenue, recorded by the existing weekly tick.",ottEmpty("No subscriber history yet.","Launch a platform and advance a week to begin its subscriber and revenue record."),"NO HISTORY","ott-subscriber-room");
+  if(!st) return ottPanel("SUBSCRIBER ROOM","Subscriber room","Sixteen weeks of subscribers and revenue, recorded week by week by the streaming tick.",ottEmpty("No subscriber history yet.","Launch a platform and advance a week to begin its subscriber and revenue record."),"NO HISTORY","ott-subscriber-room");
   const history=Array.isArray(st.history)?st.history.slice(-16):[];
   const mode=OTT_HISTORY_MODE==="revenue"?"revenue":"subs";
   const points=history.map(x=>({label:"W"+woyOf(x.w),value:Number(mode==="subs"?x.subs:x.inc)||0,note:dateLabel(x.w)}));
@@ -6362,8 +6378,8 @@ function ottEuQuotaPanel(){
   const status=!st?"Launch a streamer to enter EU quota reviews.":r.total<3?"Catalogue too small to audit — the engine reviews at three works.":frozen?`Growth frozen · ${st.euFreeze} week${st.euFreeze===1?"":"s"} left`:share>=quota?"Compliant with the European works quota.":`Below quota · ${fmtM(EU.fine)} fine and ${EU.freezeWeeks}-week growth freeze at review.`;
   const kpis=`<div class="ott-kpis"><div class="ott-kpi"><small>EUROPEAN WORKS</small><b>${r.eu} / ${r.total}</b><span>Eligible works / catalogue</span></div><div class="ott-kpi"><small>CURRENT SHARE</small><b>${Math.round(share*100)}%</b><span>Need ${Math.round(quota*100)}%</span></div><div class="ott-kpi"><small>FAILURE FINE</small><b>${fmtM(EU.fine)}</b><span>Charged at quota review</span></div><div class="ott-kpi"><small>GROWTH FREEZE</small><b>${frozen?st.euFreeze+" wk":"—"}</b><span>${frozen?"Weeks remaining":EU.freezeWeeks+" weeks on failure"}</span></div></div>`;
   const meter=`<div class="ott-quota-read"><div><b>${Math.round(share*100)}% / ${Math.round(quota*100)}% required</b><span>${status}</span></div>${ottMeter(share,quota,"EU quota compliance")}</div>`;
-  const eligible=`<div class="ott-eligibility"><b>What counts as European works</b><div><span class="ott-chip">LONDON SHOOTS</span><span class="ott-chip">TORONTO SHOOTS</span><span class="ott-chip">QUEENSLAND SHOOTS</span><span class="ott-chip">ANY FOREIGN-LANGUAGE FILM</span></div><p>Exactly the locations and foreign-language flag read by euShareOf(). Series with completed seasons count toward the catalogue total.</p></div>`;
-  return ottPanel("EU QUOTA","European works quota","Progress against DATA.GLOBAL.eu.quota, the existing fine and any live growth freeze.",kpis+meter+eligible,frozen?"FROZEN":share>=quota&&r.total>=3?"COMPLIANT":"QUOTA WATCH","ott-eu-quota");
+  const eligible=`<div class="ott-eligibility"><b>What counts as European works</b><div><span class="ott-chip">LONDON SHOOTS</span><span class="ott-chip">TORONTO SHOOTS</span><span class="ott-chip">QUEENSLAND SHOOTS</span><span class="ott-chip">ANY FOREIGN-LANGUAGE FILM</span></div><p>Exactly the shooting locations and foreign-language films that count. Series with completed seasons count toward the catalogue total.</p></div>`;
+  return ottPanel("EU QUOTA","European works quota","Progress against the European-works quota, the regulator fine and any growth freeze.",kpis+meter+eligible,frozen?"FROZEN":share>=quota&&r.total>=3?"COMPLIANT":"QUOTA WATCH","ott-eu-quota");
 }
 function ottHomePanel(){
   const st=G.streamer;
@@ -6398,7 +6414,7 @@ function ottTiersPanel(){
   }).join("");
   const promo=DATA.TIERS.find(t=>t.promo);
   const note=st?`<p class="ott-note">Better/worse chips compare with ${esc(current.name)}. Switching calls setStreamerTier${promo?`; the promo button charges the displayed ${fmtM(promo.cost).replace(".0M","M")} promo rate, not the ${fmtM(promo.listCost).replace(".0M","M")} list price`:""}.</p>`:"";
-  return ottPanel("SUBSCRIPTION TIERS","Subscription tiers","Three existing tiers with ARPU, ceiling, churn and delta-versus-current. Preview them before launch or switch from a live platform.",`<div class="ott-tier-grid">${tiers}</div>`+note,current?esc(current.name):"PREVIEW","ott-tiers");
+  return ottPanel("SUBSCRIPTION TIERS","Subscription tiers","Three tiers with ARPU, ceiling, churn and delta-versus-current. Preview them before launch or switch from a live platform.",`<div class="ott-tier-grid">${tiers}</div>`+note,current?esc(current.name):"PREVIEW","ott-tiers");
 }
 
 function ottCrackdownPanel(){
@@ -6872,8 +6888,8 @@ function financeCapitalPanel(){
     "Cash already spoken for: unfinished budgets, dated P&amp;A, and the fixed weekly run-rate the tick will take regardless of how the films do.",
     `${finLine("🎬 Production remaining (budget − spent)", -c.prod)}
       ${finLine("📣 Marketing due on dated releases", -c.mkt)}
-      ${finLine("🏛 Overhead run-rate", -c.weekly.overhead, {hint:"weeklyOverhead() — payroll, facilities, retainers"})}
-      ${finLine("🏦 Interest &amp; coupons run-rate", -c.weekly.interest, {hint:"bank "+fmtM(c.weekly.bankInterest)+" · mezzanine "+fmtM(c.weekly.mezzInterest)+(c.weekly.bondCoupon?" · bond coupons "+fmtM(c.weekly.bondCoupon):"")})}
+      ${finLine("🏛 Overhead run-rate", -c.weekly.overhead, {hint:"payroll, facilities, retainers"})}
+      ${finLine("🏦 Interest &amp; coupons run-rate", -c.weekly.interest, {hint:"bank "+fmtM(c.weekly.bankInterest)+" · mezzanine "+fmtM(c.weekly.mezzInterest)+(c.weekly.bondCoupon?" · bond coupons "+fmtM(c.weekly.bondCoupon):""), text: c.weekly.interest>0&&c.weekly.interest<0.05 ? "−under $0.05M" : undefined})}
       ${c.weekly.investor?finLine("🕴 Investor payout", -c.weekly.investor, {hint:"automatic, ~"+c.investorWeeksLeft+" weeks left"}):""}
       <div class="fin-total"><span>FIXED WEEKLY BURN</span><b class="neg">${fmtM(c.weekly.burn)}</b><em>Before any production spend</em></div>
       ${c.projects.length?`<div class="fin-block" style="margin-top:10px"><span class="fin-block-head">BY PRODUCTION</span>${c.projects.map(p=>finLine("🎬 "+esc(p.title), -p.remain, {hint:p.phase+(p.mktDue?" · P&A "+fmtM(p.mktDue)+" due":"")+(p.releaseWeek?" · releases week "+p.releaseWeek:"")})).join("")}</div>`:""}
@@ -6883,7 +6899,7 @@ function financeCapitalPanel(){
   body += financePanel("BALANCE SHEET","What the studio is worth",
     "Book equity on the engine's own valuations: cash plus catalogue value less the full debt stack.",
     `${finLine("💵 Cash", bs.cash)}
-      ${finLine("📚 Catalogue value", bs.catalog, {hint:"catalogValue() — the same figure the credit limit and library income use"})}
+      ${finLine("📚 Catalogue value", bs.catalog, {hint:"the same figure the credit limit and library income use"})}
       ${finLine("🏦 Debt stack", -bs.debt)}
       <div class="fin-total"><span>BOOK EQUITY</span><b class="${bs.equity>=0?"pos":"neg"}">${(bs.equity>=0?"+":"−")+fmtM(Math.abs(bs.equity))}</b><em>${bs.leverage!=null?bs.leverage+"× debt-to-equity":"No equity to lever against"}</em></div>
       ${bs.marketCap!=null?finLine("📊 Market capitalisation", bs.marketCap, {hint:"Listed — "+fmtM(G.public.shares)+"M shares at $"+Number(G.public.price).toFixed(2)}):finLine("📊 Market capitalisation", 0, {text:"Private", hint:"Go public on the Equity lane to get a market price"})}`);
@@ -7010,6 +7026,9 @@ function financeEquityPanel(){
 /* ── 05 / M&A vault ─────────────────────────────────────────────────────── */
 function financeDealsPanel(){
   const st=G.studio;
+  /* Careers that have not ticked week 1 yet never ran the quarterly refresh —
+     seed the deal book once on first open so the desk is never empty. */
+  try{ if(typeof tickMa==="function" && !G.maFetchedAt) tickMa(); }catch(e){}
   const offers=(G.maOffers||[]).filter(o=>o&&o.expires>G.week);
   let body="";
   const perLib=(DATA.MA&&DATA.MA.library&&DATA.MA.library.catalogEach)||42;
@@ -7087,7 +7106,7 @@ function financeBoardPanel(){
   });
   const hired=execs.filter(x=>x.ex), open=execs.filter(x=>!x.ex);
   body += financePanel("PEOPLE","Executive suite",
-    "Executives cut costs and add power permanently, and each one adds a salary to weeklyOverhead(). Levels rise with tenure.",
+    "Executives cut costs and add power permanently, and each one adds a salary to your weekly overhead. Levels rise with tenure.",
     `<div class="fin-deals">${execs.map(({def,ex})=>`<article class="fin-deal"><div class="fin-deal-ico">${def.icon||"👔"}</div><div class="fin-deal-body"><b>${esc(def.name)}</b><span>${esc(def.blurb||"")}</span>${ex
       ? `<small>✓ Hired · Lv ${typeof levelOf==="function"?levelOf(ex):1} · ${Math.round((Number(ex.tenure)||0)/52*10)/10} yrs · effect ×${(typeof lvlMult==="function"?lvlMult(ex):1).toFixed(2)}${Number.isFinite(ex.salary)?" · "+fmtM(ex.salary)+"/wk salary":""}</small>`
       : `<small>Adds ${fmtM(typeof def.salary==="number"?def.salary:0)}/wk to overhead</small><button class="btn btn-sm ${st.cash>=def.cost?"btn-primary":"btn-ghost short"}" data-exec="${esc(String(def.id))}">${fmtM(def.cost)}${st.cash>=def.cost?"":" · short "+fmtM(def.cost-st.cash)}</button>`}</div></article>`).join("")}</div>
@@ -7145,7 +7164,7 @@ function financeHeadLegacyFallback(){
 function hqBoard(st){
   let up=0; try{ up=hqUpkeep(); }catch(e){}
   let h=financePanel("FACILITIES","Studio headquarters",
-    "One lot, eight departments. Facilities bill "+fmtM(up)+"/wk upkeep, which weeklyOverhead() already includes.",
+    "One lot, eight departments. Facilities bill "+fmtM(up)+"/wk upkeep, which your weekly overhead already includes.",
     (()=>{
       let inner="";
       try{ inner+=hqFloorPlanSVG(); }catch(e){}
@@ -8500,7 +8519,7 @@ function libraryTelemetry(){
   const cat=libraryCatalogue();
   const ready=cat.films.filter(f=>libraryMovable(f).ok).length;
   const inCinemas=cat.films.filter(f=>f.inTheaters).length;
-  return `<div class="command-telemetry">${commandMetric("TITLES IN CATALOGUE",String(cat.titles),cat.films.length+" films · "+cat.series.length+" series")}${commandMetric("CATALOGUE VALUE",fmtM(cat.catalogValue),"Itemised under Catalogue & licensing")}${commandMetric("LIBRARY INCOME / WEEK","+"+fmtM(cat.weeklyIncome),fmtM(cat.catalogValue)+" × "+(libraryWeeklyRate()*100).toFixed(2)+"% · paid in tickFinance()")}${commandMetric("READY TO PLACE",String(ready),inCinemas?inCinemas+" still in theaters":"No title tied up in a theatrical window")}</div>`;
+  return `<div class="command-telemetry">${commandMetric("TITLES IN CATALOGUE",String(cat.titles),nOf(cat.films.length,"film")+" · "+nOf(cat.series.length,"series","series"))}${commandMetric("CATALOGUE VALUE",fmtM(cat.catalogValue),"Itemised under Catalogue & licensing")}${commandMetric("LIBRARY INCOME / WEEK","+"+fmtM(cat.weeklyIncome),fmtM(cat.catalogValue)+" × "+(libraryWeeklyRate()*100).toFixed(2)+"% · paid weekly into the ledger")}${commandMetric("READY TO PLACE",String(ready),inCinemas?inCinemas+" still in theaters":"No title tied up in a theatrical window")}</div>`;
 }
 function libraryPanel(eyebrow,title,description,content,aside){
   return `<section class="produce-panel library-panel"><div class="produce-panel-head"><div><span class="command-eyebrow">${eyebrow}</span><h2>${title}</h2>${description?`<p>${description}</p>`:""}</div>${aside?`<div class="library-panel-aside">${aside}</div>`:""}</div><div class="library-panel-body">${content}</div></section>`;
@@ -8723,7 +8742,7 @@ function libraryCataloguePanel(){
           <div class="library-tr"><span>Films</span><span>20% of budget + 2.5% of WW, ×45% once licensed, +$8M per award</span><span><b>${fmtM(bd.films)}</b></span></div>
           <div class="library-tr"><span>Franchises</span><span>franchiseValue(): tier, merch and park levels</span><span><b>${fmtM(bd.franchises)}</b></span></div>
           <div class="library-tr"><span>Acquired libraries</span><span>${G.maLibraries||0} × ${fmtM((DATA.MA&&DATA.MA.library)?DATA.MA.library.catalogEach:42)}</span><span><b>${fmtM(bd.libraries)}</b></span></div>
-          <div class="library-tr library-tr-total"><span>TOTAL CATALOGUE VALUE</span><span>catalogValue()</span><span><b class="gold">${fmtM(bd.total)}</b></span></div>
+          <div class="library-tr library-tr-total"><span>TOTAL CATALOGUE VALUE</span><span>Sum of every row above</span><span><b class="gold">${fmtM(bd.total)}</b></span></div>
         </div>
         <p class="library-note">Library licensing pays <b>${fmtM(cat.weeklyIncome)}/week</b> = catalogue value × <b>${(libraryWeeklyRate()*100).toFixed(2)}%</b>, credited in the weekly finance tick. It is not a per-title royalty: the whole catalogue feeds one cheque.</p>
       </div>
@@ -9584,7 +9603,7 @@ function empireTelemetry(){
   const tier2=(G.franchises||[]).filter(f=>(f.tier||0)>=2).length;
   const earned=(G.franchises||[]).reduce((a,f)=>a+(f.earned||0),0);
   const ww=(G.franchises||[]).reduce((a,f)=>a+(f.ww||0),0);
-  return `<div class="command-telemetry">${commandMetric("FRANCHISES OWNED",String(owned),tier2+" at tier 2+")}${commandMetric("EMPIRE INCOME / WEEK","+"+fmtM(ewb.total),"Settles weekly in tickEmpire()")}${commandMetric("FRANCHISE EARNINGS",fmtM(earned),"Lifetime, credited per brand")}${commandMetric("FRANCHISE WW GROSS",fmtG(ww),"Cumulative worldwide gross")}</div>`;
+  return `<div class="command-telemetry">${commandMetric("FRANCHISES OWNED",String(owned),tier2+" at tier 2+")}${commandMetric("EMPIRE INCOME / WEEK","+"+fmtM(ewb.total),"Settles weekly")}${commandMetric("FRANCHISE EARNINGS",fmtM(earned),"Lifetime, credited per brand")}${commandMetric("FRANCHISE WW GROSS",fmtG(ww),"Cumulative worldwide gross")}</div>`;
 }
 function empirePanel(eyebrow,title,description,content,aside,cls){
   return `<section class="produce-panel ${cls||""}"><div class="produce-panel-head"><div><span class="command-eyebrow">${eyebrow}</span><h2>${title}</h2>${description?`<p>${description}</p>`:""}</div>${aside?`<div class="empire-panel-aside">${aside}</div>`:""}</div><div class="empire-panel-body">${content}</div></section>`;
@@ -10655,7 +10674,7 @@ function buildStartOptions(){
     }
   }catch(e){}
   wrap.innerHTML=h;
-  wrap.querySelectorAll("[data-scen]").forEach(el=>el.onclick=()=>{ SEL.scenario=el.dataset.scen; selectStartChoice(el.parentElement, el); });
+  wrap.querySelectorAll("[data-scen]").forEach(el=>el.onclick=()=>{ SEL.scenario=el.dataset.scen; selectStartChoice(el.parentElement, el); if(typeof updateOriginCapital==="function") updateOriginCapital(); });
   wrap.querySelectorAll("[data-diff]").forEach(el=>el.onclick=()=>{ SEL.difficulty=el.dataset.diff; selectStartChoice(el.parentElement, el); });
   const chk=$("#chkSandbox"); if(chk) chk.onchange=()=>{ SEL.sandbox=chk.checked; };
   const ngSelect=$("#startNgPerk");
@@ -11283,7 +11302,7 @@ function commandDashboard(guide=""){
   const phases=[['Development',p=>/^(pre|dev|development|script|writing)$/i.test(p.phase||'')],['In production',p=>!/^(pre|dev|development|script|writing|ready|complete)$/i.test(p.phase||'')],['Ready to release',p=>/ready|complete/i.test(p.phase||'')]];
   return `<section class="command-deck command-dashboard"><header class="command-heading"><div><span class="command-eyebrow">YEAR ${yearOf(G.week)} · STUDIO OVERVIEW</span><h1>${esc(st.name)}</h1></div><div class="command-date"><span>WEEK</span><b>${String(woyOf(G.week)).padStart(2,'0')}</b><small>${esc(DATA.seasonOf(woyOf(G.week)).month)}</small></div></header>
   <div class="command-telemetry">${commandMetric('AVAILABLE CAPITAL',fmtM(st.cash),'Cash on hand')}${commandMetric('NET FLOW / '+history.length+'W',(net>=0?'+':'')+fmtM(net),history.length?'Recorded weekly profit':'Awaiting your first week')}${commandMetric('STUDIO REPUTATION',Math.round(st.rep)+'/100','Your industry standing')}${commandMetric('ON THE BIG SCREEN',live.length,'Active theatrical releases')}</div>
-  <div class="command-main"><section class="command-brief"><span class="command-eyebrow">NEXT DECISION</span><h2>${focus}</h2><p>${ready.length?`${ready.length} project(s) ready. Review your slate and plan the release.`:!projects.length?'Discover a script, assemble your cast, and turn a blank page into a box-office contender.':`${projects.length} project(s) in your slate. Check progress, shape the campaign, and prepare for opening night.`}</p><button class="command-primary" onclick="switchTab('${target}')">${target==='develop'?'Find a story':'Open production slate'} <span>↗</span></button><div class="command-brief-foot"><span>UP NEXT</span><b>${upcoming.length?esc(upcoming[0].title):'No premiere scheduled'}</b><small>${upcoming.length?'Week '+woyOf(upcoming[0].releaseWeek)+' · '+(upcoming[0].releaseWeek-G.week)+' weeks away':'Set a release date from Productions'}</small></div></section>
+  <div class="command-main"><section class="command-brief"><span class="command-eyebrow">NEXT DECISION</span><h2>${focus}</h2><p>${ready.length?`${ready.length} ${ready.length===1?"project":"projects"} ready. Review your slate and plan the release.`:!projects.length?'Discover a script, assemble your cast, and turn a blank page into a box-office contender.':`${projects.length} ${projects.length===1?"project":"projects"} in your slate. Check progress, shape the campaign, and prepare for opening night.`}</p><button class="command-primary" onclick="switchTab('${target}')">${target==='develop'?'Find a story':'Open production slate'} <span>↗</span></button><div class="command-brief-foot"><span>UP NEXT</span><b>${upcoming.length?esc(upcoming[0].title):'No premiere scheduled'}</b><small>${upcoming.length?'Week '+woyOf(upcoming[0].releaseWeek)+' · '+(upcoming[0].releaseWeek-G.week)+' weeks away':'Set a release date from Productions'}</small></div></section>
   ${guide}<section class="command-pipeline"><div class="command-section-head"><div><span class="command-eyebrow">ACTIVE SLATE</span><h2>From idea to opening night</h2></div><button onclick="switchTab('productions')">All projects ↗</button></div><div class="command-lanes">${phases.map(([name,test],i)=>{const list=projects.filter(test);return `<div class="command-lane"><header><span>0${i+1} / ${name}</span><b>${list.length}</b></header>${list.slice(0,3).map(p=>`<button class="command-project" onclick="switchTab('productions')"><small>${esc(p.genre||'Feature film')}</small><b>${esc(p.title)}</b><span>${esc(p.phase||'In progress')} · ${fmtM(p.budget||0)} ↗</span></button>`).join('')||`<div class="command-empty"><span>＋</span><b>${i===0?'A story starts here':'Stage is clear'}</b><small>${i===0?'Explore scripts in Develop':'Your projects will appear here'}</small></div>`}</div>`}).join('')}</div><footer class="command-signal"><span class="command-status-dot"></span> ${live.length?live.length+' release(s) competing at the box office':'The screens are waiting for your next release.'}<button onclick="switchTab('boxoffice')">Market report ↗</button></footer></section></div>
   <nav class="command-shortcuts" aria-label="Executive shortcuts"><button onclick="switchTab('studio')"><span>03 / BUILD</span><b>Your studio campus ↗</b></button><button onclick="switchTab('finance')"><span>04 / BALANCE</span><b>Finance &amp; ledger ↗</b></button><button data-dashsub="macro"><span>05 / WATCH</span><b>Industry outlook ↗</b></button><button data-dashsub="actions"><span>06 / EXPLORE</span><b>All management desks ↗</b></button></nav></section>`;
 }
@@ -12121,7 +12140,7 @@ function viewLiveHome(){
   const jumps=`<div class="live-jumps"><button class="produce-ghost" data-live-goto="linear">Open channels &amp; the grid</button><button class="produce-ghost" data-live-goto="stream">Open the stream control room</button><button class="produce-ghost" data-live-goto="events">Open the event calendar</button><button class="produce-ghost" data-live-goto="studio">Open the host studio</button></div>`;
   return livePanel("BROADCAST HOME","Broadcast home","The whole network at a glance — channels, reach, the stream, your host, and everything waiting in the pending tray.",kpis+guide+jumps,"WEEK "+woyOf(G.week),"live-home")
     + livePanel("PENDING TRAY","Pending submissions & premieres","Queued with the engine now; each resolves when its week or broadcast tick arrives.",pending,(subs.length+prems.length)+" PENDING","live-pending")
-    + livePanel("LIFETIME RECORD","Lifetime broadcast record","Career totals from live.stats, labelled for exactly what the weekly ticks accumulate.",lifetime,"CAREER","live-lifetime");
+    + livePanel("LIFETIME RECORD","Lifetime broadcast record","Career totals, labelled for exactly what the weekly ticks accumulate.",lifetime,"CAREER","live-lifetime");
 }
 
 /* ── C2/C3/C4/C10 · Channels desk ── */
@@ -12361,7 +12380,7 @@ function viewLiveStream(){
   </div>`;
   const kpis=liveKpis([
     ["CURRENT CCV",onAir?(stream.ccv||0)+"M":"0M",onAir?"Concurrent viewers right now":"No audience while off air"],
-    ["PEAK CCV",(stream.peakCcv||0)+"M","Best concurrent audience so far"],
+    ["PEAK CCV",(stream.totalHours||0)?(stream.peakCcv||0)+"M":"—",stream.totalHours?"Best concurrent audience so far":"No broadcast yet"],
     ["TOTAL HOURS",(stream.totalHours||0).toLocaleString()+" hrs","Streamed hours accumulated weekly"],
     ["SUB CONVERSIONS",((stream.subConversions||0)).toFixed(1)+"M","Viewers converted to streamer subs"],
     ["ACTIVE HOST",host?esc(host.name):"—",host?"Level "+(liveHostStats(host.id).level||1):"None selected"]

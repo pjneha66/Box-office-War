@@ -241,7 +241,7 @@
         h+="<div class='ec-card' data-ec-event='"+ev.id+"'>";
         h+="<div class='ec-card-head'><b>"+this._esc(ev.name)+"</b><span class='ec-cost'>license "+this._fmtM(ev.cost)+"</span></div>";
         h+="<div class='ec-card-body'>";
-        h+="<div class='ec-draw'>est. draw "+this._fmtG(ev.draw/1000)+"K · taste: "+this._esc(ev.taste)+"</div>";
+        h+="<div class='ec-draw'>est. draw "+(ev.draw/1000).toFixed(1)+"K · taste: "+this._esc(ev.taste)+"</div>";
         h+="<div class='ec-chains'>";
         for(const chain of this.chains()){
           const taste = (chain.taste && chain.taste[ev.taste]) || 1;

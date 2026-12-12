@@ -2,7 +2,7 @@
    network-first so a fresh deploy is picked up on the next visit instead of
    serving a stale page from cache; everything else stays cache-first. */
 "use strict";
-const CACHE = "bow-v142-cache";
+const CACHE = "bow-v143-cache";
 const ASSETS = [
   "landscape-phone.css",
   "system/tokens.css",
@@ -10,6 +10,7 @@ const ASSETS = [
   "system/components.css",
   "system/game-ui.css",
   "system/vertical.css",
+  "system/premiere.css",
   "system/game-ui.js",
   "welcome.css",
   "command-deck.css",

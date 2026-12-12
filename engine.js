@@ -2040,7 +2040,7 @@ function tickLegal(){
       choices:[{label:"🤝 Settle — "+fmtM(settle)},{label:"⚔ Fight it in court"}] };
     G._evtRun=[
       {label:"settle", run:()=>{ spend("other", settle); log("⚖ Settled with "+star.name+" for "+fmtM(settle)+" — the trade papers never heard a word.",""); }},
-      {label:"fight", run:()=>{ if(chance(0.45+G.studio.rep/300)){ log("⚖ The court sided with the studio — the claim is dismissed. Rep intact.","good"); } else { const hit=Math.round(settle*2*10)/10; spend("other", hit); G.studio.rep=clamp(G.studio.rep-3,5,99); log("⚖ Lost in court: "+fmtM(hit)+" awarded plus legal bills — and the story ran for a week (−3 rep).","bad"); } }}
+      {label:"fight", run:()=>{ if(chance(0.45+G.studio.rep/300)){ log("⚖ The court sided with the studio — the claim is dismissed. Rep intact.","good"); } else { const hit=Math.round(settle*2*10)/10; spend("other", hit); G.studio.rep=clamp(G.studio.rep-2,5,99); log("⚖ Lost in court: "+fmtM(hit)+" awarded plus legal bills — and the story ran for a week (−2 rep).","bad"); } }}
     ];
   }else{
     let hit=null;
@@ -3488,9 +3488,9 @@ function resolveCastingScandal(action, usePR){
   if(cost) spend("studio", cost);
   if(action==="settle"){
     spend("studio", DATA.CASTING_SCANDAL.settleCost);
-    G.studio.rep = clamp(G.studio.rep - 5, 5, 99);
+    G.studio.rep = clamp(G.studio.rep - 4, 5, 99);
     if(t) t.scandal = (t.scandal||0) + 52;
-    log("📰 Scandal settled: paid "+fmtM(DATA.CASTING_SCANDAL.settleCost)+", exec removed, rep -5.","bad");
+    log("📰 Scandal settled: paid "+fmtM(DATA.CASTING_SCANDAL.settleCost)+", exec removed, rep -4.","bad");
   }else if(action==="fight"){
     if(usePR && chance(0.5)) usePR = false; // PR firm may not help
     const clear = chance(DATA.CASTING_SCANDAL.fightClearChance);
@@ -3498,9 +3498,9 @@ function resolveCastingScandal(action, usePR){
       G.studio.rep = clamp(G.studio.rep + 2, 5, 99);
       log("📰 Fight won: scandal cleared, rep +2.","good");
     }else{
-      G.studio.rep = clamp(G.studio.rep - 15, 5, 99);
+      G.studio.rep = clamp(G.studio.rep - 9, 5, 99);
       if(t) t.scandal = (t.scandal||0) + 104;
-      log("📰 Fight lost: scandal escalates, rep -15, exec radioactive.","bad");
+      log("📰 Fight lost: scandal escalates, rep -9, exec radioactive.","bad");
     }
   }
   G.pendingScandal = null;
@@ -4181,7 +4181,7 @@ function endTheatrical(f){
   if(verdict==="FLOP"){ // talent confidence cools; quotes follow heat down
     (f.cast||[]).forEach(c=>{ if(Number.isFinite(c.heat)) c.heat=Math.max(0,c.heat-1); });
   }
-  const dRep = f.ww>=be*1.6? 6: f.ww>=be? 3: f.ww>=be*0.75? -2: -4;
+  const dRep = f.ww>=be*1.6? 8: f.ww>=be? 4: f.ww>=be*0.75? -2: -4;
   G.studio.rep = clamp(G.studio.rep + dRep*(G.studio.flopPenalty||1), 5, 99);
   boardShift(Math.round(dRep*0.7));   // v14: the board reacts to every verdict (§44)
   // v5: spin-off quality — a cheap spin-off that flops drags the parent brand down with it
@@ -5979,7 +5979,7 @@ function tickBuzz(){
     for(const f of (r.slate||[])){
       if(f.week===G.week&&f.opening>=100&&!f.buzzNews){
         f.buzzNews=true;
-        log("😤 Rival smash: "+r.name+"'s \""+f.title+"\" opens to "+fmtG(f.opening)+". The town notices.","bad");
+        log("😤 Rival smash: "+r.name+(r.name.match(/s$/i)?"\u2019":"\u2019s")+" \""+f.title+"\" opens to "+fmtG(f.opening)+". The town notices.","bad");
       }
       if(f.week===G.week&&f.opening>=60&&f.scale==="tentpole"&&!f.frNews&&chance(0.4)){
         f.frNews=true;
