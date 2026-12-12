@@ -5,7 +5,7 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v48.3** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.3/BoxOfficeWar-48.3.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.3) · [MIT license](LICENSE)
+**Android v48.3.1** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.3.1/BoxOfficeWar-48.3.1.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.3.1) · [MIT license](LICENSE)
 
 ## Android v48.2 screenshots
 
