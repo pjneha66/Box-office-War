@@ -39,7 +39,7 @@ test("portrait career reaches the market and its live weekend chart", async ({ p
   await page.locator("#btnStart").click();
   await expect(page.locator("html")).toHaveAttribute("data-layout", "vertical");
   await expect(page.locator("#brandName")).toHaveText("Portrait Studio");
-  await expect(page.locator("#fabWeekMeta")).toContainText("Overhead");
+  await expect(page.locator("#fabWeekMeta")).toContainText("Burn");
   await expect(page.locator('#bottomNav [data-tab="dashboard"]')).toHaveText("Home");
   await expect(page.locator(".nw-guide-milestones .nw-step")).toHaveCount(3);
   await page.locator(".nw-guide-milestones .nw-step").first().click();
@@ -263,7 +263,9 @@ test("More opens every specialist desk on a 320px phone", async ({ page }) => {
     await dialog.getByRole("button", { name: "Close modal", exact: true }).click();
   }
 
-  for (const [id, destination] of [["qaClash", "boxoffice"], ["qaOtt", "ott"], ["qaLiveTv", "live"], ["qaGames", "games"]]) {
+  /* qaOtt/qaLiveTv/qaGames tiles were removed in v48.3 (they duplicated the
+     OTT/Live/Game Studio destinations the More game-desks grid already opens). */
+  for (const [id, destination] of [["qaClash", "boxoffice"]]) {
     await openMore();
     const tile = more.locator("#" + id);
     if (!(await tile.isVisible())) await more.getByText("Specialist tools", { exact: true }).click();
