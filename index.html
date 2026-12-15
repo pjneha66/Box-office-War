@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#07080d" id="themeColorMeta">
+<meta name="theme-color" content="#0b0906" id="themeColorMeta">
 <meta name="app-version" content="48.3.1">
 <meta name="description" content="Box Office War — a movie & series studio tycoon simulation. Greenlight films, survive the box office, build franchises, launch your own streamer and broadcast live TV channels.">
 <meta property="og:title" content="Box Office War — Movie & Series Studio Tycoon">
@@ -43,6 +43,10 @@
 <!-- "Midnight Premiere" redesign: loaded after the shell so it wins the
      cascade and can retint every legacy layer through the tokens. -->
 <link rel="stylesheet" href="system/premiere.css?v=48.3.1">
+<!-- "Front Page" redesign: the shipped visual language. Loaded last so it
+     owns the cascade — warm ink, bone, ember, serif headlines, mono data,
+     a one-line index rail for every desk and drawn nav marks. -->
+<link rel="stylesheet" href="system/frontpage.css?v=48.3.1">
 <script>
 /* Layout flag. Set here, in <head>, so the shell is correct on the very
    first paint — no flash of landscape chrome before a deferred script runs.

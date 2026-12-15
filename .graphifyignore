@@ -1,0 +1,18 @@
+# graphify: map source only — skip deps, build output, generated art and captures.
+node_modules/
+apk/node_modules/
+apk/www/
+apk/dist/
+apk/android/
+crates/
+target/
+test-results/
+screenshots/
+.harness.html
+assets/bos2-icons/
+kenney-assets/
+ref-data/
+*.summary.md
+*.min.js
+*.map
+package-lock.json

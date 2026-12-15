@@ -143,6 +143,7 @@
       id: tmpl.id,
       title: tmpl.title,
       projectTitle: projectTitle || "Studio General Operations",
+      desc: tmpl.desc,
       category: tmpl.category,
       severity: tmpl.severity,
       repDamagePerWeek: tmpl.repDamagePerWeek,
@@ -260,22 +261,42 @@
     const center = S.crisisCenter;
     let netRepLoss = 0;
 
-    center.activeCrises.forEach(c => {
+    /* A crisis is a news cycle: it burns hot for a few weeks and then the town
+       moves on. After four unanswered weeks the story dies by itself — a
+       player who never finds the desk should lose standing, not the studio. */
+    const BURNOUT_WEEKS = 4;
+    const burned = [];
+    center.activeCrises = center.activeCrises.filter(c => {
       c.weeksActive = (c.weeksActive || 0) + 1;
+      if(c.weeksActive > BURNOUT_WEEKS){ burned.push(c); return false; }
       netRepLoss += (c.repDamagePerWeek || 2);
+      return true;
     });
-
-    if(netRepLoss > 0 && S.studio && typeof S.studio.rep === "number"){
-      S.studio.rep = Math.max(0, Math.round((S.studio.rep - netRepLoss) * 10) / 10);
+    if(burned.length && typeof log === "function"){
+      burned.forEach(c => log("[PR] The news cycle moved on from \"" + c.title + "\" — the story burned out on its own.", ""));
     }
 
-    // Small random chance of incident if not protected
+    if(netRepLoss > 0 && S.studio && typeof S.studio.rep === "number"){
+      const next = Math.round((S.studio.rep - netRepLoss) * 10) / 10;
+      /* the rest of the game clamps standing to 5..99 — crises must too, or a
+         bad month can drop it to zero and break every rep-gated feature */
+      S.studio.rep = (typeof clamp === "function") ? clamp(next, 5, 99) : Math.max(5, next);
+    }
+
+    // Small random chance of incident if not protected. A crisis needs a
+    // picture to happen to — a leak, an on-set feud or a cam-rip has nothing
+    // to bite on while the slate is empty, and a week-one studio should not
+    // be bled dry by a tabloid cycle over a film nobody has shot yet.
     const fixerProtect = center.fixerRetainerActive ? 0.02 : 0.06;
-    if(center.activeCrises.length === 0 && Math.random() < fixerProtect){
-      const unreleased = (S.projects || []).filter(p => !p.released);
-      const projTitle = unreleased.length ? unreleased[Math.floor(Math.random()*unreleased.length)].title : "Studio Slate";
+    const unreleased = (S.projects || []).filter(p => !p.released);
+    if(center.activeCrises.length === 0 && unreleased.length && Math.random() < fixerProtect){
+      const proj = unreleased[Math.floor(Math.random()*unreleased.length)];
       const randomCrisis = CRISIS_CATALOG[Math.floor(Math.random() * CRISIS_CATALOG.length)];
-      triggerCrisis(randomCrisis.id, projTitle, S);
+      triggerCrisis(randomCrisis.id, proj.title, S);
+      // Surface it where the player actually looks: the bell and the inbox.
+      if(typeof addNotification === "function"){
+        addNotification("🚨 PR crisis: " + randomCrisis.title + " (\"" + proj.title + "\") — −" + randomCrisis.repDamagePerWeek + " standing a week until you answer it. Resolve it in Studio → Reputation.", "bad");
+      }
     }
   }
 
@@ -299,10 +320,12 @@
     } else {
       h += "<div style='display:flex;flex-direction:column;gap:8px;margin-bottom:10px'>";
       active.forEach(c => {
+        const cat = CRISIS_CATALOG.find(x => x.id === c.id) || {};
+        const desc = c.desc || cat.desc || "A media story is running against the studio — deploy a response to shut it down.";
         h += "<div style='background:rgba(255,50,50,0.08);border:1px solid rgba(255,100,100,0.25);padding:10px;border-radius:4px'>" +
           "<div class='spread'><b style='color:var(--red)'>[EMERGENCY] " + c.title + "</b><span class='tag red'>-" + c.repDamagePerWeek + " Rep/Wk</span></div>" +
           "<div class='tiny muted' style='margin:4px 0 6px'>Target: " + c.projectTitle + " | Category: " + c.category.toUpperCase() + "</div>" +
-          "<div class='tiny' style='margin-bottom:8px'>" + c.desc + "</div>" +
+          "<div class='tiny' style='margin-bottom:8px'>" + desc + "</div>" +
           "<div style='display:flex;gap:6px;flex-wrap:wrap'>" +
             RESOLUTION_STRATEGIES.map(s =>
               "<button class='btn btn-xs btn-alt btnResolveCrisis' data-crisis-id='" + c.instanceId + "' data-strat-id='" + s.id + "'>" + s.name + " ($" + s.costM + "M)</button>"

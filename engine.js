@@ -4998,7 +4998,7 @@ function tickFinance(){
   if(G.investorDebt>0){
     const pay=Math.min(G.investorDebt, 2.5);
     G.investorDebt-=pay; spend("financing", pay); G.investorPaid=(G.investorPaid||0)+pay;
-    if(G.investorDebt<=0) log("🕴 Investor buyout fully repaid.","good");
+    if(G.investorDebt<=0) log("💼 Investor buyout fully repaid.","good");
   }
   earn("library", libraryWeeklyIncome());   // v36.0: same helper the Library desk prints
   // Modular extensions weekly tick
@@ -6229,6 +6229,8 @@ function gameOver(title, text){
 function advanceWeek(){
   if(!G||G.over) return [];
   G.week++;
+  /* last week's closing balance — the Treasury's "vs last week" note reads it */
+  G.prevCash = Math.round(((G.studio && G.studio.cash) || 0) * 10) / 10;
   G.flash=[];
   G.sfx=G.sfx||[];
   G.weekTx={};
@@ -8037,7 +8039,7 @@ function acceptHedgeFundOffer(counter){
   const cut = counter ? 0.12 : 0.20;
   earn("financing", offer);
   G.hedgeCut = cut;
-  log("🕴 HEDGE FUND DEAL: "+fmtM(offer)+"M for "+(cut*100)+"% of all future net profits. Permanent deduction.","gold");
+  log("💼 HEDGE FUND DEAL: "+fmtM(offer)+"M for "+(cut*100)+"% of all future net profits. Permanent deduction.","gold");
   saveGame();
   return true;
 }
@@ -8628,7 +8630,7 @@ function effectiveAttributes(talent){
 }
 
 /* Trigger life event for a talent */
-function triggerLifeEvent(talentId){
+function triggerLifeEvent(talentId, force){
   const talent = G.talent.find(t=>t.id===talentId);
   if(!talent) return;
   initPrototypeTalent(talent);
@@ -8636,6 +8638,12 @@ function triggerLifeEvent(talentId){
   // Roll for event (1 per week per talent max)
   const lastEvent = talent.prototype.events[talent.prototype.events.length-1];
   if(lastEvent && lastEvent.week === G.week) return; // Already had event this week
+
+  /* Actually roll. The weekly tick walks the whole roster, so an unrolled event
+     fired for every talent every week — dozens of rep changes and log lines a
+     tick, which collapsed studio standing before the first film shipped. The
+     debug button passes force=true to keep its all-talents behaviour. */
+  if(!force && !chance(0.04)) return;
 
   const selectedEvent = weightedPick(DATA.PROTOTYPE_LIFE_EVENTS);
   if(!selectedEvent) return;
@@ -8656,7 +8664,9 @@ function triggerLifeEvent(talentId){
   // Apply effects
   const p = talent.prototype;
   if(effects.xp) gainXP(talent.id, effects.xp, "life_event");
-  if(effects.rep !== undefined) G.studio.rep = clamp((G.studio.rep||0) + effects.rep, 5, 99);
+  /* effects.rep belongs to the talent's own standing in the roster's story:
+     the studio's industry reputation is earned by its pictures, crises and
+     board, never by an off-screen stranger's weekly headline. */
   if(effects.fame) talent.prototype.fame = (talent.prototype.fame||0) + effects.fame;
   if(effects.infamy) talent.prototype.infamy = (talent.prototype.infamy||0) + effects.infamy;
   if(effects.scandal) talent.prototype.scandal = (talent.prototype.scandal||0) + effects.scandal;

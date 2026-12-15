@@ -82,7 +82,11 @@
       interestPaid: 0
     };
 
-    S.studio.cash = Math.round((S.studio.cash + principal) * 10) / 10;
+    /* balance-sheet money: book it as financing through the ledger when the
+       engine is in scope (the weekly net excludes financing), raw fallback
+       for bare unit harnesses */
+    if(typeof earn === "function") earn("financing", principal);
+    else S.studio.cash = Math.round((S.studio.cash + principal) * 10) / 10;
     S.bonds.activeBonds.push(bond);
 
     if(typeof log === "function"){
@@ -106,7 +110,8 @@
       return { ok: false, error: "Insufficient funds to redeem bond early ($" + cost + "M needed)." };
     }
 
-    S.studio.cash = Math.round((S.studio.cash - cost) * 10) / 10;
+    if(typeof spend === "function") spend("financing", cost);
+    else S.studio.cash = Math.round((S.studio.cash - cost) * 10) / 10;
     S.bonds.activeBonds = S.bonds.activeBonds.filter(b => b.id !== bondId);
     S.bonds.maturedCount = (S.bonds.maturedCount || 0) + 1;
 

@@ -49,6 +49,9 @@ test-results/
 # generated visual-harness page
 .harness.html
 
+# ── graphify map (generated: rebuild with `graphify update .`) ──────
+graphify-out/
+
 # ── signing material (never commit) ───────────────────────────────
 # The release keystore and its passwords arrive as GitHub Actions secrets
 # (ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS /

@@ -149,3 +149,118 @@ source and migrated away on load; and the "Lever uplift this week" stat that
 read $0.0M after paying for a lever now says "paid on the next weekly tick"
 until the tick books it. Verified live; collection-engine suite 25/25, smoke
 green.
+
+"Front Page" redesign (uncommitted): a new final stylesheet layer,
+`system/frontpage.css` (linked after `system/premiere.css`, added to the
+service-worker precache, cache bumped to `bow-v144-cache`), replaces the
+Midnight Premiere look with an editorial trade-paper design language — warm
+ink surfaces, bone text and one ember-red ink for emphasis and action; serif
+headlines (Georgia/Noto Serif) with mono data labels and figures; flat
+hairline stock instead of glow gradients. Chrome: the monogram is an ember
+stamp, the ledger chips are a ruled dateline ticker, the bottom nav uses drawn
+SVG marks (emoji retired from the chrome), the Next Week bar is a bone paper
+ticket with an ember spine, and every desk switcher is a one-line index rail
+(`01 Theatrical chart` · `02 Mega-chains` …) with the emoji chips kept in the
+DOM but hidden. The dashboard is a real front page again: 4-up index, lead
+story, up-next, 2×2 telemetry table, active-slate pipeline and executive
+shortcuts (portrait) or a two-column front page (desktop). Modals, sheets,
+toasts, filter pills, the Studio Lot room tabs and the start screen all follow
+the same language. All e2e-pinned values are untouched (scrim rgba(8,8,8,.72),
+12px card / 16px dialog radii, 44px touch floor, nav labels). Checked at 320,
+360 and 393 px in the browser: no horizontal overflow on any tab or subtab,
+the dashboard CTA clears the action bar at 320×568, Studio Lot room tabs and
+actions stay in view, More tiles keep their shared text edge. `npm test`
+green including bundle integrity (20 stylesheets, 241 precached assets).
+
+Play-test pass (uncommitted): a full career played in the browser — create studio,
+develop a film through the greenlight wizard (writer/director/cast/producer/deal),
+shoot → post → ready, date it, release it, read the weekend chart, the weekly
+report, the ledger, the inbox, the crisis desk — at 393 px and 320 px, plus a
+week-by-week state check. Bugs found and fixed:
+
+- **Reputation collapsed before the first film shipped.** `tickLifeEvents` ran
+  an event for all 57 talents every week with no roll (the comment said "roll
+  for event"), and each event moved studio standing (a scandal −10) — rep went
+  32 → 7 in one week and the inbox got 40 entries. Life events now roll (4% per
+  talent/week; the debug button forces all) and ambient talent events no longer
+  touch studio reputation.
+- **An unanswered PR crisis bled rep forever, even with an empty slate.** Crises
+  now only fire when there is an unreleased picture, raise an inbox notification
+  that names the desk, burn out after four unanswered weeks, and clamp standing
+  to the game's 5..99 floor (was `Math.max(0)`). The crisis card no longer prints
+  "undefined" (the instance never stored `desc`; the renderer now falls back to
+  the catalog copy for old saves).
+- **Locking a release date was lost on reload** and paid its P&A down payment by
+  writing `G.studio.cash` directly. The confirm handler now books through
+  `spend()` and calls `saveGame()`.
+- **The production card printed the raw location id ("la")** — now resolves via
+  `DATA.location` ("Los Angeles"); an AI-written script shows "SynthScribe"
+  instead of an em dash.
+- **Treasury "vs last week" never worked** (`G.prevCash` was read but never
+  written) — the weekly tick now records the closing balance.
+- **🕴 rendered as tofu** in the WebView (investor / packaging / hedge-fund
+  icons) — replaced with 💼.
+- **Design-layer fixes:** Up Next checkboxes were 24 px (a module's `.nw-check`
+  card padding collided with the milestone tick); the #view overlay scrollbar
+  thumb showed permanently and is now clipped; an empty `#subTabs` strip added
+  15 px under the header (the rail's flex rule resurrected it) and is collapsed
+  again; genre-chip rail's thumb painted over the first script card (clip-path);
+  release-dialog weekend rows, production progress bar, box-office chart bars
+  and summary labels, `.produce-action` inside dialogs, the greenlight step
+  rail, talent pick rows, star ratings, colour-blind tag glyphs (emitted twice)
+  and the health-check footer all brought into the Front Page palette.
+- **Release-calendar rows** (weekend picker + calendar view) packed their chips
+  one per line (each row 3 lines tall, only ~3 weeks visible). The row grid,
+  chip size and kicker column were tightened so `holiday` + `corridor` sit side
+  by side and a row is two short lines.
+
+Checks: `npm test`, `npm run test:management` and `npm run test:regression` all
+exit 0; 320/393 px layout assertions (no horizontal overflow, CTA clears the
+action bar, 44 px targets, modal scrim/radii) re-verified in the browser.
+
+
+
+Specialist desk sweep + balance playtest (uncommitted): every desk under More
+was walked at 393 px on a funded run (Awards, Festivals, Territory, Agency,
+Contracts, Facilities, Scouting, Insurance, Test Screenings, Dynasty, Crisis,
+Espionage, Merch, Bonds, Conventions, Sandbox, Trophy Room, Hall of Fame,
+Finance ledger, Game Studio's seven sub-tabs through a GDD → greenlit game).
+Fixed while sweeping:
+
+- **Awards campaigns failed with "Film not found"** — the desk compared the
+  string id from the button with the numeric film id; both campaign entry
+  points now match on `String(id)`. The campaign card printed
+  "Quality: [object Object]" (film quality is `{overall, critic, aud}`) — now
+  read through `qualityOfFilm()`. Launch buttons show Active / Campaign
+  running when a picture already has a best-picture campaign.
+- **Bond market bypassed the ledger** — issuing and buying back corporate
+  bonds wrote `G.studio.cash` directly; now `earn("financing")` /
+  `spend("financing")` (with a raw-cash fallback).
+
+52-week headless playtest (in the browser, week-by-week, modal stubbed,
+pending choices resolved without answering crises):
+
+- **Test A — Standard, Rising Producer, empty slate:** 52 weeks in 297 ms,
+  0 errors. Standing moved only 28 → 27..29, and a setter trap recorded every
+  write: +1 from a weekly event (w25) and −1 from two "Casting controversy"
+  choices (w34, w48). No unexplained drop — the earlier 32 → 28 was the First
+  Film Lab scenario's +4 starting rep; a fresh lab run held 32 through week 5.
+  112 life events fired across the roster in the year (≈2.2/wk for 65 talents
+  at 4%/talent/week). Cash 129.8 → 135.4 (overhead ~$0.9M/wk, occasional
+  income), zero crises with no unreleased picture.
+- **Test B — Standard + one greenlit indie kept unreleased, crises left
+  unanswered:** 52 weeks in 662 ms, 0 errors. Three crises fired (weeks 14,
+  26, 43 — the 6%/week roll gives ~3.1/year). Each stayed active 5 weeks:
+  damage on four ticks, removed on the fifth ("the news cycle moved on").
+  After the first (5 Rep/wk, −20 total) standing ran 27 → 7 → hit the 5 floor
+  by week 20 and never went below 5 (clamp verified). The film reached "ready"
+  and stayed unscheduled (no auto-release). Unanswered crises are a real drain
+  (~17–20 standing each), but the $0.25M apology ends one instantly, so the
+  desk loop works; the catalog still picks any crisis template at any
+  production phase (a cam-rip can hit a picture in pre) — content quirk, left
+  as is.
+
+QA saves in slots 2–4 removed, autosave restored to slot 5, browser stubs
+cleared. Suites after the sweep: `npm test` (68 modules, 20 stylesheets, 241
+service-worker assets, 1238 unique functions, 104 guarded hooks),
+`npm run test:management` and `npm run test:regression` all green.

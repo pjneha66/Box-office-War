@@ -643,12 +643,12 @@ DATA.EVENTS = [
      {label:"Sign them (−$4M, new hot writer-director added)", run(G){spend("talent",4); spawnDirectorHot(); G.log("🎪 Hot new director joined the market","good");}},
      {label:"Pass", run(G){}},
    ]},
-  {id:"investor", w:3, icon:"🕴", title:"Investor circles",
+  {id:"investor", w:3, icon:"💼", title:"Investor circles",
    text:"Private money offers $50M for a slice of future profits (pay back $70M over time).",
    when(G){ return true; }, kind:"choice",
    choices:(G)=>[
-     {label:"Take the $50M", run(G){earn("financing",50); G.studio.investorDebt=(G.studio.investorDebt||0)+70; G.log("🕴 Investor cash +$50M (owe $70M)","good");}},
-     {label:"Stay independent", run(G){G.log("🕴 You passed on outside money","");}},
+     {label:"Take the $50M", run(G){earn("financing",50); G.studio.investorDebt=(G.studio.investorDebt||0)+70; G.log("💼 Investor cash +$50M (owe $70M)","good");}},
+     {label:"Stay independent", run(G){G.log("💼 You passed on outside money","");}},
    ]},
   {id:"toxic_tabloid", w:3, icon:"🗞", title:"Tabloid storm",
    text:"A loose-cannon star on your payroll is melting down in public. Openings suffer until it's handled.",
@@ -1140,7 +1140,7 @@ DATA.EVENTS.push(
      }},
    ]},
   /* Agency poaching war over your biggest free star */
-  {id:"agency_war", w:3, icon:"🕴", title:"Packaging war heats up", kind:"choice",
+  {id:"agency_war", w:3, icon:"💼", title:"Packaging war heats up", kind:"choice",
    text:(G)=>{ const t=(G.talent||[]).filter(x=>x.kind==="actor"&&x.power>=4&&!x.bookedUntil); G._evtT=t.length?pick(t):null;
       const ag=G._evtT&&DATA.agency? DATA.agency(G._evtT.agency):null;
       return G._evtT? ((ag?ag.name:"An agency")+" is dangling "+G._evtT.name+" at every studio in town. Lock them with a rich holding deal, or let the market play it?")
@@ -1150,10 +1150,10 @@ DATA.EVENTS.push(
      {label:"Pay a holding deal (−$6M, they warm up and wait)", run(G){
         const t=G._evtT; if(!t) return; if(typeof spend==="function") spend("talent",6);
         t.heat=Math.min(3,(t.heat||0)+1); t.loyalTo=G.studio.name;
-        G.log("🕴 "+t.name+" signs a holding deal with you — warmed up and off the market's mind.","good");
+        G.log("💼 "+t.name+" signs a holding deal with you — warmed up and off the market's mind.","good");
      }},
      {label:"Let them shop (their quote jumps ~25%)", run(G){
-        const t=G._evtT; if(t){ t.fee=Math.round(t.fee*1.25*10)/10; G.log("🕴 "+t.name+"'s quote just jumped. Agencies gonna agency.",""); }
+        const t=G._evtT; if(t){ t.fee=Math.round(t.fee*1.25*10)/10; G.log("💼 "+t.name+"'s quote just jumped. Agencies gonna agency.",""); }
      }},
    ]},
   /* M&A: distressed-asset firesale */

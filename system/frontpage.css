@@ -1,0 +1,2293 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   BOX OFFICE WAR — "FRONT PAGE" REDESIGN
+   ═══════════════════════════════════════════════════════════════════════════
+   Loaded last in index.html, after every legacy layer, the Toybox skin, the
+   vertical shell and the Midnight Premiere pass, so it owns the cascade.
+
+   The idea: a Hollywood trade paper printed on black stock.
+     · warm ink surfaces, bone text, one ember-red ink for emphasis and action
+     · serif display headlines (Georgia / Noto Serif), mono data labels and
+       figures, sans UI copy
+     · hairline rules and flat paper instead of glowing gradients and boxes
+     · desk switchers become a single-line editorial index (01 · 02 · …) —
+       emoji icons are retired in the chrome and replaced by drawn marks
+     · the Next Week bar is a bone paper ticket with an ember spine
+
+   Written at the specificity the prior layers use (html prefix + :root +
+   double ids) so it genuinely wins without !important where it can, and with
+   !important only where a legacy rule already carries one.
+
+   Untouched on purpose: the e2e-pinned sheet scrim (rgba(8,8,8,.72)), the
+   12px pitch/panel radius and 16px dialog radius, the 44px touch floor and
+   every layout metric the Playwright flows measure.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─────────────────────────────────────────────────────────────────────────
+   1 · TOKENS — palette, type, geometry
+   ───────────────────────────────────────────────────────────────────────── */
+:root,
+html[data-skin="game"],
+html[data-skin="game"]:root,
+html[data-layout="vertical"][data-skin="game"],
+html[data-skin="game"][data-layout="vertical"]:root {
+  /* primitives: warm ink */
+  --p-neutral-0:  #0b0906;
+  --p-neutral-1:  #12100b;
+  --p-neutral-2:  #191510;
+  --p-neutral-3:  #221c14;
+  --p-neutral-4:  #2c2419;
+  --p-neutral-5:  #3b3123;
+  --p-neutral-6:  #50432f;
+  --p-neutral-7:  #6f5e44;
+  --p-neutral-8:  #9a876a;
+  --p-neutral-9:  #c7b79b;
+  --p-neutral-10: #e9dfca;
+  --p-neutral-11: #f8f1e3;
+
+  /* ember ink (was gold) */
+  --p-gold-300: #ffc9b0;
+  --p-gold-400: #ff7348;
+  --p-gold-500: #de4d25;
+  --p-gold-600: #a83a1c;
+  --p-gold-900: #3c140a;
+
+  --p-green-400: #5ec38f;
+  --p-red-400:   #f2556c;
+  --p-blue-400:  #77a8ea;
+  --p-amber-400: #e8b258;
+  --p-violet-400:#b594e8;
+
+  /* semantic */
+  --surface-0: var(--p-neutral-0);
+  --surface-1: var(--p-neutral-1);
+  --surface-2: var(--p-neutral-2);
+  --surface-3: var(--p-neutral-3);
+  --surface-4: var(--p-neutral-4);
+
+  --line-1: var(--p-neutral-4);
+  --line-2: var(--p-neutral-5);
+  --line-3: var(--p-neutral-6);
+
+  --text-1: var(--p-neutral-11);
+  --text-2: var(--p-neutral-9);
+  --text-3: var(--p-neutral-8);
+
+  --accent:        var(--p-gold-400);
+  --accent-strong: var(--p-gold-300);
+  --accent-dim:    var(--p-gold-600);
+  --accent-ink:    #1c0a04;
+  --accent-wash:   rgba(255, 115, 72, .13);
+
+  --success: var(--p-green-400);
+  --danger:  var(--p-red-400);
+  --info:    var(--p-blue-400);
+  --warn:    var(--p-amber-400);
+  --violet:  var(--p-violet-400);
+
+  --success-wash: rgba(94, 195, 143, .13);
+  --danger-wash:  rgba(242, 85, 108, .13);
+  --info-wash:    rgba(119, 168, 234, .13);
+  --warn-wash:    rgba(232, 178, 88, .13);
+
+  --focus-ring: 0 0 0 2px var(--surface-0), 0 0 0 4px var(--accent);
+
+  --gold-gradient: linear-gradient(180deg, var(--p-gold-400), var(--p-gold-500));
+  --gold-glow: var(--accent-wash);
+
+  --shadow-sm: 0 1px 0 rgba(0, 0, 0, .45);
+  --shadow: 0 1px 0 rgba(0, 0, 0, .5), 0 8px 22px rgba(0, 0, 0, .35);
+  --shadow-lg: 0 2px 0 rgba(0, 0, 0, .5), 0 18px 44px rgba(0, 0, 0, .5);
+  --shadow-xl: 0 30px 80px rgba(0, 0, 0, .65);
+  --shadow-inner: inset 0 1px 0 rgba(255, 255, 255, .03);
+
+  /* the redesign's own tokens */
+  --fp-paper: #f3ead8;
+  --fp-paper-ink: #191309;
+  --fp-fill: #c8401f;          /* ember fill for solid buttons (4.6:1 with paper text) */
+  --fp-fill-hi: #e05028;
+  --fp-fill-ink: #fff7ea;
+  --fp-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Noto Serif", "Times New Roman", serif;
+  --fp-mono: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --font-display: var(--fp-serif);
+  --heading-weight: 700;
+  --heading-tracking: -.02em;
+  --label-tracking: .12em;
+
+  /* Toybox gx tokens follow the new ink */
+  --gx-green: var(--fp-fill);
+  --gx-green-hi: var(--fp-fill-hi);
+  --gx-green-deep: #8f2f14;
+  --gx-green-edge: #5e200e;
+  --gx-yellow: var(--p-amber-400);
+  --gx-yellow-deep: #a8762c;
+  --gx-red: #f2556c;
+  --gx-red-deep: #9d2a3b;
+  --gx-blue: var(--info);
+  --gx-blue-deep: #2c5f9c;
+  --gx-violet: var(--violet);
+  --gx-violet-deep: #6b4fae;
+  --gx-ink: var(--fp-fill-ink);
+  --gx-paper: #f3ead8;
+  --gx-paper-edge: #d5c8ad;
+  --gx-paper-ink: #1a140c;
+  --gx-edge: rgba(0, 0, 0, .5);
+}
+
+/* portrait aliases the shell reads privately */
+html[data-skin="game"][data-layout="vertical"]:root {
+  --portrait-line: var(--line-1);
+  --portrait-ink: var(--text-1);
+  --portrait-violet: var(--accent-strong);
+  --portrait-paper: var(--fp-paper);
+}
+
+html[data-skin="game"][data-layout="vertical"]:root,
+html[data-skin="game"] {
+  color-scheme: dark;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   2 · BASE — paper, type, links
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] body,
+html[data-skin="game"] #app {
+  background: var(--surface-0) !important;
+  color: var(--text-1);
+}
+html[data-skin="game"] #app {
+  background-image:
+    radial-gradient(120% 44% at 50% -8%, rgba(255, 115, 72, .05), transparent 70%) !important;
+  background-repeat: no-repeat !important;
+}
+
+html[data-skin="game"] #app a,
+html[data-skin="game"] .modal a { color: var(--accent); }
+html[data-skin="game"] #app a:visited { color: var(--accent-strong); }
+
+/* Display face: serif for every headline. Toybox forced sans everywhere. */
+html[data-skin="game"] #app h1,
+html[data-skin="game"] #app h2,
+html[data-skin="game"] #app h3,
+html[data-skin="game"] .modal h1,
+html[data-skin="game"] .modal h2,
+html[data-skin="game"] .modal h3,
+html[data-skin="game"] #startScreen h1,
+html[data-skin="game"] #startScreen h2,
+html[data-skin="game"] #startScreen h3 {
+  font-family: var(--fp-serif) !important;
+  font-weight: 700 !important;
+  letter-spacing: var(--heading-tracking) !important;
+}
+html[data-skin="game"] #app h4,
+html[data-skin="game"] #app h5,
+html[data-skin="game"] #app h6 { font-family: var(--font-sans) !important; }
+
+/* Micro labels: mono, tracked, uppercase. */
+html[data-skin="game"] #app :is(
+  .command-eyebrow, .command-edition, .command-metric > span, .command-nav-brand > span,
+  .command-nav-brand > small, .command-date > span, .command-nav-items button > small,
+  .command-shortcuts span, .command-lane > header span, .command-desk-grid small,
+  .command-tracker small, .command-header-eyebrow, .field-label, .nw-eyebrow,
+  .nw-guide-head > span, .command-status-label, .start-section-tag, .resume-badge
+),
+html[data-skin="game"] #app .chip > span,
+html[data-skin="game"] #app .command-header-ledger .chip > span {
+  font-family: var(--fp-mono) !important;
+  letter-spacing: .12em !important;
+  text-transform: uppercase;
+}
+
+/* Figures: mono and tabular so columns never jitter. */
+html[data-skin="game"] #app .command-metric strong,
+html[data-skin="game"] #app .command-date b,
+html[data-skin="game"] #app .command-tracker b,
+html[data-skin="game"] #app .nw-hero-status b,
+html[data-skin="game"] #modalRoot .more-destinations button b {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbars */
+html[data-skin="game"] ::-webkit-scrollbar { width: 8px; height: 8px; }
+html[data-skin="game"] ::-webkit-scrollbar-thumb {
+  background: var(--line-2);
+  border: 2px solid var(--surface-0);
+  border-radius: 999px;
+}
+html[data-skin="game"] ::selection { background: var(--accent-wash); color: var(--text-1); }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   3 · APP BAR — masthead + dateline ledger
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #app .topbar,
+html[data-skin="game"][data-layout="vertical"]:root #app .topbar {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  box-shadow: inset 0 2px 0 var(--fp-fill) !important;
+}
+
+/* monogram stamp */
+html[data-skin="game"] #app .command-header-mark,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-mark {
+  display: grid !important;
+  place-items: center;
+  width: 30px !important;
+  height: 30px !important;
+  background: var(--fp-fill) !important;
+  color: #fbf3e4 !important;
+  border: 0 !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+  font-size: 0 !important;
+  font-weight: 700 !important;
+}
+html[data-skin="game"] #app .command-header-mark::before {
+  content: attr(data-initial);
+  font: 700 17px/1 var(--fp-serif) !important;
+  letter-spacing: 0;
+}
+
+html[data-skin="game"] #app .command-header-identity { gap: 10px !important; }
+html[data-skin="game"] #app .command-header-identity .brand,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-identity .brand {
+  font: 700 17.5px/1.1 var(--fp-serif) !important;
+  letter-spacing: -.012em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #app .command-header-eyebrow {
+  font-family: var(--fp-mono) !important;
+  font-size: 8px !important;
+  letter-spacing: .16em !important;
+  color: var(--text-3) !important;
+}
+
+/* dateline ledger: three ruled cells, no boxes */
+html[data-skin="game"] #app .command-header-ledger {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  gap: 0 !important;
+  align-items: stretch !important;
+}
+html[data-skin="game"] #app .command-header-ledger .chip,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-ledger .chip {
+  display: grid !important;
+  align-content: center;
+  justify-items: start;
+  gap: 3px !important;
+  min-height: 32px !important;
+  margin: 0 !important;
+  padding: 4px 10px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-left: 1px solid var(--line-1) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app .command-header-ledger .chip:first-child {
+  border-left: 0 !important;
+  padding-left: 0 !important;
+}
+html[data-skin="game"] #app .command-header-ledger .chip > span {
+  display: block !important;
+  max-width: 100%;
+  font-size: 7.5px !important;
+  line-height: 1 !important;
+  letter-spacing: .13em !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #app .command-header-ledger .chip > b,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-ledger .chip > b {
+  display: block !important;
+  max-width: 100%;
+  font: 700 13.5px/1.1 var(--fp-mono) !important;
+  letter-spacing: -.02em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #app .chip-cash { border-left-color: transparent !important; }
+html[data-skin="game"] #app .chip-cash > b { color: var(--fp-paper) !important; }
+html[data-skin="game"] #app .chip-debt > b { color: var(--danger) !important; }
+html[data-skin="game"] #app #chipDateWrap > b { color: var(--accent-strong) !important; }
+
+/* inbox pill */
+html[data-skin="game"] #app .command-header-utilities .btn,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities .btn,
+html[data-skin="game"][data-layout="vertical"]:root #app .command-header-utilities #btnBell {
+  background: transparent !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 999px !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+  font: 700 10px/1 var(--fp-mono) !important;
+  letter-spacing: .12em !important;
+  text-transform: uppercase;
+  padding: 0 12px !important;
+}
+html[data-skin="game"] #app .command-header-utilities .btn:hover {
+  border-color: var(--accent-dim) !important;
+  color: var(--accent-strong) !important;
+}
+html[data-skin="game"] #app #btnBell .bell-badge {
+  background: var(--fp-fill) !important;
+  color: var(--fp-fill-ink) !important;
+  font: 700 9px/1 var(--fp-mono) !important;
+}
+
+/* desktop / landscape header buttons (the time controls live here) */
+html[data-skin="game"] #app .command-header-actions .btn {
+  background: transparent !important;
+  border: 1px solid var(--line-2) !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+  border-radius: 999px !important;
+  font: 700 10.5px/1 var(--fp-mono) !important;
+  letter-spacing: .08em !important;
+  text-transform: uppercase;
+  padding: 8px 13px !important;
+}
+html[data-skin="game"] #app .command-header-actions #btnWeek {
+  background: var(--fp-fill) !important;
+  border-color: var(--fp-fill) !important;
+  color: var(--fp-fill-ink) !important;
+}
+
+/* desktop destination strip: ruled tabs */
+html[data-skin="game"] #app #tabsNav {
+  background: var(--surface-1) !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  gap: 2px !important;
+}
+html[data-skin="game"] #app #tabsNav .tab {
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  font: 600 11.5px/1 var(--font-sans) !important;
+  letter-spacing: .02em !important;
+}
+html[data-skin="game"] #app #tabsNav .tab:hover { color: var(--text-1) !important; background: var(--surface-2) !important; }
+html[data-skin="game"] #app #tabsNav .tab.active {
+  color: var(--text-1) !important;
+  background: transparent !important;
+  border-bottom-color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   4 · DESK INDEX — one-line ruled rail, numerals instead of emoji
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #app #view .command-section-nav,
+html[data-skin="game"] #app .command-section-nav,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav {
+  display: block !important;
+  max-width: none !important;
+  margin: 0 0 12px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  overflow: visible !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-brand,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-brand {
+  display: none !important;
+}
+
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-items {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  grid-template-columns: none !important;
+  gap: 0 !important;
+  width: 100% !important;
+  height: auto !important;
+  margin: 0 0 -14px !important;
+  padding: 0 0 14px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+/* the desk nav container clips the WebKit touch-scroll thumb zone */
+html[data-skin="game"] #app #view .command-section-nav,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav {
+  overflow: hidden !important;
+  padding-bottom: 0 !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items::-webkit-scrollbar { display: none; }
+
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-items > button {
+  position: relative;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: baseline !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  font: 600 12.5px/1 var(--font-sans) !important;
+  letter-spacing: 0 !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  filter: none !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button:first-child { padding-left: 0 !important; }
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button:hover { color: var(--text-1) !important; filter: none !important; }
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button > small,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-items > button > small {
+  display: inline !important;
+  flex: 0 0 auto;
+  font: 700 9px/1 var(--fp-mono) !important;
+  letter-spacing: .04em !important;
+  color: var(--text-3) !important;
+  transition: color 120ms ease;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button > span,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-nav-items > button > span {
+  display: inline !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow-wrap: normal !important;
+  text-align: left !important;
+  line-height: 1 !important;
+  font-size: inherit !important;
+}
+/* the emoji chips are retired from the chrome (kept in the DOM for a11y tests) */
+html[data-skin="game"] #app #view .command-nav-items .section-emoji,
+html[data-skin="game"] #app #view .command-section-nav .section-emoji,
+html[data-skin="game"] #modalRoot .section-emoji,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-nav-items .section-emoji {
+  display: none !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button.active,
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button[aria-current="page"],
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-items > button.active {
+  background: transparent !important;
+  border: 0 !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button.active::after,
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 2px;
+  background: var(--accent);
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button.active:first-child::after { left: 0; }
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items > button.active > small {
+  color: var(--accent) !important;
+}
+
+/* secondary tools rail: quiet outlined pills */
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-tools {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  grid-template-columns: none !important;
+  gap: 6px !important;
+  width: 100% !important;
+  height: auto !important;
+  margin: 0 0 -14px !important;
+  padding: 0 0 14px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  background: var(--surface-0) !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  scrollbar-width: none;
+  position: relative !important;
+  z-index: 3 !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools::-webkit-scrollbar { display: none; }
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools > button,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-section-nav .command-nav-tools > button {
+  flex: 0 0 auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  width: auto !important;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  background: transparent !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  color: var(--accent-strong) !important;
+  font: 600 11px/1 var(--font-sans) !important;
+  white-space: nowrap !important;
+  filter: none !important;
+}
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools > button > small { display: none !important; }
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools > button > span {
+  font-size: 11px !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+}
+/* the tool rail: same quiet tick, ember text on hover */
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools > button:hover {
+  border-color: var(--accent-dim) !important;
+  background: var(--accent-wash) !important;
+}
+
+/* both tracks feather their trailing edge so a cut label reads "more this way" */
+html[data-skin="game"] #app #view .command-section-nav .command-nav-items,
+html[data-skin="game"] #app #view .command-section-nav .command-nav-tools {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%);
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="dashboard"] > .command-section-nav .command-nav-items {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* the production sub-tab strip above the view (portrait) */
+html[data-skin="game"][data-layout="vertical"]:root #app .topbar {
+  overflow: hidden !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  grid-template-columns: none !important;
+  gap: 0 !important;
+  padding: 0 var(--v-pad) 14px !important;
+  margin-bottom: -14px !important;
+  min-height: 0 !important;
+  background: var(--surface-1) !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs::-webkit-scrollbar { display: none; }
+/* the strip collapses whenever the desk has no sub-tabs (JS empties it and/or
+   sets display:none inline — the flex rule above must not resurrect it) */
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs:empty,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs[style*="display: none"],
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs[style*="display:none"] {
+  display: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs .subtab-pixel-icon,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs .section-emoji { display: none !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > button,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > * {
+  flex: 0 0 auto !important;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  padding: 0 13px !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  font: 600 12.5px/1 var(--font-sans) !important;
+  white-space: nowrap !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > button:first-child { padding-left: 0 !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > .active,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > button.active,
+html[data-skin="game"][data-layout="vertical"]:root #app .subtabs > [aria-pressed="true"] {
+  color: var(--text-1) !important;
+  background: transparent !important;
+  border-bottom-color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   5 · BOTTOM NAV — drawn marks, small-caps labels, one ember tick
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav,
+html[data-skin="game"][data-layout="vertical"]:root #app .bottomnav {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  border-top: 1px solid var(--line-1) !important;
+  gap: 0 !important;
+  padding: 0 6px env(safe-area-inset-bottom, 0px) !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 52px !important;
+  margin: 0 !important;
+  padding: 6px 2px 5px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-3) !important;
+  gap: 4px !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab .portrait-nav-icon,
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .portrait-nav-icon[data-emoji] {
+  display: grid !important;
+  place-items: center;
+  width: 22px !important;
+  height: 22px !important;
+  font-size: 0 !important;
+  line-height: 0 !important;
+  color: currentColor;
+  filter: none !important;
+  transition: color 120ms ease;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab .portrait-nav-icon[data-emoji]::before {
+  content: "" !important;
+  display: block;
+  width: 21px;
+  height: 21px;
+  background: currentColor;
+  -webkit-mask-image: var(--fp-ic, none);
+  mask-image: var(--fp-ic, none);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab[data-tab="dashboard"] {
+  --fp-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 10.8 12 3.4l8.8 7.4'/%3E%3Cpath d='M5.7 9.3V20.4h12.6V9.3'/%3E%3Cpath d='M9.9 20.4v-5.9h4.2v5.9'/%3E%3C/svg%3E");
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab[data-tab="studio"] {
+  --fp-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 8.2h17.2v11.9H3.4z'/%3E%3Cpath d='M3.6 8.2 5.1 4.2h15.3l-1.5 4'/%3E%3Cpath d='m7.2 4.4-1.4 3.8'/%3E%3Cpath d='m11.4 4.4-1.4 3.8'/%3E%3Cpath d='m15.6 4.4-1.4 3.8'/%3E%3C/svg%3E");
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab[data-tab="develop"] {
+  --fp-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1.1-4.4L16.4 4.3l3.3 3.3L8.4 18.9z'/%3E%3Cpath d='m14.6 6.1 3.3 3.3'/%3E%3Cpath d='M4.4 19.6h4.4'/%3E%3C/svg%3E");
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab[data-tab="boxoffice"] {
+  --fp-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.4 20.2h17.2'/%3E%3Cpath d='M6.4 20.2V11.6'/%3E%3Cpath d='M11.4 20.2V4.4'/%3E%3Cpath d='M16.4 20.2v-6'/%3E%3C/svg%3E");
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab[data-tab="more"],
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav #btabMore {
+  --fp-ic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='6.4' height='6.4' rx='1.4'/%3E%3Crect x='13.6' y='4' width='6.4' height='6.4' rx='1.4'/%3E%3Crect x='4' y='13.6' width='6.4' height='6.4' rx='1.4'/%3E%3Crect x='13.6' y='13.6' width='6.4' height='6.4' rx='1.4'/%3E%3C/svg%3E");
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab .portrait-nav-label,
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .portrait-nav-label {
+  font: 600 9.5px/1 var(--font-sans) !important;
+  letter-spacing: .1em !important;
+  text-transform: uppercase !important;
+  color: currentColor !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active {
+  background: transparent !important;
+  color: var(--fp-paper) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active .portrait-nav-icon {
+  color: var(--accent) !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #bottomNav .btab.active::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 2px;
+  border-radius: 0 0 2px 2px;
+  background: var(--accent);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   6 · NEXT WEEK — the bone paper ticket
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek,
+html[data-skin="game"] #app .fab-week {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px;
+  min-height: 46px !important;
+  margin: 4px var(--v-pad) 6px !important;
+  padding: 0 14px !important;
+  background: var(--fp-paper) !important;
+  background-image: none !important;
+  color: var(--fp-paper-ink) !important;
+  border: 0 !important;
+  border-left: 5px solid var(--fp-fill) !important;
+  border-radius: 9px !important;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, .42) !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+  transform: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek > span {
+  font: 800 13.5px/1 var(--font-sans) !important;
+  letter-spacing: .06em !important;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek > span span {
+  color: var(--fp-fill) !important;
+  font-family: var(--fp-mono) !important;
+  font-weight: 700;
+}
+html[data-skin="game"] #fabWeekMeta,
+html[data-skin="game"][data-layout="vertical"]:root #fabWeekMeta {
+  color: rgba(25, 19, 9, .68) !important;
+  font: 700 10.5px/1 var(--fp-mono) !important;
+  letter-spacing: .01em !important;
+  text-transform: none;
+  font-weight: 700 !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek:hover { background: #fbf3e3 !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app #fabWeek:active {
+  box-shadow: 0 1px 0 rgba(0, 0, 0, .42) !important;
+  transform: translateY(2px) !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   7 · BUTTONS
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #app button,
+html[data-skin="game"] #app .btn,
+html[data-skin="game"] .modal button,
+html[data-skin="game"] .modal .btn {
+  box-shadow: none !important;
+  border-radius: 8px;
+  font-weight: 650 !important;
+  font-family: var(--font-sans) !important;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease !important;
+}
+html[data-skin="game"] #app button:active,
+html[data-skin="game"] .modal button:active { transform: none !important; }
+
+html[data-skin="game"] #app .btn-primary,
+html[data-skin="game"] #app #view .command-primary,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief .command-primary,
+html[data-skin="game"] .modal .btn-primary,
+html[data-skin="game"] #startScreen .itch-btn-primary,
+.itch-btn-primary,
+.nw-primary {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  color: var(--fp-fill-ink) !important;
+  border: 0 !important;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, .38) !important;
+  font-weight: 800 !important;
+  letter-spacing: .01em;
+}
+html[data-skin="game"] #app .btn-primary:hover,
+html[data-skin="game"] #app #view .command-primary:hover,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief .command-primary:hover,
+html[data-skin="game"] #startScreen .itch-btn-primary:hover,
+.nw-primary:hover {
+  background: var(--fp-fill-hi) !important;
+}
+html[data-skin="game"] #app .btn-primary:active,
+html[data-skin="game"] #app #view .command-primary:active {
+  box-shadow: none !important;
+  transform: translateY(2px) !important;
+}
+/* in-content CTA: label left, arrow right */
+html[data-skin="game"] #app #view .command-primary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 46px;
+  padding: 0 15px !important;
+  font-size: 14px !important;
+  text-transform: uppercase;
+  letter-spacing: .05em !important;
+}
+html[data-skin="game"] #app #view .command-primary > span {
+  font-family: var(--fp-mono) !important;
+  font-size: 15px;
+  color: inherit !important;
+}
+
+html[data-skin="game"] #app .btn-alt,
+html[data-skin="game"] #app #view :is(.btn-alt, .nw-action, .nw-quiet) {
+  background: transparent !important;
+  color: var(--accent-strong) !important;
+  border: 1px solid var(--line-2) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app .btn-ghost,
+html[data-skin="game"] #app .btn-icon {
+  background: transparent !important;
+  color: var(--text-2) !important;
+  box-shadow: none !important;
+}
+/* release-calendar rows (weekend picker in the release dialog, the schedule
+   modal and the calendar view) — were navy tiles with a gold selection */
+html[data-skin="game"] #modalRoot .calendar-row,
+html[data-skin="game"] #view .calendar-row {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+  transform: none !important;
+  padding: 10px 12px !important;
+  transition: border-color 120ms ease, background 120ms ease !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row:hover,
+html[data-skin="game"] #view .calendar-row:hover {
+  border-color: var(--line-3) !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row.sel,
+html[data-skin="game"] #view .calendar-row.sel {
+  background: var(--surface-3) !important;
+  border-color: var(--accent-dim) !important;
+  box-shadow: inset 3px 0 0 var(--fp-fill) !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row .cal-when b,
+html[data-skin="game"] #view .calendar-row .cal-when b {
+  font: 700 13px/1.15 var(--fp-mono) !important;
+  letter-spacing: -.01em;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row .cal-when span,
+html[data-skin="game"] #view .calendar-row .cal-when span {
+  font: 600 9.5px/1.2 var(--fp-mono) !important;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row .rival-f,
+html[data-skin="game"] #view .calendar-row .rival-f { color: var(--danger) !important; }
+/* keep the weekend chips compact so a row is two short lines, not a stack */
+html[data-skin="game"] #modalRoot .calendar-row {
+  grid-template-columns: 58px minmax(0, 1fr) auto !important;
+  column-gap: 6px !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row .tag,
+html[data-skin="game"] #view .calendar-row .tag {
+  font-size: 8.5px !important;
+  letter-spacing: 0 !important;
+  padding: 2px 4px !important;
+  line-height: 1.35 !important;
+}
+html[data-skin="game"] #modalRoot .calendar-row .cal-note,
+html[data-skin="game"] #view .calendar-row .cal-note { line-height: 1.7; }
+
+/* game design doc: company-direction steppers as one compact row each */
+html[data-skin="game"] #modalRoot .gsg-dirs { display: grid !important; gap: 0 !important; }
+html[data-skin="game"] #modalRoot .gsg-dir {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  padding: 4px 0 !important;
+  border-bottom: 1px solid var(--line-1);
+  min-height: 44px;
+}
+html[data-skin="game"] #modalRoot .gsg-dir > span { font: 600 13px/1.2 var(--font-sans); color: var(--text-1); }
+html[data-skin="game"] #modalRoot .gsg-dir-ctrl { display: inline-flex !important; align-items: center; gap: 6px; }
+html[data-skin="game"] #modalRoot .gsg-dir-ctrl b { min-width: 18px; text-align: center; font: 700 13px/1 var(--fp-mono); color: var(--text-1); }
+
+/* legacy .section-title headings (dialog sub-sections, forecast strips):
+   one serif size, title case, an ember rule instead of tall uppercase gold */
+html[data-skin="game"] #app #view .section-title,
+html[data-skin="game"] #modalRoot .section-title {
+  font: 700 16px/1.25 var(--fp-serif) !important;
+  letter-spacing: -.01em !important;
+  text-transform: none !important;
+  color: var(--text-1) !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-left: 2px solid var(--accent-dim) !important;
+  border-radius: 0 !important;
+  padding: 0 0 0 9px !important;
+}
+html[data-skin="game"] #app #view .section-title::before,
+html[data-skin="game"] #app #view .section-title::after,
+html[data-skin="game"] #modalRoot .section-title::before,
+html[data-skin="game"] #modalRoot .section-title::after { content: none !important; display: none !important; }
+
+/* dialogs carry the same primary action (.produce-action inside the weekly
+   report, produce wizard and other command modals) */
+html[data-skin="game"] #modalRoot .produce-action,
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .produce-action {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  border: 0 !important;
+  color: var(--fp-fill-ink) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font-weight: 750 !important;
+}
+html[data-skin="game"] #modalRoot .produce-action:hover { background: var(--fp-fill-hi) !important; }
+html[data-skin="game"] #modalRoot .produce-action:disabled {
+  background: var(--surface-3) !important;
+  color: var(--text-3) !important;
+  border: 1px solid var(--line-1) !important;
+  opacity: 1 !important;
+}
+
+/* desk action buttons (.produce-action / .develop-action / #btnPitchFilm are
+   the shared primary actions of the specialist desks; the old gold fill now
+   reads as an ember stamp) */
+html[data-skin="game"] #app #view .develop-action,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .develop-action,
+html[data-skin="game"] #app #view #btnPitchFilm,
+html[data-skin="game"] #modalRoot .command-develop-modal .develop-action,
+html[data-skin="game"] #modalRoot .wiz-step span.on {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  border: 0 !important;
+  color: var(--fp-fill-ink) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font-weight: 750 !important;
+}
+html[data-skin="game"] #app #view .develop-action:hover,
+html[data-skin="game"] #app #view #btnPitchFilm:hover { background: var(--fp-fill-hi) !important; }
+html[data-skin="game"] #app #view .develop-action:disabled,
+html[data-skin="game"] #app #view #btnPitchFilm:disabled {
+  background: var(--surface-3) !important;
+  color: var(--text-3) !important;
+  border: 1px solid var(--line-1) !important;
+  opacity: 1 !important;
+}
+html[data-skin="game"] #app #view .library-chipbtn.active {
+  background: var(--accent-wash) !important;
+  border-color: var(--accent-dim) !important;
+  color: var(--accent-strong) !important;
+}
+html[data-skin="game"] #app #view[data-screen] .produce-action,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .produce-action {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  border: 0 !important;
+  color: var(--fp-fill-ink) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font-weight: 750 !important;
+  letter-spacing: .01em !important;
+}
+html[data-skin="game"] #app #view[data-screen] .produce-action:hover,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .produce-action:hover {
+  background: var(--fp-fill-hi) !important;
+}
+html[data-skin="game"] #app #view[data-screen] .produce-action:disabled,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .produce-action:disabled {
+  background: var(--surface-3) !important;
+  color: var(--text-3) !important;
+  border: 1px solid var(--line-1) !important;
+  opacity: 1 !important;
+}
+html[data-skin="game"] #app #view[data-screen] .produce-ghost,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .produce-ghost {
+  background: transparent !important;
+  border: 1px solid var(--line-2) !important;
+  color: var(--text-1) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+/* standalone action buttons across the desks: flat ink, hairline, ember text */
+html[data-skin="game"] #app #view .command-section-head button,
+html[data-skin="game"] #app #view .command-signal button {
+  color: var(--accent) !important;
+  background: transparent !important;
+  border: 0 !important;
+  font: 700 10px/1 var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  text-transform: uppercase;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   8 · DASHBOARD — the front page
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0 !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-main {
+  display: contents !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard :is(.command-telemetry, .command-pipeline, .command-shortcuts) {
+  display: grid !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-heading { order: 0 !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief { order: 1 !important; grid-row: auto !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .nw-guide { order: 2 !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-telemetry { order: 3 !important; display: grid !important; }
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-pipeline { order: 4 !important; display: flex !important; flex-direction: column; }
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-shortcuts { order: 5 !important; display: grid !important; }
+
+/* dashboard index: four equal cells so the whole desk index is visible */
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="dashboard"] > .command-section-nav .command-nav-items {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="dashboard"] > .command-section-nav .command-nav-items > button {
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  min-height: 50px !important;
+  padding: 5px 3px !important;
+  white-space: normal !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="dashboard"] > .command-section-nav .command-nav-items > button > span {
+  white-space: normal !important;
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+  overflow-wrap: anywhere;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="dashboard"] > .command-section-nav .command-nav-items > button.active::after {
+  left: 3px;
+  right: 3px;
+}
+
+/* the lead story */
+html[data-skin="game"] #app #view .command-brief,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief {
+  position: relative;
+  padding: 13px 14px 13px !important;
+  background: var(--surface-2) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-top: 3px solid var(--fp-fill) !important;
+  border-radius: 12px !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .command-brief::before { display: none !important; }
+html[data-skin="game"] #app #view .command-brief .command-eyebrow,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-brief .command-eyebrow {
+  color: var(--accent) !important;
+  font-size: 9px !important;
+}
+html[data-skin="game"] #app #view .command-brief h2,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief h2 {
+  font: 700 clamp(24px, 6.4vw, 32px)/1.06 var(--fp-serif) !important;
+  letter-spacing: -.02em !important;
+  color: var(--text-1) !important;
+  margin: 6px 0 7px !important;
+}
+html[data-skin="game"] #app #view .command-brief p,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-brief p {
+  color: var(--text-2) !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  margin: 0 0 12px !important;
+}
+html[data-skin="game"] #app #view .command-brief-foot {
+  display: grid !important;
+  gap: 3px;
+  margin-top: 14px !important;
+  padding-top: 11px !important;
+  border-top: 1px solid var(--line-1) !important;
+}
+html[data-skin="game"] #app #view .command-brief-foot > span {
+  font: 700 8.5px/1 var(--fp-mono) !important;
+  letter-spacing: .14em !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #app #view .command-brief-foot b { color: var(--text-1) !important; font-size: 13px; }
+html[data-skin="game"] #app #view .command-brief-foot small { color: var(--text-3) !important; }
+
+/* up-next checklist */
+html[data-skin="game"] #app #view .nw-guide-milestones,
+html[data-skin="game"] #app #view .nw-guide {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 12px !important;
+  padding: 11px 12px !important;
+  margin: 0 0 14px !important;
+}
+html[data-skin="game"] #app #view .nw-guide-head > span { color: var(--text-3) !important; }
+html[data-skin="game"] #app #view .nw-guide-head > b {
+  color: var(--accent) !important;
+  font-family: var(--fp-mono) !important;
+  font-size: 10px !important;
+}
+html[data-skin="game"] #app #view .nw-step {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--line-1) !important;
+  border-radius: 0 !important;
+  padding: 10px 0 !important;
+  min-height: 44px;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .nw-step:first-child { border-top: 0 !important; }
+html[data-skin="game"] #app #view .nw-step:active { background: var(--accent-wash) !important; }
+html[data-skin="game"] #app #view .nw-check,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-guide-milestones .nw-check {
+  display: grid !important;
+  place-items: center;
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0 !important;
+  border: 1px solid var(--line-3) !important;
+  border-radius: 2px !important;
+  background: transparent !important;
+  color: var(--accent) !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .nw-guide-milestones .nw-step {
+  grid-template-columns: 16px minmax(0, 1fr) !important;
+  gap: 4px 8px !important;
+  padding: 9px 8px !important;
+}
+html[data-skin="game"] #app #view .nw-step.is-done .nw-check {
+  background: var(--accent-wash) !important;
+  border-color: var(--accent-dim) !important;
+  color: var(--accent) !important;
+}
+html[data-skin="game"] #app #view .nw-step-title { color: var(--text-1); font-weight: 650; }
+html[data-skin="game"] #app #view .nw-step-sub { color: var(--text-3); }
+html[data-skin="game"] #app #view .nw-step-arrow { color: var(--accent); font-family: var(--fp-mono); }
+
+/* telemetry: the market table */
+html[data-skin="game"] #app #view .command-telemetry,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-telemetry {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--line-1) !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  border-radius: 0 !important;
+  margin: 0 0 14px !important;
+  overflow: hidden;
+}
+html[data-skin="game"] #app #view .command-telemetry .command-metric,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-telemetry .command-metric {
+  display: grid !important;
+  gap: 3px !important;
+  align-content: start;
+  padding: 10px 10px 11px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-width: 0;
+}
+html[data-skin="game"] #app #view .command-telemetry .command-metric:nth-child(odd) {
+  padding-left: 0 !important;
+  border-right: 1px solid var(--line-1) !important;
+}
+html[data-skin="game"] #app #view .command-telemetry .command-metric:nth-child(even) { padding-right: 0 !important; padding-left: 12px !important; }
+html[data-skin="game"] #app #view .command-telemetry .command-metric:nth-child(n+3) { border-top: 1px solid var(--line-1) !important; }
+html[data-skin="game"] #app #view .command-metric > span {
+  font-size: 8px !important;
+  line-height: 1.2 !important;
+  letter-spacing: .13em !important;
+  color: var(--text-3) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-skin="game"] #app #view .command-metric strong,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-metric strong {
+  font: 700 19px/1.1 var(--fp-mono) !important;
+  letter-spacing: -.03em !important;
+  color: var(--text-1) !important;
+  overflow-wrap: anywhere;
+}
+html[data-skin="game"] #app #view .command-metric small {
+  font-size: 10.5px !important;
+  line-height: 1.35 !important;
+  color: var(--text-3) !important;
+}
+
+/* active slate pipeline */
+html[data-skin="game"] #app #view .command-pipeline,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-pipeline {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 12px !important;
+  margin: 0 0 14px !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .command-section-head {
+  padding: 12px 12px 10px !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line-1) !important;
+}
+html[data-skin="game"] #app #view .command-section-head h2 {
+  font: 700 clamp(18px, 4.8vw, 22px)/1.1 var(--fp-serif) !important;
+  letter-spacing: -.015em !important;
+  margin: 4px 0 0 !important;
+}
+html[data-skin="game"] #app #view .command-lanes { margin: 0 !important; border-top: 0 !important; }
+html[data-skin="game"] #app #view .command-lane { border-color: var(--line-1) !important; }
+html[data-skin="game"] #app #view .command-lane > header {
+  font-family: var(--fp-mono) !important;
+  font-size: 9px !important;
+  letter-spacing: .08em !important;
+  text-transform: uppercase;
+  color: var(--text-3) !important;
+  min-height: 26px !important;
+}
+html[data-skin="game"] #app #view .command-lane > header b {
+  color: var(--accent) !important;
+  font-family: var(--fp-mono) !important;
+  font-size: 12px;
+}
+html[data-skin="game"] #app #view .command-empty {
+  border: 1px dashed var(--line-2) !important;
+  border-radius: 8px !important;
+  color: var(--text-3) !important;
+  min-height: 96px !important;
+  padding: 14px 10px !important;
+  background: transparent !important;
+}
+html[data-skin="game"] #app #view .command-empty > span { color: var(--accent-dim) !important; font-family: var(--fp-mono); }
+html[data-skin="game"] #app #view .command-empty b { font-weight: 600; color: var(--text-2); }
+html[data-skin="game"] #app #view .command-signal {
+  border-top: 1px solid var(--line-1) !important;
+  color: var(--text-3) !important;
+  font-size: 10.5px !important;
+  padding: 10px 12px !important;
+}
+html[data-skin="game"] #app #view .command-status-dot { background: var(--accent) !important; }
+
+/* executive shortcuts */
+html[data-skin="game"] #app #view .command-shortcuts {
+  gap: 8px !important;
+  margin: 0 0 4px !important;
+  border: 0 !important;
+}
+html[data-skin="game"] #app #view .command-shortcuts button {
+  display: grid !important;
+  gap: 7px !important;
+  align-content: start;
+  min-height: 74px !important;
+  padding: 11px 12px !important;
+  text-align: left !important;
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #app #view .command-shortcuts button span {
+  font-family: var(--fp-mono) !important;
+  font-size: 8px !important;
+  letter-spacing: .12em !important;
+  color: var(--accent) !important;
+}
+html[data-skin="game"] #app #view .command-shortcuts button b {
+  font: 600 12.5px/1.25 var(--font-sans) !important;
+  font-weight: 600 !important;
+  color: var(--text-1) !important;
+}
+
+/* desk tiles grid (dashboard → Management desks) */
+html[data-skin="game"] #app #view .command-desk-grid { gap: 8px !important; }
+html[data-skin="game"] #app #view .command-desk-grid > button {
+  gap: 6px !important;
+  padding: 13px 12px !important;
+  min-height: 96px !important;
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-top: 2px solid var(--line-3) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+  text-align: left !important;
+}
+html[data-skin="game"] #app #view .command-desk-grid > button:hover { border-top-color: var(--accent) !important; }
+html[data-skin="game"] #app #view .command-desk-grid > button small {
+  font-size: 8px !important;
+  letter-spacing: .12em !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #app #view .command-desk-grid > button b {
+  font-family: var(--fp-serif) !important;
+  font-size: 18px !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #app #view .command-desk-grid > button span {
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+  color: var(--text-3) !important;
+}
+
+/* production phase bar: ember ink instead of the old blue/gold literals */
+html[data-skin="game"] #app #view .produce-progress { height: 5px !important; background: var(--line-1) !important; }
+html[data-skin="game"] #app #view .produce-progress i.done { background: var(--accent-dim) !important; box-shadow: none !important; }
+html[data-skin="game"] #app #view .produce-progress i.cur { background: var(--accent) !important; box-shadow: none !important; }
+html[data-skin="game"] #app #view .produce-progress i.todo { background: var(--line-2) !important; }
+html[data-skin="game"] #app #view .produce-progress-labels { font-family: var(--fp-mono) !important; letter-spacing: .1em !important; color: var(--text-3) !important; }
+
+/* productions: the in-card phase filter row duplicates the sub-tab strip that
+   the portrait shell already shows above the desk — keep one control */
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="productions"] .produce-filters {
+  display: none !important;
+}
+
+/* productions health-check snapshot: bar chart + a footer that had no rule,
+   so the count and its link ran together */
+html[data-skin="game"] #app #view .produce-snapshot {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 12px !important;
+}
+html[data-skin="game"] #app #view .produce-snapshot-row { font-size: 12px !important; }
+html[data-skin="game"] #app #view .produce-snapshot-row i {
+  height: 4px !important;
+  background: var(--line-1) !important;
+  border-radius: 99px !important;
+}
+html[data-skin="game"] #app #view .produce-snapshot-row i b { background: var(--accent) !important; }
+html[data-skin="game"] #app #view .produce-snapshot-row.cold i b { background: var(--line-3) !important; }
+html[data-skin="game"] #app #view .produce-snapshot footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-1);
+}
+html[data-skin="game"] #app #view .produce-snapshot footer small { color: var(--text-3); font-size: 11px; }
+html[data-skin="game"] #app #view[data-screen="productions"] .produce-link {
+  margin: 0 !important;
+  padding: 0 !important;
+  min-height: 32px !important;
+  font: 700 10.5px/1 var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  text-transform: uppercase;
+  color: var(--accent) !important;
+  text-decoration: none !important;
+}
+
+/* tracker articles */
+html[data-skin="game"] #app #view .command-tracker article {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .command-tracker h2 { font-family: var(--fp-serif) !important; }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   9 · HEADINGS, CARDS, TABLES — one material for every desk
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #app #view {
+  background-color: var(--surface-0) !important;
+  background-image: none !important;
+  scrollbar-width: none;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view::-webkit-scrollbar { width: 0; height: 0; }
+/* Touch WebViews draw a persistent overlay scroll thumb on the scroller's right
+   edge that ignores ::-webkit-scrollbar. Clip the rightmost 12px of the scroll
+   container (where the thumb paints) and widen the padding to match, so the
+   content column stays exactly where it was and the thumb never shows. */
+html[data-skin="game"][data-layout="vertical"]:root #app #view {
+  width: 100% !important;
+  padding-right: calc(var(--v-pad) + 12px) !important;
+  box-sizing: border-box !important;
+  -webkit-clip-path: inset(0 12px 0 0);
+  clip-path: inset(0 12px 0 0);
+}
+html[data-skin="game"] #app #view .command-heading {
+  gap: 10px !important;
+  padding: 6px 0 8px !important;
+  margin: 0 0 9px !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  align-items: end !important;
+}
+html[data-skin="game"] #app #view .command-heading .command-eyebrow {
+  font-size: 8px !important;
+  letter-spacing: .09em !important;
+  color: var(--accent) !important;
+  display: block;
+  margin: 0 0 4px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the dashboard repeats the studio name under the app bar brand — drop it */
+html[data-skin="game"] #app #view .command-dashboard .command-heading h1,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-dashboard .command-heading h1 { display: none !important; }
+
+html[data-skin="game"] #app #view .command-heading h1,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-heading h1 {
+  font: 700 clamp(22px, 5.6vw, 30px)/1.02 var(--fp-serif) !important;
+  letter-spacing: -.022em !important;
+  color: var(--text-1) !important;
+  margin: 0 !important;
+}
+html[data-skin="game"] #app #view .command-heading p {
+  color: var(--text-3) !important;
+  font-size: 12px !important;
+  line-height: 1.45 !important;
+  margin: 5px 0 0 !important;
+}
+html[data-skin="game"] #app #view .command-date,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-date {
+  min-width: 58px !important;
+  padding: 0 0 0 12px !important;
+  border-left: 1px solid var(--line-1) !important;
+  display: grid !important;
+  gap: 1px !important;
+  text-align: right !important;
+  justify-items: end;
+}
+html[data-skin="game"] #app #view .command-date > span {
+  font-size: 8px !important;
+  letter-spacing: .16em !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #app #view .command-date b,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-date b {
+  font: 700 24px/1 var(--fp-mono) !important;
+  letter-spacing: -.04em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #app #view .command-date small {
+  font: 600 10px/1.2 var(--fp-mono) !important;
+  letter-spacing: .08em;
+  color: var(--accent) !important;
+  text-transform: uppercase;
+}
+
+/* the desk container itself: no box, no shadow */
+html[data-skin="game"] #app #view .command-deck,
+html[data-skin="game"][data-layout="vertical"]:root #app #view .command-deck {
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+/* cards & panels: flat stock, hairline edge, no glow */
+html[data-skin="game"] #app .card,
+html[data-skin="game"] #app .panel,
+html[data-skin="game"] #app .stat,
+html[data-skin="game"] #app #view .fold,
+html[data-skin="game"] .modal .card,
+html[data-skin="game"] .modal .panel {
+  background-color: var(--surface-2) !important;
+  background-image: none !important;
+  border-color: var(--line-1) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app .card h3 { letter-spacing: -.01em !important; }
+
+/* sub-section eyebrows across every desk */
+html[data-skin="game"] #app :is(.command-eyebrow, .command-kicker, .desk-kicker, .nw-eyebrow, .bo-kicker, .fin-kicker, .produce-kicker, .develop-kicker) {
+  color: var(--accent) !important;
+  letter-spacing: .14em !important;
+  text-transform: uppercase;
+}
+
+/* section panels used by the specialist desks */
+html[data-skin="game"] #app #view :is(.produce-panel, .develop-panel, .bo-figure, .command-market-chart, .command-map, .bo-weekend, .bo-chain-card) {
+  background-color: var(--surface-2);
+  border-color: var(--line-1);
+  box-shadow: none;
+}
+
+/* box-office weekend chart: ink-on-paper summary, rivals in warm grey,
+   your own run in ember */
+html[data-skin="game"] #app #view .bo-chart-summary,
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-summary {
+  background: var(--fp-paper) !important;
+  color: #17130d !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+}
+html[data-skin="game"] #app #view .bo-chart-summary :is(strong, b, dd),
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-summary :is(strong, b, dd) { color: #17130d !important; }
+html[data-skin="game"] #app #view .bo-chart-summary :is(span, dt, small),
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-summary :is(span, dt, small) { color: #6f5d47 !important; }
+html[data-skin="game"] #app #view .bo-chart-bar,
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-bar { background: var(--line-1) !important; }
+html[data-skin="game"] #app #view .bo-chart-row:not(.mine) .bo-chart-bar i,
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-row:not(.mine) .bo-chart-bar i { background: var(--line-3) !important; }
+html[data-skin="game"] #app #view .bo-chart-row.mine .bo-chart-bar i,
+html[data-skin="game"][data-layout="vertical"]:root #app #view[data-screen="boxoffice"] .bo-chart-row.mine .bo-chart-bar i { background: var(--accent) !important; }
+html[data-skin="game"] #app #view .bo-chart-row.mine .bo-chart-title,
+html[data-skin="game"] #app #view .bo-chart-row.mine b { color: var(--accent-strong) !important; }
+
+/* tables */
+html[data-skin="game"] #app #view table { border-collapse: collapse; font-size: 12px; }
+html[data-skin="game"] #app #view table th {
+  font: 700 8.5px/1.4 var(--fp-mono) !important;
+  letter-spacing: .12em !important;
+  text-transform: uppercase;
+  color: var(--text-3) !important;
+  border-color: var(--line-1) !important;
+  padding: 8px 10px;
+}
+html[data-skin="game"] #app #view table td {
+  border-color: var(--line-1) !important;
+  padding: 8px 10px;
+  font-variant-numeric: tabular-nums;
+}
+html[data-skin="game"] #app #view table tbody tr:nth-child(even) td { background: rgba(255, 255, 255, .015); }
+
+/* forms */
+html[data-skin="game"] #app input:not([type="checkbox"]):not([type="radio"]),
+html[data-skin="game"] #app select,
+html[data-skin="game"] #app textarea,
+html[data-skin="game"] .modal input:not([type="checkbox"]):not([type="radio"]),
+html[data-skin="game"] .modal select,
+html[data-skin="game"] .modal textarea {
+  background: var(--surface-0) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 8px !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+  font-family: var(--font-sans) !important;
+}
+html[data-skin="game"] #app input:focus,
+html[data-skin="game"] #app select:focus,
+html[data-skin="game"] #app textarea:focus,
+html[data-skin="game"] .modal input:focus,
+html[data-skin="game"] .modal select:focus,
+html[data-skin="game"] .modal textarea:focus {
+  border-color: var(--accent) !important;
+  outline: none !important;
+  box-shadow: 0 0 0 1px var(--accent) !important;
+}
+html[data-skin="game"] #app ::placeholder { color: var(--text-3); opacity: .8; }
+
+/* genre chips / filter rows */
+html[data-skin="game"][data-layout="vertical"]:root #app #view .develop-script-market {
+  overflow: hidden !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #app #view .develop-filters {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  padding: 0 0 14px !important;
+  margin: 0 0 -14px !important;
+  scrollbar-width: none;
+  -webkit-clip-path: inset(0 0 14px 0);
+  clip-path: inset(0 0 14px 0);
+}
+html[data-skin="game"] #app #view .develop-filters button {
+  background: transparent !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 999px !important;
+  color: var(--text-2) !important;
+  font: 600 11.5px/1 var(--font-sans) !important;
+  min-height: 36px;
+  padding: 0 12px !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #view .develop-filters button.active,
+html[data-skin="game"] #app #view .develop-filters button[aria-pressed="true"] {
+  background: var(--accent-wash) !important;
+  border-color: var(--accent-dim) !important;
+  color: var(--accent-strong) !important;
+}
+
+/* pitch-dialog filters and rating chips (cast sheet, PG-13 / R, …) */
+html[data-skin="game"] #modalRoot .pitch-filter {
+  background: transparent !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 999px !important;
+  color: var(--text-2) !important;
+  box-shadow: none !important;
+  font: 600 11.5px/1 var(--font-sans) !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+}
+html[data-skin="game"] #modalRoot .pitch-filter.on {
+  background: var(--accent-wash) !important;
+  border-color: var(--accent-dim) !important;
+  color: var(--accent-strong) !important;
+}
+
+/* sliders follow the ember ink */
+html[data-skin="game"] #app input[type="range"],
+html[data-skin="game"] #modalRoot input[type="range"] { accent-color: var(--fp-fill) !important; }
+
+/* the shared filter-pill family (Fans mailroom, catalogues, modals) */
+html[data-skin="game"] #app #view .produce-filters button,
+html[data-skin="game"] #modalRoot .produce-filters button {
+  background: transparent !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 999px !important;
+  color: var(--text-2) !important;
+  box-shadow: none !important;
+  font: 600 11.5px/1 var(--font-sans) !important;
+  min-height: 36px !important;
+  padding: 0 12px !important;
+}
+html[data-skin="game"] #app #view .produce-filters button.active,
+html[data-skin="game"] #modalRoot .produce-filters button.active {
+  background: var(--accent-wash) !important;
+  border-color: var(--accent-dim) !important;
+  color: var(--accent-strong) !important;
+}
+
+/* colour-blind cues: the cue system emitted its glyph twice on tags (a leading
+   mark and a trailing one) — keep the leading mark only */
+html[data-skin="game"] body.cb-cues .tag.green::after,
+html[data-skin="game"] body.cb-cues .tag.red::after,
+html[data-skin="game"] body.cb-cues .tag.gold::after { content: none !important; }
+
+/* badges / tags */
+html[data-skin="game"] #app .tag,
+html[data-skin="game"] #app .ui-badge {
+  background: var(--surface-3) !important;
+  border: 1px solid var(--line-1) !important;
+  color: var(--text-2) !important;
+  border-radius: 3px !important;
+  font-family: var(--fp-mono) !important;
+  letter-spacing: .06em;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   10 · SHEETS, DIALOGS, TOASTS
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #modalRoot .modal,
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .modal {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-xl) !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .modal.command-modal {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-xl) !important;
+}
+html[data-skin="game"] #modalRoot .modal > .modal-head,
+html[data-skin="game"] #modalRoot .modal.command-modal > .modal-head {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  box-shadow: none !important;
+}
+/* pitch / develop dialogs hang .modal-head absolutely over their own hero
+   header — keep it a bare close button with no backing plate */
+html[data-skin="game"] #modalRoot .modal .modal-head,
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .modal > .modal-head {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .modal > .modal-head {
+  border-bottom: 1px solid var(--line-1) !important;
+}
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .modal.command-pitch-modal > .modal-head {
+  border-bottom: 0 !important;
+}
+
+/* the greenlight wizard steps: one 5-up index rail, not a 2×3 tile board */
+html[data-skin="game"] #modalRoot .pitch-steps {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  grid-auto-flow: row !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--line-1) !important;
+}
+html[data-skin="game"] #modalRoot .pitch-step {
+  display: grid !important;
+  align-content: center;
+  justify-items: start;
+  gap: 3px;
+  min-height: 46px;
+  padding: 6px 6px !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-3) !important;
+  text-align: left;
+}
+html[data-skin="game"] #modalRoot .pitch-step small {
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  font: 700 9px/1 var(--fp-mono) !important;
+  letter-spacing: .04em !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #modalRoot .pitch-step span {
+  font: 600 11px/1.15 var(--font-sans) !important;
+  letter-spacing: 0 !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  color: inherit !important;
+}
+html[data-skin="game"] #modalRoot .pitch-step.on {
+  border-bottom-color: var(--accent) !important;
+  color: var(--text-1) !important;
+  background: transparent !important;
+}
+html[data-skin="game"] #modalRoot .pitch-step.on small { color: var(--accent) !important; }
+html[data-skin="game"] #modalRoot .pitch-step.done { color: var(--text-2) !important; }
+html[data-skin="game"] #modalRoot .pitch-step.done small { color: var(--success) !important; }
+
+/* talent pick rows inside dialogs: name + stats left, PICK / PICKED pill right */
+html[data-skin="game"] #modalRoot .cast-pick {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  grid-template-areas: "main state" "stats state";
+  align-items: center;
+  gap: 3px 10px !important;
+  width: 100%;
+  padding: 10px 12px !important;
+  background: var(--surface-2) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  text-align: left !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick:hover { border-color: var(--line-3) !important; }
+html[data-skin="game"] #modalRoot .cast-pick-main { grid-area: main; display: grid; gap: 1px; min-width: 0; }
+html[data-skin="game"] #modalRoot .cast-pick-main b {
+  font: 700 15.5px/1.2 var(--fp-serif) !important;
+  letter-spacing: -.01em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick-main small {
+  font: 700 8.5px/1.4 var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  text-transform: uppercase;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick-stats {
+  grid-area: stats;
+  grid-column: auto !important;
+  display: flex !important;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  text-align: left !important;
+  min-width: 0;
+}
+html[data-skin="game"] #modalRoot .cast-pick-stats small {
+  font: 600 10.5px/1.3 var(--fp-mono) !important;
+  color: var(--text-3) !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick-state {
+  grid-area: state;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: var(--accent-strong) !important;
+  font: 700 10px/1 var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick[aria-pressed="true"] {
+  border-color: var(--accent-dim) !important;
+  background: var(--surface-3) !important;
+  box-shadow: inset 3px 0 0 var(--fp-fill) !important;
+}
+html[data-skin="game"] #modalRoot .cast-pick[aria-pressed="true"] .cast-pick-state {
+  background: var(--fp-fill) !important;
+  border-color: var(--fp-fill) !important;
+  color: var(--fp-fill-ink) !important;
+}
+
+/* star power: filled stars take the ink, empty ones go quiet warm grey */
+html[data-skin="game"] #app .stars,
+html[data-skin="game"] #modalRoot .stars { color: var(--accent) !important; letter-spacing: 1px; }
+html[data-skin="game"] #app .stars .off,
+html[data-skin="game"] #modalRoot .stars .off { color: var(--line-3) !important; }
+html[data-skin="game"] #modalRoot .modal-head h3,
+html[data-skin="game"] #modalRoot .modal h2,
+html[data-skin="game"] #modalRoot .modal h3 {
+  font-family: var(--fp-serif) !important;
+  letter-spacing: -.01em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .modal-x,
+html[data-skin="game"] #modalRoot .command-modal .modal-x {
+  background: transparent !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 50% !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+  min-width: 32px;
+  min-height: 32px;
+}
+/* keep the round close button round when it takes the focus ring on open */
+html[data-skin="game"] #modalRoot .modal-x:focus-visible,
+html[data-skin="game"] #modalRoot .command-modal .modal-x:focus-visible {
+  border-radius: 50% !important;
+}
+html[data-skin="game"] #modalRoot .command-modal .btn {
+  background: var(--surface-3) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+  font-family: var(--font-sans) !important;
+  font-weight: 650 !important;
+  transform: none !important;
+}
+html[data-skin="game"] #modalRoot .command-modal .btn-primary {
+  background: var(--fp-fill) !important;
+  border-color: var(--fp-fill) !important;
+  color: var(--fp-fill-ink) !important;
+}
+
+/* More sheet destination tiles — aligned copy, flat ink */
+html[data-skin="game"] #modalRoot .more-destinations button,
+html[data-skin="game"][data-layout="vertical"]:root #modalRoot .more-destinations button {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  justify-items: stretch !important;
+  align-content: center !important;
+  gap: 3px !important;
+  min-height: 64px !important;
+  padding: 10px 12px !important;
+  text-align: left !important;
+  background: var(--surface-2) !important;
+  background-image: none !important;
+  border: 1px solid var(--line-1) !important;
+  border-left: 2px solid var(--line-3) !important;
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .more-destinations button:hover { border-left-color: var(--accent) !important; }
+html[data-skin="game"] #modalRoot .more-destinations button b {
+  font: 700 15.5px/1.15 var(--fp-serif) !important;
+  letter-spacing: -.01em !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .more-destinations button small {
+  font: 500 11px/1.35 var(--font-sans) !important;
+  color: var(--text-3) !important;
+}
+
+/* settings + field guide chapter rails: quiet tabs, no emoji, ember tick */
+html[data-skin="game"] #modalRoot .preferences-nav > button,
+html[data-skin="game"] #modalRoot .guide-nav > button {
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  border-left: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  min-height: 44px !important;
+}
+html[data-skin="game"] #modalRoot .preferences-nav > button.active,
+html[data-skin="game"] #modalRoot .preferences-nav > button[aria-pressed="true"],
+html[data-skin="game"] #modalRoot .guide-nav > button.active,
+html[data-skin="game"] #modalRoot .guide-nav > button[aria-pressed="true"] {
+  background: transparent !important;
+  border-bottom: 2px solid var(--accent) !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .preferences-nav .section-emoji,
+html[data-skin="game"] #modalRoot .guide-nav .section-emoji { display: none !important; }
+html[data-skin="game"] #modalRoot .preferences-nav > button b,
+html[data-skin="game"] #modalRoot .guide-nav > button b {
+  font-family: var(--fp-serif) !important;
+  font-weight: 700 !important;
+  letter-spacing: -.01em !important;
+  color: inherit !important;
+}
+html[data-skin="game"] #modalRoot .preferences-nav > button small,
+html[data-skin="game"] #modalRoot .guide-nav > button small {
+  font-family: var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  color: var(--accent) !important;
+}
+html[data-skin="game"] #modalRoot .guide-reading,
+html[data-skin="game"] #modalRoot .preferences-content {
+  background: var(--surface-1) !important;
+  background-image: none !important;
+  color: var(--text-1) !important;
+}
+html[data-skin="game"] #modalRoot .guide-topic h3 { color: var(--text-1) !important; }
+html[data-skin="game"] #modalRoot .guide-topic p { color: var(--text-2) !important; }
+html[data-skin="game"] #modalRoot .guide-reading #helpSearch {
+  background: var(--surface-0) !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 8px !important;
+  color: var(--text-1) !important;
+}
+
+/* toasts */
+html[data-skin="game"] #toasts .toast,
+html[data-skin="game"] .toast {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line-2) !important;
+  border-left: 3px solid var(--accent) !important;
+  border-radius: 8px !important;
+  color: var(--text-1) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+html[data-skin="game"] #saveIndicator {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line-1) !important;
+  color: var(--text-2) !important;
+  border-radius: 999px !important;
+  font-family: var(--fp-mono) !important;
+  font-size: 9.5px !important;
+  letter-spacing: .08em;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   11 · START SCREEN — the front page of the paper
+   ───────────────────────────────────────────────────────────────────────── */
+#startScreen.start-screen {
+  --welcome-bg: var(--surface-0);
+  --welcome-panel: var(--surface-1);
+  --welcome-input: var(--surface-0);
+  --welcome-border: var(--line-2);
+  --welcome-text: var(--text-1);
+  --welcome-muted: var(--text-2);
+  --welcome-accent: var(--accent);
+  --welcome-selected: var(--surface-3);
+  background: var(--surface-0) !important;
+  background-image:
+    radial-gradient(90% 46% at 50% -6%, rgba(255, 115, 72, .09), transparent 70%) !important;
+  color: var(--text-1) !important;
+  font-family: var(--font-sans);
+}
+#startScreen.start-screen .welcome-masthead {
+  background: linear-gradient(transparent, rgba(11, 9, 6, .96) 78%) !important;
+}
+#startScreen.start-screen .welcome-eyebrow {
+  font: 700 9px/1.4 var(--fp-mono) !important;
+  letter-spacing: .22em !important;
+  color: var(--accent) !important;
+}
+#startScreen.start-screen .welcome-masthead h1 {
+  font: 700 clamp(32px, 8vw, 66px)/.95 var(--fp-serif) !important;
+  letter-spacing: -.01em !important;
+  text-transform: uppercase;
+  color: var(--text-1) !important;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, .55) !important;
+}
+#startScreen.start-screen .welcome-masthead h1 span { color: var(--accent) !important; }
+#startScreen.start-screen .welcome-offline {
+  font: 600 10px/1.5 var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  text-transform: uppercase;
+  color: var(--text-2) !important;
+}
+#startScreen.start-screen .welcome-scene { border-radius: 12px !important; border-color: var(--line-1) !important; }
+#startScreen.start-screen .welcome-scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(248, 241, 227, .06);
+}
+#startScreen.start-screen #startCard {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line-1) !important;
+  border-top: 3px solid var(--fp-fill) !important;
+  border-radius: 14px !important;
+}
+#startScreen.start-screen .start-card-header {
+  border-bottom-color: var(--line-1) !important;
+  padding-bottom: 10px !important;
+  margin-bottom: 14px !important;
+}
+#startScreen.start-screen .start-card-title {
+  font: 700 clamp(21px, 5.4vw, 26px)/1.05 var(--fp-serif) !important;
+  letter-spacing: -.02em !important;
+}
+#startScreen.start-screen label,
+#startScreen.start-screen .field-label {
+  font: 700 8.5px/1.5 var(--fp-mono) !important;
+  letter-spacing: .14em !important;
+  text-transform: uppercase;
+  color: var(--text-3) !important;
+}
+#startScreen.start-screen input#studioName,
+#startScreen.start-screen input[type="text"],
+#startScreen.start-screen select {
+  background: var(--surface-0) !important;
+  border: 1px solid var(--line-2) !important;
+  border-radius: 8px !important;
+  color: var(--text-1) !important;
+  font: 600 15px/1.2 var(--font-sans) !important;
+}
+#startScreen.start-screen input#studioName:focus { border-color: var(--accent) !important; }
+#startScreen.start-screen .name-suggests button {
+  background: transparent !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 999px !important;
+  color: var(--text-2) !important;
+  font: 600 11.5px/1 var(--font-sans) !important;
+}
+#startScreen.start-screen .arch,
+#startScreen.start-screen .scen,
+#startScreen.start-screen .diff-btn,
+#startScreen.start-screen .start-slot-card {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--line-1) !important;
+  border-radius: 10px !important;
+  color: var(--text-1) !important;
+}
+#startScreen.start-screen .sel,
+#startScreen.start-screen .arch.sel,
+#startScreen.start-screen .scen.sel,
+#startScreen.start-screen .start-slot-card.sel,
+#startScreen.start-screen .diff-btn.sel {
+  background: var(--surface-3) !important;
+  border: 1px solid var(--accent-dim) !important;
+  box-shadow: inset 3px 0 0 var(--fp-fill) !important;
+  color: var(--text-1) !important;
+}
+#startScreen.start-screen .arch b,
+#startScreen.start-screen .scen b { font-family: var(--fp-serif) !important; letter-spacing: -.01em; }
+#startScreen.start-screen .tag,
+#startScreen.start-screen .arch-tag,
+#startScreen.start-screen .slot-status-pill,
+#startScreen.start-screen .start-section-tag,
+#startScreen.start-screen .resume-badge {
+  font-family: var(--fp-mono) !important;
+  letter-spacing: .1em !important;
+  color: var(--text-3) !important;
+}
+#startScreen.start-screen #resumeHero,
+#startScreen.start-screen .start-resume-card {
+  background: var(--surface-1) !important;
+  border: 1px solid var(--line-1) !important;
+  border-left: 3px solid var(--fp-fill) !important;
+  border-radius: 12px !important;
+}
+#startScreen.start-screen .resume-title { font-family: var(--fp-serif) !important; }
+#startScreen.start-screen .resume-cash { font-family: var(--fp-mono) !important; font-weight: 700; }
+#startScreen.start-screen #btnStart,
+#startScreen.start-screen .itch-btn-primary {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 9px !important;
+  color: var(--fp-fill-ink) !important;
+  font: 800 14px/1 var(--font-sans) !important;
+  letter-spacing: .06em !important;
+  text-transform: uppercase;
+  min-height: 50px;
+  box-shadow: none !important;
+}
+#startScreen.start-screen #btnStart:hover { background: var(--fp-fill-hi) !important; }
+#startScreen.start-screen #btnContinue,
+#startScreen.start-screen #btnResumeHero {
+  background: transparent !important;
+  border: 1px solid var(--line-2) !important;
+  color: var(--text-1) !important;
+  border-radius: 9px !important;
+  font: 700 12px/1 var(--font-sans) !important;
+  letter-spacing: .05em !important;
+  text-transform: uppercase;
+}
+#startScreen.start-screen #btnResumeHero {
+  background: var(--fp-paper) !important;
+  color: var(--fp-paper-ink) !important;
+  border: 0 !important;
+}
+#startScreen.start-screen .welcome-launch { gap: 8px; }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   12 · LANDSCAPE / DESKTOP HEADER — same masthead, roomier
+   ───────────────────────────────────────────────────────────────────────── */
+@media (min-width: 741px) {
+  html[data-skin="game"] #app .command-header-row {
+    padding: 12px 22px !important;
+    gap: 14px !important;
+    align-items: center !important;
+    background:
+      radial-gradient(60% 220% at 6% -80%, rgba(255, 115, 72, .08), transparent 60%) !important;
+  }
+  html[data-skin="game"] #app .command-header-ledger {
+    gap: 0 !important;
+    align-self: stretch;
+    align-items: center;
+  }
+  html[data-skin="game"] #app .command-header-ledger .chip { min-height: 38px !important; padding: 4px 16px !important; }
+  html[data-skin="game"] #app .command-header-ledger .chip > span { font-size: 8px !important; }
+  html[data-skin="game"] #app .command-header-ledger .chip > b { font-size: 15px !important; }
+  html[data-skin="game"] #app .command-header-identity .brand { font-size: 21px !important; }
+  html[data-skin="game"] #app .command-header-mark { width: 34px !important; height: 34px !important; }
+  html[data-skin="game"] #app .command-header-mark::before { font-size: 19px !important; }
+  html[data-skin="game"] #app .command-header-eyebrow { display: block !important; }
+  html[data-skin="game"] #app #view .command-section-nav {
+    display: flex !important;
+    align-items: center;
+    gap: 14px !important;
+    padding: 0 0 0 !important;
+    border-bottom: 1px solid var(--line-1) !important;
+  }
+  html[data-skin="game"] #app #view .command-section-nav .command-nav-brand {
+    display: grid !important;
+    flex: 0 0 auto;
+    gap: 3px;
+    padding-right: 16px;
+    border-right: 1px solid var(--line-1);
+  }
+  html[data-skin="game"] #app #view .command-section-nav .command-nav-brand > span {
+    font-size: 9px !important;
+    color: var(--accent) !important;
+  }
+  html[data-skin="game"] #app #view .command-section-nav .command-nav-brand > small {
+    font-size: 7.5px !important;
+    color: var(--text-3) !important;
+  }
+  html[data-skin="game"] #app #view .command-section-nav .command-nav-items { flex: 1 1 auto !important; width: auto !important; }
+  html[data-skin="game"] #app #view .command-section-nav .command-nav-tools {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    padding: 0 !important;
+  }
+  html[data-skin="game"] #app #view .command-heading h1 { font-size: clamp(26px, 2.8vw, 36px) !important; }
+  html[data-skin="game"] #app #view .command-dashboard {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0 !important;
+  }
+  html[data-skin="game"] #app #view .command-dashboard .command-heading h1 { display: none; }
+  html[data-skin="game"] #app #view .command-dashboard .command-main {
+    display: grid !important;
+    grid-template-columns: minmax(300px, .82fr) minmax(0, 1.66fr) !important;
+    gap: 16px !important;
+    align-items: start;
+  }
+  html[data-skin="game"] #app #view .command-dashboard .command-brief { grid-column: 1; grid-row: 1; order: 0 !important; }
+  html[data-skin="game"] #app #view .command-dashboard .command-pipeline { grid-column: 2; grid-row: 1 / span 2; order: 0 !important; margin: 0 0 16px !important; }
+  html[data-skin="game"] #app #view .command-dashboard .nw-guide { grid-column: 1; grid-row: 2; order: 0 !important; margin: 0 0 16px !important; }
+  html[data-skin="game"] #app #view .command-dashboard .command-shortcuts { order: 0 !important; margin: 0 0 16px !important; }
+  html[data-skin="game"] #app #view .command-telemetry {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    border: 1px solid var(--line-1) !important;
+    border-radius: 12px !important;
+    margin: 0 0 16px !important;
+  }
+  html[data-skin="game"] #app #view .command-telemetry .command-metric:nth-child(n) {
+    border-top: 0 !important;
+    border-right: 1px solid var(--line-1) !important;
+    padding: 11px 16px !important;
+  }
+  html[data-skin="game"] #app #view .command-telemetry .command-metric:last-child { border-right: 0 !important; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   13 · STUDIO LOT CHROME — the campus keeps its pixel art, adopts the ink
+   ───────────────────────────────────────────────────────────────────────── */
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-room-nav,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .kairo-room-nav {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+}
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  min-height: 44px !important;
+  padding: 0 8px !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--line-1) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: var(--text-2) !important;
+  font: 600 12px/1.1 var(--font-sans) !important;
+  transform: none !important;
+}
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab > span,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab > span {
+  display: inline !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+  color: inherit !important;
+}
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab .subtab-pixel-icon,
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab .section-emoji { display: none !important; }
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab.active,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .kairo-nav-tab.active {
+  background: transparent !important;
+  background-image: none !important;
+  border-bottom: 2px solid var(--accent) !important;
+  color: var(--text-1) !important;
+  box-shadow: none !important;
+}
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .lot-controls .btn-primary,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .lot-controls .btn-primary,
+html[data-skin="game"] #app #studiolotGlobalStage .studiolot-viewport .lot-action-dock .btn-primary,
+html[data-skin="game"][data-layout="vertical"]:root #app #studiolotGlobalStage .studiolot-viewport .lot-action-dock .btn-primary {
+  background: var(--fp-fill) !important;
+  background-image: none !important;
+  border: 0 !important;
+  color: var(--fp-fill-ink) !important;
+  box-shadow: none !important;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   14 · MOTION — quiet
+   ───────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  html[data-skin="game"] #app *,
+  html[data-skin="game"] #startScreen * { transition: none !important; animation: none !important; }
+}

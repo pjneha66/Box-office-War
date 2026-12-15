@@ -4950,7 +4950,7 @@ function viewProductions(){
       const canRewrite=ph==="pre"&&!p.rewritten;
       const canBtl=!p.btlAssigned;
       const btlCost=2, btlDisabled=G.studio.cash<btlCost;
-      h+=`<article class="produce-card ${stageClass}"><header><div><h3>${esc(p.title)}${p.franchiseName?` <small>FRANCHISE</small>`:""}</h3><div class="produce-card-meta">${genreName} · <span>${S.emoji} ${S.name}</span> · ${fmtM(p.budget)}${p.overrun>0?` · <span style="color:#e9a99a">+${fmtM(p.overrun)} overrun</span>`:""} · 🎬 ${p.director?esc(p.director.name):"—"} · ✍️ ${p.writer?esc(p.writer.name):"—"} · 🎫 ${p.producer?esc(p.producer.name):`<span style="color:#e9a99a">none</span>`} · ${p.cast?p.cast.length:0} leads</div></div><div class="produce-phase"><b class="${ph==="shoot"?"gold":""}">${phaseLabel}</b>${p.strikePause>0?`<small style="color:#e9a99a">✊ strike ${p.strikePause}wks</small>`:""}${p.btlAssigned?`<small style="color:#b6dba8">👷 BTL on set</small>`:""}<small>Week ${doneWk+1} of ~${totalWk} · ~${wksLeft}wks left</small></div></header><div class="produce-progress">${["pre","shoot","post"].map((x,i)=>{const st=i<curIdx?"done":i===curIdx?"cur":"todo";return `<i class="${st}"></i>`}).join("")}</div><div class="produce-progress-labels"><span>Pre</span><span>Shoot</span><span>Post</span></div><div class="produce-stats"><span>Burn <b>${fmtM(burn)}/wk</b></span><span>Spent <b>${fmtM(p.spent||0)} of ${fmtM(p.budget)}</b></span><span>Cash <b>${fmtM(G.studio.cash)}</b></span><em>${p.shootingLocationName||p.location||"home lot"}</em></div><div class="produce-next">${nextText}</div><div class="produce-card-actions">${canRewrite?`<button class="produce-ghost" data-rewrite="${p.id}">✍️ Rewrite (${fmtM(Math.max(2,Math.round(p.budget*0.05)) )})</button>`:""}${canBtl?`<button class="produce-ghost" data-btl="${p.id}" ${btlDisabled?"disabled title='Need $2M cash'":""}>👷 BTL crew ($2M)</button>`:""}<button class="produce-ghost" data-cancel="${p.id}" style="border-color:#6f5a52;color:#d2b1a6">✕ Shelve</button></div></article>`;
+      h+=`<article class="produce-card ${stageClass}"><header><div><h3>${esc(p.title)}${p.franchiseName?` <small>FRANCHISE</small>`:""}</h3><div class="produce-card-meta">${genreName} · <span>${S.emoji} ${S.name}</span> · ${fmtM(p.budget)}${p.overrun>0?` · <span style="color:#e9a99a">+${fmtM(p.overrun)} overrun</span>`:""} · 🎬 ${p.director?esc(p.director.name):"—"} · ✍️ ${p.writer?esc(p.writer.name):(p.aiScript?"SynthScribe":"—")} · 🎫 ${p.producer?esc(p.producer.name):`<span style="color:#e9a99a">none</span>`} · ${p.cast?p.cast.length:0} leads</div></div><div class="produce-phase"><b class="${ph==="shoot"?"gold":""}">${phaseLabel}</b>${p.strikePause>0?`<small style="color:#e9a99a">✊ strike ${p.strikePause}wks</small>`:""}${p.btlAssigned?`<small style="color:#b6dba8">👷 BTL on set</small>`:""}<small>Week ${doneWk+1} of ~${totalWk} · ~${wksLeft}wks left</small></div></header><div class="produce-progress">${["pre","shoot","post"].map((x,i)=>{const st=i<curIdx?"done":i===curIdx?"cur":"todo";return `<i class="${st}"></i>`}).join("")}</div><div class="produce-progress-labels"><span>Pre</span><span>Shoot</span><span>Post</span></div><div class="produce-stats"><span>Burn <b>${fmtM(burn)}/wk</b></span><span>Spent <b>${fmtM(p.spent||0)} of ${fmtM(p.budget)}</b></span><span>Cash <b>${fmtM(G.studio.cash)}</b></span><em>${p.shootingLocationName||(typeof DATA!=="undefined"&&DATA.location?DATA.location(p.location||"la").name:(p.location||"home lot"))}</em></div><div class="produce-next">${nextText}</div><div class="produce-card-actions">${canRewrite?`<button class="produce-ghost" data-rewrite="${p.id}">✍️ Rewrite (${fmtM(Math.max(2,Math.round(p.budget*0.05)) )})</button>`:""}${canBtl?`<button class="produce-ghost" data-btl="${p.id}" ${btlDisabled?"disabled title='Need $2M cash'":""}>👷 BTL crew ($2M)</button>`:""}<button class="produce-ghost" data-cancel="${p.id}" style="border-color:#6f5a52;color:#d2b1a6">✕ Shelve</button></div></article>`;
     }
     h+=`</div></section>`;
   }
@@ -5004,7 +5004,7 @@ function calendarModal(){
     const rvs=[]; (G.rivals||[]).forEach(r=>{ (r.slate||[]).forEach(f=>{ if(f.week===w&&!f.dead) rvs.push(r.name.split(' ')[0]+': '+f.title+' ('+f.scale+')'); }); });
     const warns=weekWarnings(w, film);
     const tags=(s.holiday?`<span class='tag gold'>holiday ×${s.season.toFixed(2)}</span> `:``)+(s.season>=1.15?`<span class='tag gold'>corridor ×${s.season.toFixed(2)}</span>`:s.season<=0.9?`<span class='tag'>dead ×${s.season.toFixed(2)}</span>`:`<span class='tag'>×${s.season.toFixed(2)}</span>`);
-    body+=`<div class='calendar-row${film&&film.releaseWeek===w?' sel':''}' data-calw='${w}' style='margin:0;border:0;border-bottom:1px solid #2c4038;border-radius:0;padding:10px 14px;background:${film&&film.releaseWeek===w?'#1f3a32':'transparent'}'>`+
+    body+=`<div class='calendar-row${film&&film.releaseWeek===w?' sel':''}' data-calw='${w}' style='margin:0;border:0;border-bottom:1px solid var(--line-1);border-radius:0;padding:10px 14px;background:${film&&film.releaseWeek===w?'var(--accent-wash)':'transparent'}'>`+
       `<div class='cal-when'><b>${s.month} W${woyOf(w)}</b><span>Year ${yearOf(w)}</span></div>`+
       `<div class='cal-note'>${tags} ${mine?`<br><span class='mine-f'>${mine}</span>`:``}${rvs.length?`<br><span class='rival-f'>${rvs.slice(0,2).join(' · ')}</span>`:``}${warns.length?`<br>${warns.map(x=>`<span class='tag ${x.cls}'>${x.t}</span>`).join(' ')}`:``}</div>`+
       `<div class='tiny muted'>${film?`opens ≈ ${fmtG(previewOpen(film,w))}`:``}</div></div>`;
@@ -5195,7 +5195,7 @@ function schedModal(){
     p.ownWindow=!!SCHEDULE.ownWindow;
     p.targetRegion=SCHEDULE.regions.length? SCHEDULE.regions.slice() : "auto";
     if(SCHEDULE.appeal && p.rating==="R" && G.studio.cash>=3){
-      G.studio.cash-=3;
+      spend("other", 3);
       if(chance(0.55+G.studio.rep/500)){
         p.rating="PG-13";
         log("⚖ The board flipped “"+p.title+"” to PG-13 on appeal — the family audience opens up.","gold");
@@ -5208,10 +5208,11 @@ function schedModal(){
     if(SCHEDULE.boosts.includes("influencer")) p.buzzBonus=(p.buzzBonus||0)+(DATA.mktBoost("influencer").buzz||0.04);
     p.campaigns=SCHEDULE.camps.slice(); p.campaignPlan=SCHEDULE.plan;   // v13: effects now arrive as staggered drops (tickCampaignDrops), not all upfront
     try{ playChicken(p, SCHEDULE.week); }catch(e){} // rivals blink at the dated weekend
-    G.studio.cash-=now;
+    spend("marketing", now);   // ledger books the down payment (cash and weekTx together)
     if(now<want) log("📅 “"+p.title+"” dated for "+seasonDateLabel(SCHEDULE.week)+" with "+fmtM(mkt)+" P&A — "+fmtM(now)+" paid now, "+fmtM(want-now)+" due at release (fees continue to accrue).","gold");
     else log("📅 “"+p.title+"” dated for "+seasonDateLabel(SCHEDULE.week)+" with "+fmtM(mkt)+" P&A"+(SCHEDULE.premium?" (+Premium/IMAX)":"")+" · "+(DATA.window(SCHEDULE.window).name)+(SCHEDULE.dayAndDate?" · day-and-date":"")+".","gold");
     beep("gold"); SCHEDULE=null; closeModal(); render();
+    if(typeof saveGame==="function") saveGame();   // a locked date must survive a reload
   };
 }
 /* scheduling P&A math: base slider (+premium) + v5 boosts [+ campaign channels] */
@@ -6870,7 +6871,7 @@ function financeCapitalPanel(){
         ${mezzRepayMax>=1
           ? `<div class="fin-slider"><label for="fnMezzRepay">Repay</label><input type="range" id="fnMezzRepay" min="1" max="${mezzRepayMax}" step="1" value="${Math.max(1,Math.round(Math.min(mezzRepayMax,mezz/2)))}"><div class="fin-slider-foot"><b id="fnMezzRepayV"></b><button class="btn btn-sm btn-primary" id="fnMezzRepayGo">Repay mezzanine</button></div></div>`
           : `<div class="fin-quiet">${mezz>0?"Repayment needs at least $1M of cash — you have "+fmtM(st.cash)+".":"No mezzanine drawn."}</div>`}
-        ${c.debt.investor>0?`<div class="fin-locked warn">🕴 Investor buyout outstanding: ${fmtM(c.debt.investor)}. The engine retires $2.5M every week automatically — clear in ~${c.investorWeeksLeft} weeks. This cannot be repaid early.</div>`:""}
+        ${c.debt.investor>0?`<div class="fin-locked warn">💼 Investor buyout outstanding: ${fmtM(c.debt.investor)}. The engine retires $2.5M every week automatically — clear in ~${c.investorWeeksLeft} weeks. This cannot be repaid early.</div>`:""}
         <div class="finance-filter-row" style="margin-top:10px"><button class="produce-ghost" id="btnOpenBonds">🏛 Corporate bond market</button></div>
       </div>
     </div>`);
@@ -6890,7 +6891,7 @@ function financeCapitalPanel(){
       ${finLine("📣 Marketing due on dated releases", -c.mkt)}
       ${finLine("🏛 Overhead run-rate", -c.weekly.overhead, {hint:"payroll, facilities, retainers"})}
       ${finLine("🏦 Interest &amp; coupons run-rate", -c.weekly.interest, {hint:"bank "+fmtM(c.weekly.bankInterest)+" · mezzanine "+fmtM(c.weekly.mezzInterest)+(c.weekly.bondCoupon?" · bond coupons "+fmtM(c.weekly.bondCoupon):""), text: c.weekly.interest>0&&c.weekly.interest<0.05 ? "−under $0.05M" : undefined})}
-      ${c.weekly.investor?finLine("🕴 Investor payout", -c.weekly.investor, {hint:"automatic, ~"+c.investorWeeksLeft+" weeks left"}):""}
+      ${c.weekly.investor?finLine("💼 Investor payout", -c.weekly.investor, {hint:"automatic, ~"+c.investorWeeksLeft+" weeks left"}):""}
       <div class="fin-total"><span>FIXED WEEKLY BURN</span><b class="neg">${fmtM(c.weekly.burn)}</b><em>Before any production spend</em></div>
       ${c.projects.length?`<div class="fin-block" style="margin-top:10px"><span class="fin-block-head">BY PRODUCTION</span>${c.projects.map(p=>finLine("🎬 "+esc(p.title), -p.remain, {hint:p.phase+(p.mktDue?" · P&A "+fmtM(p.mktDue)+" due":"")+(p.releaseWeek?" · releases week "+p.releaseWeek:"")})).join("")}</div>`:""}
       ${c.series.length?`<div class="fin-block" style="margin-top:8px"><span class="fin-block-head">BY SERIES</span>${c.series.map(p=>finLine("📺 "+esc(p.title), -p.remain, {hint:p.phase})).join("")}</div>`:""}`);
@@ -7717,7 +7718,7 @@ function bindView(){
   if(agb) agb.onclick=()=>{
     if(G.studio.cash<30){ toast("The town-wide agency truce costs $30M.","bad"); return; }
     spend("studio",30); G.agencyExcl=G.week+104;
-    log("🕴 You sign a town-wide truce with the agencies (−$30M): packaging fees pause while it lasts.","gold");
+    log("💼 You sign a town-wide truce with the agencies (−$30M): packaging fees pause while it lasts.","gold");
     if(typeof saveGame==="function") saveGame();
     beep("gold"); flashes(G.flash); render();
   };
@@ -10534,7 +10535,7 @@ function prototypeDebugModal(){
 
   const trigger=v.querySelector("#dbgTriggerEvent");
   if(trigger) trigger.onclick=()=>{
-    (G.talent||[]).forEach(t=>triggerLifeEvent(t.id));
+    (G.talent||[]).forEach(t=>triggerLifeEvent(t.id, true));
     toast("Forced life events on all talents","gold");
   };
 

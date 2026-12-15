@@ -93,7 +93,8 @@
     const tier = CAMPAIGN_TIERS[tierId];
     if(!tier) return { ok: false, msg: "Unknown campaign tier: " + tierId };
 
-    const film = (S.films || []).find(f => f.id === filmId || f.title === filmId);
+    /* data-* attributes hand the id over as a string — match either form */
+    const film = (S.films || []).find(f => String(f.id) === String(filmId) || f.title === filmId);
     if(!film) return { ok: false, msg: "Film not found" };
 
     const cashAvailable = _getCashM(S);
@@ -155,13 +156,25 @@
     return S.awardsCampaigns.active || [];
   }
 
+  /* a released film's quality is {overall, critic, aud}; older saves and
+     projects can hold a plain number. Never stringify the object. */
+  function qualityOfFilm(f){
+    const q = f && f.quality;
+    if(typeof q === "number") return Math.round(q);
+    if(q && typeof q === "object"){
+      const v = [q.overall, q.total, q.critic, q.aud].find(x => typeof x === "number");
+      if(typeof v === "number") return Math.round(v);
+    }
+    return 70;
+  }
+
   function openAwardsCampaignModal(preselectedFilmId){
     const S = _getG();
     if(!S) return;
     initAwardsCampaign(S);
 
     const eligibleFilms = (S.films || []).filter(f => f.inTheaters || f.gross > 0 || (f.status && f.status.includes("release")));
-    const selectedFilm = eligibleFilms.find(f => f.id === preselectedFilmId || f.title === preselectedFilmId) || eligibleFilms[0];
+    const selectedFilm = eligibleFilms.find(f => String(f.id) === String(preselectedFilmId) || f.title === preselectedFilmId) || eligibleFilms[0];
 
     let h = "<h3>For Your Consideration (FYC) Awards Campaign</h3>";
     h += "<div class='tiny muted' style='margin-bottom:12px'>Lobby academy and guild voting branches with trade print spreads, private screener deliveries, and gala receptions to elevate nomination & award probabilities.</div>";
@@ -173,14 +186,18 @@
     }
 
     h += "<div class='card' style='margin-bottom:12px'>"+
-      "<div class='spread'><b>" + (selectedFilm.title || "Film") + "</b><span class='tag gold'>Quality: " + (selectedFilm.quality || 70) + "</span></div>"+
+      "<div class='spread'><b>" + (selectedFilm.title || "Film") + "</b><span class='tag gold'>Quality: " + qualityOfFilm(selectedFilm) + "</span></div>"+
       "<div class='tiny muted' style='margin-top:4px'>Current Awards Lobbying Score: +" + getFilmAwardsLobbying(selectedFilm) + " pts</div>"+
     "</div>";
 
     h += "<div class='section-title'>Select Campaign Tier</div><div class='grid g2'>";
+    /* the desk runs one FYC campaign per picture (category best_picture), so
+       surface the running one and lock the rest instead of letting a second
+       tier fail with "already active" */
+    const activeCamp = (selectedFilm.campaigns || []).find(c => c.categoryId === "best_picture");
     for(const key in CAMPAIGN_TIERS){
       const tier = CAMPAIGN_TIERS[key];
-      const hasTier = (selectedFilm.campaigns || []).some(c => c.tierId === tier.id);
+      const hasTier = !!activeCamp;
       h += "<div class='card' style='display:flex;flex-direction:column;justify-content:space-between'>"+
         "<div>"+
           "<div class='spread'><b>" + tier.name + "</b><span class='tag'>$" + tier.cost + "M</span></div>"+
@@ -189,7 +206,7 @@
         "</div>"+
         "<div style='margin-top:10px'>"+
           (hasTier ? (
-            "<button class='btn btn-sm' style='width:100%' disabled>Active</button>"
+            "<button class='btn btn-sm' style='width:100%' disabled>" + (activeCamp && activeCamp.tierId === tier.id ? "Active" : "Campaign running") + "</button>"
           ) : (
             "<button class='btn btn-sm btn-primary' style='width:100%' data-fyc='" + tier.id + "' data-filmid='" + selectedFilm.id + "'>Launch Campaign</button>"
           ))+

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Box Office War",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["scripts/serve-nocache.py", "8080", "--bind", "127.0.0.1"],
+      "port": 8080
+    }
+  ]
+}
