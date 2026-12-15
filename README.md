@@ -5,7 +5,7 @@
 > your release dates and win the weekend — with 106 live feature desks running a
 > deterministic weekly simulation.
 
-**Android v48.3.1** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.3.1/BoxOfficeWar-48.3.1.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.3.1) · [MIT license](LICENSE)
+**Android v48.4.0** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.4.0/BoxOfficeWar-48.4.0.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.4.0) · [MIT license](LICENSE)
 
 ## Android v48.2 screenshots
 
@@ -24,6 +24,28 @@ navigation and fits without horizontal scroll.
 The visuals carry over from v48.1. The signed APK was installed over the
 previous release on an Android 15 emulator, resumed the existing career, and
 closed its More sheet on back — see `assets/screenshots/v48.2/device-*.png`.
+
+## What is new in v48.4.0 — the Front Page redesign
+
+- **A new visual language for the whole game.** One final CSS layer
+  (`system/frontpage.css`) re-skins every screen: warm ink surfaces, bone text,
+  ember-red ink, serif headlines, mono data, a ruled dateline ticker in the
+  masthead, a one-line numbered index rail for every desk, drawn nav marks and
+  a bone-paper Next Week ticket. The dashboard is a front page again (4-up
+  index, lead story, up next, telemetry table, pipeline, shortcuts) with a
+  two-column layout on desktop. All e2e-pinned geometry is untouched.
+- **Play-test fixes.** Life events roll 4% per talent per week and no longer
+  move studio standing; PR crises only fire when a picture is unreleased,
+  notify the inbox, burn out after four unanswered weeks and clamp standing to
+  5..99; locking a release date saves and books P&A through the ledger; cards
+  show the real location name and SynthScribe for AI scripts; Treasury's
+  vs-last-week works; the tofu briefcase icon is fixed.
+- **Specialist desks.** Awards campaigns launch (string/number id match,
+  readable quality, one campaign per picture); bond issue and buyback book
+  through the ledger.
+- **52-week balance runs.** Empty slate: standing held 28 ±1 with zero crises.
+  Unreleased picture ignored: three crises, each burning out after four weeks
+  of damage, standing floored at 5.
 
 ## What is new in v48.2 — back works like an app, e2e made real
 
