@@ -1,7 +1,7 @@
 name: box_office_war_native
 description: "Box Office War — the native mobile studio sim. Dart simulation, GLSL backdrops, Kotlin shell."
 publish_to: 'none'
-version: 1.0.0+1
+version: 49.0.0+75
 
 environment:
   sdk: ^3.14.0

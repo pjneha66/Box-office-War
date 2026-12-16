@@ -37,6 +37,24 @@ flutter build apk --release
 
 The APK lands in `mobile/build/app/outputs/flutter-apk/app-release.apk`.
 
+The native release is **v49.0.0 (versionCode 75)**. It uses the same package
+and the same release key as the v48.x web APK, so it installs over the old app
+without an uninstall.
+
+Signing files stay out of git. For a local signed build, put the keystore in
+`mobile/android/signing/` and create a gitignored `mobile/android/key.properties`:
+
+```properties
+storeFile=signing/boxofficewar.keystore
+storePassword=…
+keyAlias=bow
+keyPassword=…
+```
+
+CI can pass `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` instead. Never commit a keystore
+or its passwords.
+
 The v48.4.0 APK linked above is the existing web/Capacitor build. The native
 build is separate and lives in `mobile/`.
 
