@@ -7,6 +7,39 @@
 
 **Android v48.4.0** · [Download signed APK](https://github.com/pjneha66/Box-office-War/releases/download/v48.4.0/BoxOfficeWar-48.4.0.apk) · [Release notes](https://github.com/pjneha66/Box-office-War/releases/tag/v48.4.0) · [MIT license](LICENSE)
 
+## Native Android rebuild (new)
+
+A new native Android game lives in [`mobile/`](mobile/). It is not the Capacitor
+wrapper: the simulation, UI and rules are Dart, the animated backdrops are GLSL,
+and the Android edge is Kotlin. The original web game at the repository root is
+unchanged.
+
+| Start | Studio desk | Market |
+| --- | --- | --- |
+| ![Native start screen](assets/screenshots/native/start.png) | ![Native studio desk](assets/screenshots/native/home.png) | ![Native Market desk](assets/screenshots/native/market.png) |
+
+Captured from the debug APK on an Android 15 Pixel 7 emulator at 1080 × 2400.
+
+- **Package:** `com.pjneha66.boxofficewar` · **Name:** Box Office War · portrait, phone-first.
+- **Offline:** no INTERNET permission in the debug or release APK.
+- **Source split:** Dart 9,184 lines (68.50%), GLSL 2,427 (18.10%), Kotlin 1,797 (13.40%).
+- **Native extras:** home-screen Studio Card widget, Quick Settings tile, launcher shortcuts, haptics, synthesized cues, generative ambient score and a save vault.
+- **Shaders:** title rays, studio lot, box-office chart and print-paper desk.
+- **Tests:** `cd mobile && flutter test` — 9/9 pass.
+
+Build it:
+
+```bash
+cd mobile
+flutter pub get
+flutter build apk --release
+```
+
+The APK lands in `mobile/build/app/outputs/flutter-apk/app-release.apk`.
+
+The v48.4.0 APK linked above is the existing web/Capacitor build. The native
+build is separate and lives in `mobile/`.
+
 ## Android v48.2 screenshots
 
 Captured from the web assets bundled in the signed APK at a 390 × 844 phone

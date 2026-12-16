@@ -1,0 +1,25 @@
+# Flutter/Dart build output
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.iml
+.idea/
+
+# Android local build output and machine paths
+android/.gradle/
+android/local.properties
+android/key.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+android/app/build/
+android/build/
+android/captures/
+
+# Generated native artifacts
+*.jks
+*.keystore
+*.apk
+*.aab
