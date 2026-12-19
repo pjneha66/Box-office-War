@@ -8,6 +8,7 @@ import '../core/rng.dart';
 import '../data/name_pools.dart';
 import 'company.dart';
 import 'content_lifecycle_models.dart';
+import 'empire_models.dart';
 import 'enums.dart';
 import 'events_awards.dart';
 import 'franchise.dart';
@@ -145,6 +146,7 @@ class WorldState {
     IndustryRecords? records,
     int? lastPrivateRoundDay,
     int? lastAdCampaignDay,
+    EmpireState? empire,
   })  : companies = List.of(companies ?? const []),
         movies = List.of(movies ?? const []),
         series = List.of(series ?? const []),
@@ -177,11 +179,12 @@ class WorldState {
         releaseResults = List.of(releaseResults ?? const []),
         records = records ?? IndustryRecords(),
         lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
-        lastAdCampaignDay = lastAdCampaignDay ?? -999 {
+        lastAdCampaignDay = lastAdCampaignDay ?? -999,
+        empire = empire ?? EmpireState() {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 54;
+  static const int currentSchemaVersion = 60;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -239,6 +242,10 @@ class WorldState {
   final IndustryRecords records;
   int lastPrivateRoundDay;
   int lastAdCampaignDay;
+
+  /// v60 entertainment-empire expansion state (assistants, games, social,
+  /// cinema operations, subsidiaries & IP registry).
+  final EmpireState empire;
 
   // Fast O(1) lookup indexes (rebuilt on load / structural add)
   final Map<String, CompanyEntity> _companyIdx = {};
@@ -460,6 +467,7 @@ class WorldState {
         'rec': records.toJson(),
         'lpr': lastPrivateRoundDay,
         'lac': lastAdCampaignDay,
+        'emp': empire.toJson(),
       };
 
   factory WorldState.fromJson(Map<String, dynamic> j) {
@@ -562,6 +570,10 @@ class WorldState {
           : IndustryRecords(),
       lastPrivateRoundDay: j['lpr'] is num ? (j['lpr'] as num).toInt() : -999,
       lastAdCampaignDay: j['lac'] is num ? (j['lac'] as num).toInt() : -999,
+      empire: j['emp'] is Map
+          ? EmpireState.fromJson((j['emp'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : EmpireState(),
     );
   }
 }

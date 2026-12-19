@@ -42,6 +42,8 @@ class CompanyEntity {
     List<BondRecord>? bonds,
     List<ReceivableItem>? receivables,
     List<CapitalizedContentAsset>? contentAssets,
+    this.parentCompanyId = '',
+    this.divisionId = '',
     Map<String, int>? facilities,
     Map<String, int>? expansions,
   })  : equity = equity ?? EquityState(),
@@ -80,6 +82,10 @@ class CompanyEntity {
   double lifetimeBoxOfficeM;
   int awardsCount;
   double boardApproval;
+
+  /// Corporate group linkage (v60). Empty = independent / parent company.
+  String parentCompanyId;
+  String divisionId; // e.g. 'games', 'social', 'cinema', 'ott'
 
   final EquityState equity;
   final List<LoanRecord> loans;
@@ -171,6 +177,8 @@ class CompanyEntity {
         'life': lifetimeBoxOfficeM,
         'aw': awardsCount,
         'brd': boardApproval,
+        'par': parentCompanyId,
+        'div': divisionId,
         'eq': equity.toJson(),
         'loans': loans.map((l) => l.toJson()).toList(),
         'bonds': bonds.map((b) => b.toJson()).toList(),
@@ -218,6 +226,8 @@ class CompanyEntity {
       lifetimeBoxOfficeM: j['life'] is num ? (j['life'] as num).toDouble() : 0,
       awardsCount: j['aw'] is num ? (j['aw'] as num).toInt() : 0,
       boardApproval: SimMath.clamp(j['brd'] is num ? (j['brd'] as num).toDouble() : 65, 0, 100),
+      parentCompanyId: j['par'] is String ? j['par'] as String : '',
+      divisionId: j['div'] is String ? j['div'] as String : '',
       equity: j['eq'] is Map
           ? EquityState.fromJson((j['eq'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))

@@ -67,6 +67,20 @@ void main() {
     await tester.tap(find.text('Company'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
+    final empire = find.text('Empire');
+    if (empire.evaluate().isNotEmpty) {
+      await tester.tap(empire.first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      for (final sec in ['Assistants', 'Games', 'Social', 'Cinemas', 'Corporate', 'IP & Eras', 'Overview']) {
+        final sf = find.text(sec).hitTestable();
+        if (sf.evaluate().isNotEmpty) {
+          await tester.tap(sf.first);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+      }
+    }
     final settings = find.text('Settings');
     if (settings.evaluate().isNotEmpty) {
       await tester.tap(settings.first);

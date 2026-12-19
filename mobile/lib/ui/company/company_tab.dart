@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
+import '../empire/empire_hub.dart';
 import '../visuals/artwork_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
@@ -44,18 +45,19 @@ class _CompanyTabState extends State<CompanyTab> {
       children: [
         const SizedBox(height: 6),
         SubTabRail(
-          labels: const ['Finance', 'Expansions', 'Awards', 'Saves', 'Guide', 'Settings'],
+          labels: const ['Finance', 'Empire', 'Expansions', 'Awards', 'Saves', 'Guide', 'Settings'],
           selectedIndex: _sub,
           onSelected: (i) => setState(() => _sub = i),
         ),
         const SizedBox(height: 4),
         Expanded(
           child: switch (_sub) {
-            1 => _buildExpansions(context, w),
-            2 => _buildAwards(context, w),
-            3 => _buildSaves(context, w),
-            4 => _buildFieldGuide(context),
-            5 => _buildSettings(context, w),
+            1 => EmpireHubView(controller: widget.controller),
+            2 => _buildExpansions(context, w),
+            3 => _buildAwards(context, w),
+            4 => _buildSaves(context, w),
+            5 => _buildFieldGuide(context),
+            6 => _buildSettings(context, w),
             _ => _buildFinance(context, w),
           },
         ),
@@ -504,7 +506,7 @@ class _CompanyTabState extends State<CompanyTab> {
                 showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Offline Save Code (v52.1)'),
+                    title: const Text('Offline Save Code (v60)'),
                     content: SelectableText(code.length > 160 ? '${code.substring(0, 160)}… (${code.length} chars)' : code),
                     actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
                   ),
@@ -521,7 +523,7 @@ class _CompanyTabState extends State<CompanyTab> {
                   context: context,
                   builder: (ctx) => AlertDialog(
                     title: const Text('Import Save Code / JSON'),
-                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste v51 / v50 / v49 / v48.4 save')),
+                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste v60 / v52 / v51 / v50 / v49 / v48.4 save')),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
                       ActionButton(label: 'Import', onPressed: () async {

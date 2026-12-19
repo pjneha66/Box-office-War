@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v52.1 — Cinematic ArtworkEngine, Audience Attention Enforcement, Persistent OTT Cohorts & Production-Linked Talent Contracts."
+description: "Box Office War v60 — Entertainment Empire: Games, Social Platforms, Cinema Operations, Corporate Subsidiaries, Shared IP Registry & Autonomous Executive Assistants."
 publish_to: 'none'
-version: 52.1.0+80
+version: 60.0.0+90
 
 environment:
   sdk: ^3.5.0

@@ -142,6 +142,44 @@ class _HomeTabState extends State<HomeTab> {
         ),
         const SizedBox(height: 10),
 
+        // ── v60 Entertainment Empire Command Strip ────────────────────────────
+        PanelCard(
+          borderColor: w.empire.emergencyStop
+              ? c.bad
+              : (w.empire.pendingApprovals.isNotEmpty ? c.warn : c.gold.withValues(alpha: 0.45)),
+          onTap: () => widget.onJumpTab(4, subTab: 1),
+          child: Row(
+            children: [
+              Icon(Icons.account_tree_rounded, color: w.empire.emergencyStop ? c.bad : c.gold, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'EMPIRE COMMAND · ${EraSystem.currentEra(w).label.toUpperCase()}',
+                      style: t.labelSmall?.copyWith(color: w.empire.emergencyStop ? c.bad : c.gold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      w.empire.emergencyStop
+                          ? 'Emergency Stop active · tap to resume'
+                          : '${w.empire.gameStudios.length} game studio(s) · ${w.empire.socialPlatforms.length} social app(s) · ${w.empire.pendingApprovals.length} approval(s)',
+                      style: t.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, size: 20),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
         if (w.objectiveComplete) ...[
           MilestoneCelebration(
             title: 'Career Objective Achieved!',

@@ -73,10 +73,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           _companyInitialSub = 0;
         case 'settings':
           _tab = 4;
-          _companyInitialSub = 5;
+          _companyInitialSub = 6;
         case 'studio':
           _tab = 4;
-          _companyInitialSub = 1;
+          _companyInitialSub = 2;
         default:
           _tab = 0;
       }
@@ -214,7 +214,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         controller: c,
       ),
       CompanyTab(
-        key: ValueKey('company_${c.careerEpoch}_$_companyInitialSub'),
+        key: ValueKey('company_${c.careerEpoch}_${_companyInitialSub}_$_navNonce'),
         controller: c,
         initialSubTab: _companyInitialSub,
       ),

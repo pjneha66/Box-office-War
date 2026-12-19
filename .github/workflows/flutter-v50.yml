@@ -1,11 +1,11 @@
-name: Flutter & Dart v50 CI
+name: Flutter & Dart v60 CI
 
 on:
   pull_request:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['native-v50*', 'native-v51*', 'native-v52*']
+    tags: ['native-v50*', 'native-v51*', 'native-v52*', 'native-v60*']
   workflow_dispatch:
 
 permissions:
@@ -96,12 +96,12 @@ jobs:
           name: BoxOfficeWar-flutter-apk
           path: dist/${{ env.APK_NAME }}
           retention-days: 30
-      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* tag
-        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52')
+      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* / native-v60* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52') || startsWith(github.ref, 'refs/tags/native-v60')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
-            --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v${APP_VER})" \
-            --notes "v${APP_VER}: Hybrid Cinematic ArtworkEngine (13 original key-art plates + 4 graded hybrid variants, 0 MB ML runtime), Persistent CelebrityIdentity & FranchiseEmblem, 14-section OTT Storefront & Rich Title Detail Sheet, Simultaneous Audience Attention Allocation & Persistent OTT Cohorts w/ Post-Finale Churn, Production-Linked Talent Contracts (zero double billing/global backend leakage), Synced Strategic Rival AI, Active Marketing Pacing, Quarterly Corporate Tax, Shader RepaintBoundary/TickerMode/Battery Saver optimizations, and 85 passing bow_sim tests."
+            --title "${GITHUB_REF_NAME} — Entertainment Empire Simulator (Flutter v${APP_VER})" \
+            --notes "v${APP_VER}: Entertainment Empire Expansion — Autonomous Executive Assistants (8 roles, Manual/Advisory/Autonomous, limits, approval gates, custom task parser & Emergency Stop), Game Development & Publishing Division, Social Media Platform Division, Live Cinema Exhibition Ops, Corporate Subsidiaries with Eliminated Consolidated Accounts & Cash-Conserving Divestitures, Shared IP Registry & Cross-Division Licensing, Technological Era Gating (1900-2032+), v52.1->v60 Save Migration, Empire Command Flutter UI, and full bow_sim v50-v60 regression + 25-50yr stability suite."

@@ -20,6 +20,12 @@ class SimMath {
   static int clampInt(int v, int lo, int hi) =>
       v < lo ? lo : (v > hi ? hi : v);
 
+  static double min(num a, num b) =>
+      a <= b ? a.toDouble() : b.toDouble();
+
+  static double max(num a, num b) =>
+      a >= b ? a.toDouble() : b.toDouble();
+
   static double round1(double v) {
     if (!v.isFinite) return 0.0;
     final r = (v * 10.0).roundToDouble() / 10.0;

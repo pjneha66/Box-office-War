@@ -145,6 +145,58 @@ class SaveValidator {
       }
     }
 
+    // v60 Entertainment Empire invariants
+    final emp = state.empire;
+    for (final gs in emp.gameStudios) {
+      if (gs.staff <= 0 || !gs.reputation.isFinite || !gs.totalRevenueM.isFinite || gs.totalRevenueM < 0) {
+        issues.add(ValidationIssue('error', 'Game studio "${gs.name}" invalid staff/reputation/revenue.'));
+      }
+    }
+    for (final gp in emp.gameProjects) {
+      if (!gp.budgetM.isFinite || gp.budgetM < 0 || !gp.spentM.isFinite || gp.spentM < 0) {
+        issues.add(ValidationIssue('error', 'Game project "${gp.title}" invalid budget/spend.'));
+      }
+      if (!gp.bugLevel.isFinite || gp.bugLevel < 0 || gp.bugLevel > 100 || !gp.qualityOverall.isFinite) {
+        issues.add(ValidationIssue('error', 'Game project "${gp.title}" invalid bug/quality metrics.'));
+      }
+    }
+    for (final sp in emp.socialPlatforms) {
+      if (!sp.mauM.isFinite || sp.mauM < 0 || !sp.dauM.isFinite || sp.dauM < 0) {
+        issues.add(ValidationIssue('error', 'Social platform "${sp.name}" invalid MAU/DAU.'));
+      }
+      if (sp.mauM > 0 && sp.dauM > sp.mauM + 0.05) {
+        issues.add(ValidationIssue('error', 'Social platform "${sp.name}" DAU exceeds MAU.'));
+      }
+      if (!sp.churnMonthly.isFinite || sp.churnMonthly < 0 || sp.churnMonthly > 1) {
+        issues.add(ValidationIssue('error', 'Social platform "${sp.name}" invalid churn rate.'));
+      }
+      if (!sp.totalRevenueM.isFinite || sp.totalRevenueM < 0) {
+        issues.add(ValidationIssue('error', 'Social platform "${sp.name}" invalid total revenue.'));
+      }
+    }
+    emp.cinemaOps.forEach((chainId, ops) {
+      if (!ops.ticketPriceIndex.isFinite || ops.ticketPriceIndex < 0.5 || ops.ticketPriceIndex > 2.0) {
+        issues.add(ValidationIssue('error', 'Cinema ops "$chainId" invalid ticket price index.'));
+      }
+      if (!ops.maintenanceBacklog.isFinite || ops.maintenanceBacklog < 0 || ops.maintenanceBacklog > 100) {
+        issues.add(ValidationIssue('error', 'Cinema ops "$chainId" invalid maintenance backlog.'));
+      }
+    });
+    emp.assistants.forEach((roleId, prof) {
+      if (!prof.spentTodayM.isFinite || prof.spentTodayM < 0 ||
+          !prof.spentWeekM.isFinite || prof.spentWeekM < 0 ||
+          !prof.spentMonthM.isFinite || prof.spentMonthM < 0 ||
+          !prof.spentYearM.isFinite || prof.spentYearM < 0) {
+        issues.add(ValidationIssue('error', 'Assistant "$roleId" has negative/non-finite spend counter.'));
+      }
+    });
+    for (final ip in emp.ipAssets) {
+      if (!ip.commercialValueM.isFinite || ip.commercialValueM < 0 ||
+          !ip.licensingRevenueM.isFinite || ip.licensingRevenueM < 0) {
+        issues.add(ValidationIssue('error', 'IP asset "${ip.name}" invalid value/revenue.'));
+      }
+    }
+
     return issues;
   }
 

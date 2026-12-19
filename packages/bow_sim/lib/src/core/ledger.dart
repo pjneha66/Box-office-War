@@ -10,7 +10,7 @@ library;
 
 import 'math_utils.dart';
 
-enum BusinessDivision { movie, ott, corporate, expansion }
+enum BusinessDivision { movie, ott, games, social, cinema, corporate, expansion }
 
 enum TxCategory {
   // Movie division revenue
@@ -28,6 +28,7 @@ enum TxCategory {
   taxIncentive('tax_incentive', BusinessDivision.movie, false),
   coFinance('co_finance', BusinessDivision.movie, false),
   insuranceClaim('insurance_claim', BusinessDivision.movie, false),
+  ipLicensingIn('ip_licensing_in', BusinessDivision.movie, false),
 
   // Movie division expenses
   development('development', BusinessDivision.movie, false),
@@ -80,6 +81,48 @@ enum TxCategory {
   equityIssuance('equity_issuance', BusinessDivision.corporate, true),
   shareBuyback('share_buyback', BusinessDivision.corporate, true),
   dividend('dividend', BusinessDivision.corporate, true),
+
+  // Game development & publishing division
+  gameSales('game_sales', BusinessDivision.games, false),
+  gameMicrotransactions('game_mtx', BusinessDivision.games, false),
+  gameDlc('game_dlc', BusinessDivision.games, false),
+  gameSubscriptions('game_subs', BusinessDivision.games, false),
+  gameLicensingOut('game_licensing', BusinessDivision.games, false),
+
+  gameDevelopment('game_dev', BusinessDivision.games, false),
+  gameMarketing('game_marketing', BusinessDivision.games, false),
+  gamePlatformFees('game_platform_fees', BusinessDivision.games, false),
+  gameServerCosts('game_servers', BusinessDivision.games, false),
+  gamePublishing('game_publishing', BusinessDivision.games, false),
+  gameRoyalties('game_royalties', BusinessDivision.games, false),
+  gameStudioPayroll('game_payroll', BusinessDivision.games, false),
+
+  // Social platform division
+  socialAds('social_ads', BusinessDivision.social, false),
+  socialSubscriptions('social_subs', BusinessDivision.social, false),
+  socialCreatorRevenue('social_creator_rev', BusinessDivision.social, false),
+  socialLicensing('social_licensing', BusinessDivision.social, false),
+
+  socialInfra('social_infra', BusinessDivision.social, false),
+  socialModeration('social_moderation', BusinessDivision.social, false),
+  socialCreatorPayouts('social_payouts', BusinessDivision.social, false),
+  socialMarketing('social_marketing', BusinessDivision.social, false),
+  socialProduct('social_product', BusinessDivision.social, false),
+
+  // Cinema exhibition division
+  cinemaExhibition('cinema_exhibition', BusinessDivision.cinema, false),
+  cinemaConcessions('cinema_concessions', BusinessDivision.cinema, false),
+  cinemaAdvertising('cinema_advertising', BusinessDivision.cinema, false),
+
+  cinemaOperations('cinema_ops', BusinessDivision.cinema, false),
+  cinemaMaintenance('cinema_maintenance', BusinessDivision.cinema, false),
+  cinemaBooking('cinema_booking', BusinessDivision.cinema, false),
+
+  // Intercompany / internal transfers — balance-sheet only so consolidated
+  // statements never book the same dollar twice.
+  intercompanyLicense('intercompany_license', BusinessDivision.corporate, true),
+  intercompanyServices('intercompany_services', BusinessDivision.corporate, true),
+  subsidiaryCapital('subsidiary_capital', BusinessDivision.corporate, true),
 
   // Optional expansion businesses (kept separate from Movie & OTT!)
   expansionRevenue('expansion_rev', BusinessDivision.expansion, false),

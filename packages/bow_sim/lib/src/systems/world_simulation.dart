@@ -10,12 +10,16 @@ import 'dart:convert';
 import '../core/math_utils.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
+import 'assistant_system.dart';
 import 'audience_cohort_system.dart';
 import 'box_office_system.dart';
 import 'charts_system.dart';
+import 'cinema_ops_system.dart';
 import 'content_lifecycle_system.dart';
 import 'finance_system.dart';
 import 'franchise_system.dart';
+import 'game_studio_system.dart';
+import 'ip_registry_system.dart';
 import 'gameplay_systems.dart';
 import 'marketing_campaign_system.dart';
 import 'movie_system.dart';
@@ -23,6 +27,7 @@ import 'ott_system.dart';
 import 'rights_system.dart';
 import 'rival_ai_system.dart';
 import 'series_system.dart';
+import 'social_platform_system.dart';
 import 'strategic_rival_system.dart';
 import 'talent_events_awards_system.dart';
 import 'talent_negotiation_system.dart';
@@ -65,7 +70,10 @@ class WorldSimulation {
     ProgrammingCalendarSystem.tickDaily(state);
     WindowsSynergySystem.tickDaily(state);
     OttSystem.tickDaily(state);
+    GameStudioSystem.tickDaily(state);
+    SocialPlatformSystem.tickDaily(state);
     TalentAwardsEventsSystem.tickFestivalsDaily(state);
+    AssistantSystem.tickDaily(state);
     _expireDecisions(state);
 
     // ── Weekly layer (every Sunday close) ──────────────────────────────────
@@ -74,7 +82,10 @@ class WorldSimulation {
       RivalAiSystem.tickWeekly(state);
       TalentAwardsEventsSystem.tickWeeklyTalentRecovery(state);
       TalentAwardsEventsSystem.tickExpansionsWeekly(state);
+      GameStudioSystem.tickWeekly(state);
+      CinemaOpsSystem.tickWeekly(state);
       FinanceSystem.tickWeekly(state);
+      AssistantSystem.tickWeekly(state);
       WorldFactory.refreshScriptMarket(state, targetCount: 10);
 
       // Update market share rankings for Box Office
@@ -87,10 +98,15 @@ class WorldSimulation {
     if (date.isEndOfMonth) {
       AudienceCohortSystem.tickMonthly(state);
       OttSystem.tickMonthly(state);
+      GameStudioSystem.tickMonthly(state);
+      GameStudioSystem.tickMonthlyMarketing(state);
+      SocialPlatformSystem.tickMonthly(state);
+      IpRegistrySystem.tickMonthly(state);
       FinanceSystem.tickMonthly(state);
       TalentAwardsEventsSystem.tickEconomyMonthly(state);
       TalentNegotiationSystem.tickCareerEventsMonthly(state);
       TalentAwardsEventsSystem.tickAwardsForMonth(state, date.month);
+      AssistantSystem.tickMonthly(state);
       _closeMonthlyLedgers();
       _checkObjectives();
       ChartsSystem.resetPeriod(state, monthly: true);

@@ -71,13 +71,18 @@ class SaveMigrations {
         notes.add('Upgraded v51.1 save cleanly to v52.1 (cohorts, rival profiles, artwork seeds & talent contracts initialized).');
       } else if (env.version == 53) {
         notes.add('Upgraded v52.0 save cleanly to v52.1 (additive artwork, cohort & contract fields defaulted).');
+      } else if (env.version < 60) {
+        notes.add('Upgraded v${env.version} save cleanly to v60 (schema ${WorldState.currentSchemaVersion}): '
+            'assistants default OFF, entertainment-empire divisions and state initialized.');
       } else {
-        notes.add('Loaded native v52.1 save cleanly.');
+        notes.add('Loaded native v60 save cleanly.');
       }
       return MigrationReport(
-        sourceEdition: env.version >= 54
-            ? 'v52.1'
-            : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50'))),
+        sourceEdition: env.version >= 60
+            ? 'v60'
+            : (env.version >= 54
+                ? 'v52.1'
+                : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50')))),
         sourceVersion: env.version,
         state: state,
         notes: notes,

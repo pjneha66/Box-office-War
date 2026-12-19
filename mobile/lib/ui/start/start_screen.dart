@@ -80,7 +80,7 @@ class _StartScreenState extends State<StartScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Import Save (v51 / v50 / v49 / v48.4)'),
+          title: const Text('Import Save (v60 / v52 / v51 / v50 / v49 / v48.4)'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -188,7 +188,7 @@ class _StartScreenState extends State<StartScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'v52.1 — Cinematic key art, living audiences, strategic rivals & streaming wars.',
+                                  'v60 — Entertainment Empire: Games, Social, Cinema Ops, Subsidiaries, IP Registry & Autonomous Assistants.',
                                   style: t.bodySmall?.copyWith(color: c.text.withValues(alpha: 0.88)),
                                   textAlign: TextAlign.center,
                                 ),

@@ -1610,6 +1610,366 @@ Future<void> main() async {
     _expect(rep.state.savedAtEpochMs == savedBefore, 'advanceDay does NOT mutate wall-clock savedAtEpochMs');
   });
 
+  // ── v60 Entertainment Empire regression suite ──────────────────────────────
+
+  await _test('v60 [1] EraSystem gates modern lines by year & unlocks via sandbox/override', () async {
+    final w1995 = WorldFactory.createWorld(
+      companyName: 'RetroPics',
+      origin: CareerOrigin.establishedStudio,
+      startYear: 1995,
+      seed: 'ERA60A',
+    );
+    _expect(EraSystem.currentEra(w1995) == TechEra.digitalDistribution, '1995 resolves to digitalDistribution');
+    _expect(EraSystem.isAvailable(w1995, BusinessLine.movieStudio), 'movies unlocked in 1995');
+    _expect(!EraSystem.isAvailable(w1995, BusinessLine.gameStudio), 'games locked in 1995');
+    _expect(!EraSystem.isAvailable(w1995, BusinessLine.socialPlatform), 'social locked in 1995');
+    final blocked = GameStudioSystem.foundStudio(
+      w1995,
+      companyId: w1995.playerCompanyId,
+      name: 'Early Games',
+      tier: GameStudioTier.indie,
+    );
+    _expect(!blocked.ok, 'game studio creation blocked before 2010 era');
+    _expect(EraSystem.unlockEra(w1995, TechEra.socialVideo).ok, 'manual era unlock succeeds');
+    _expect(EraSystem.isAvailable(w1995, BusinessLine.gameStudio), 'games unlocked after era advance');
+    _expect(EraSystem.isAvailable(w1995, BusinessLine.socialPlatform), 'social unlocked after era advance');
+
+    final w2025 = WorldFactory.createWorld(companyName: 'ModernCo', origin: CareerOrigin.conglomerate, seed: 'ERA60B');
+    _expect(EraSystem.isAvailable(w2025, BusinessLine.creatorAgency), '2025 has creatorEconomy lines open');
+  });
+
+  await _test('v60 [2] CorporateSystem subsidiary lifecycle, elimination & cash-conserving divestiture', () async {
+    final w = WorldFactory.createWorld(companyName: 'ApexHoldings', origin: CareerOrigin.conglomerate, seed: 'CORP60');
+    final parent = w.playerCompany;
+    final startCash = parent.cashM;
+    final subRes = CorporateSystem.foundSubsidiary(
+      w,
+      parentId: parent.id,
+      name: 'Apex Interactive',
+      divisionId: 'games',
+      capitalM: 30.0,
+    );
+    _expect(subRes.ok, 'foundSubsidiary succeeds');
+    final sub = subRes.value!;
+    _expectClose(sub.cashM, 30.0, 0.01, 'subsidiary capitalized with \$30M');
+    _expectClose(parent.cashM, startCash - 30.0 - CorporateSystem.incorporationFeeM, 0.01, 'parent spent capital + fee');
+
+    final inj = CorporateSystem.injectCapital(w, sub.id, 10.0);
+    _expect(inj.ok, 'injectCapital succeeds');
+    _expectClose(sub.cashM, 40.0, 0.01, 'sub cash rose to \$40M');
+
+    final div = CorporateSystem.payDividendUp(w, sub.id, 5.0);
+    _expect(div.ok, 'payDividendUp succeeds');
+    _expectClose(sub.cashM, 35.0, 0.01, 'sub cash dropped to \$35M');
+
+    // Book intercompany license and verify consolidated eliminates it from P&L
+    sub.ledger.spend(TxCategory.intercompanyLicense, 4.0, idempotencyKey: 'ic_test_out');
+    parent.ledger.earn(TxCategory.intercompanyLicense, 4.0, idempotencyKey: 'ic_test_in');
+    final stmt = CorporateSystem.consolidated(w);
+    _expect(stmt.subsidiaryCount == 1, 'consolidated sees 1 subsidiary');
+    _expectClose(stmt.eliminatedM, 0.0, 0.01, 'internal +\$4M / -\$4M intercompany license nets to \$0');
+    _expectClose(stmt.cashM, parent.cashM + sub.cashM, 0.01, 'consolidated cash sums group');
+
+    // Cash-conserving sale to independent buyer
+    final richBuyer = w.companies.firstWhere((c) => !c.isPlayer && c.isActive && c.parentCompanyId.isEmpty);
+    richBuyer.ledger.earn(TxCategory.equityIssuance, 500.0, idempotencyKey: 'seed_buyer_cash');
+    final totalBefore = richBuyer.cashM + parent.cashM + sub.cashM;
+    final sold = CorporateSystem.sellSubsidiary(w, sub.id, buyerCompanyId: richBuyer.id);
+    _expect(sold.ok, 'sellSubsidiary succeeds with funded buyer');
+    final totalAfter = richBuyer.cashM + parent.cashM + sub.cashM;
+    _expectClose(totalAfter, totalBefore, 0.02, 'divestiture conserves cash across world');
+    _expect(sub.parentCompanyId == richBuyer.id, 'subsidiary ownership transferred to buyer');
+  });
+
+  await _test('v60 [3] CinemaOpsSystem acquires chain, builds screens, PLF, pricing, maintenance & weekly P&L', () async {
+    final w = WorldFactory.createWorld(companyName: 'CineGroup', origin: CareerOrigin.conglomerate, seed: 'CIN60');
+    final chain = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    final acq = CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: chain.id);
+    _expect(acq.ok, 'acquireChain succeeds');
+    final screens0 = chain.screens;
+    final plf0 = chain.plfScreens;
+    _expect(CinemaOpsSystem.addScreens(w, chain.id, 12).ok, 'addScreens succeeds');
+    _expect(chain.screens == screens0 + 12, 'screen count incremented');
+    _expect(CinemaOpsSystem.upgradePlf(w, chain.id, screens: 4).ok, 'upgradePlf succeeds');
+    _expect(chain.plfScreens == plf0 + 4, 'PLF count incremented');
+    final ops = CinemaOpsSystem.setPricing(w, chain.id, ticketPriceIndex: 1.15, concessionSpendPerPatron: 3.5).value!;
+    _expectClose(ops.ticketPriceIndex, 1.15, 0.01, 'ticket price index updated');
+    ops.maintenanceBacklog = 40.0;
+    _expect(CinemaOpsSystem.performMaintenance(w, chain.id, 2.0).ok, 'maintenance succeeds');
+    _expect(ops.maintenanceBacklog < 40.0, 'maintenance lowered backlog');
+
+    final cashBefore = w.playerCompany.cashM;
+    CinemaOpsSystem.tickWeekly(w);
+    _expect(ops.lastWeekendAttendanceM > 0, 'weekly tick recorded admissions');
+    _expect(ops.lastWeekendRevenueM > 0, 'weekly tick recorded revenue');
+    _expect(w.playerCompany.cashM != cashBefore, 'weekly exhibition settlement flowed through ledger');
+    _assertWorldClean(w, 'after CinemaOpsSystem weekly tick');
+  });
+
+  await _test('v60 [4] GameStudioSystem full lifecycle: found -> forecast -> greenlight -> launch -> monthly liveOps -> retire', () async {
+    final w = WorldFactory.createWorld(companyName: 'StarGames', origin: CareerOrigin.conglomerate, seed: 'GAME60');
+    final studioRes = GameStudioSystem.foundStudio(
+      w,
+      companyId: w.playerCompanyId,
+      name: 'Nebula Interactive',
+      tier: GameStudioTier.mobile,
+    );
+    _expect(studioRes.ok, 'foundStudio succeeds');
+    final studio = studioRes.value!;
+    _expect(GameStudioSystem.expandStudio(w, studio.id, addStaff: 6).ok, 'expandStudio hires staff');
+    _expect(GameStudioSystem.upgradeTech(w, studio.id).ok, 'upgradeTech succeeds');
+
+    const spec = GameProjectSpec(
+      title: 'Orbital Strike',
+      genreId: 'action',
+      platforms: ['android', 'ios'],
+      monetization: GameMonetization.freeToPlay,
+      budgetM: 12.0,
+      teamSize: 12,
+      marketingBudgetM: 2.0,
+      isLiveService: true,
+    );
+    final fc = GameStudioSystem.forecast(w, studio, spec);
+    _expect(fc.expectedLifetimeRevenueM > 0 && fc.expectedQuality > 0, 'forecast returns positive metrics');
+
+    final low = GameStudioSystem.greenlight(
+      w,
+      studioId: studio.id,
+      spec: const GameProjectSpec(
+        title: 'Underfunded',
+        genreId: 'rpg',
+        platforms: ['pc', 'console'],
+        monetization: GameMonetization.premium,
+        budgetM: 0.5,
+        teamSize: 4,
+      ),
+    );
+    _expect(!low.ok, 'underfunded game rejected');
+
+    final projRes = GameStudioSystem.greenlight(w, studioId: studio.id, spec: spec);
+    _expect(projRes.ok, 'greenlight succeeds');
+    final proj = projRes.value!;
+    _expect(GameStudioSystem.addMarketing(w, proj.id, 1.5).ok, 'addMarketing succeeds');
+    _expect(!GameStudioSystem.runQaPass(w, proj.id).ok, 'QA pass blocked before beta');
+
+    final sim = WorldSimulation(w);
+    for (var i = 0; i < 300 && proj.stage.index < GameProjectStage.beta.index; i++) {
+      sim.advanceDay();
+    }
+    _expect(proj.stage.isPreLaunch && proj.stage.index >= GameProjectStage.beta.index, 'game reached beta stage');
+    _expect(GameStudioSystem.runQaPass(w, proj.id).ok, 'runQaPass succeeds at beta');
+    for (var i = 0; i < 150 && proj.stage.isPreLaunch; i++) {
+      sim.advanceDay();
+    }
+    _expect(proj.stage.isLive, 'game progressed through all stages and launched (stage=${proj.stage.id})');
+    _expect(proj.launchDay > 0 && proj.criticScore > 0, 'launch populated day & critic score');
+    // Run 60 more days to exercise monthly sales + server costs
+    sim.advanceDays(65, respectAutoPause: false);
+    _expect(proj.lifetimeRevenueM > 0, 'launched game earned real monthly revenue');
+    _expect(GameStudioSystem.retireGame(w, proj.id).ok, 'retireGame succeeds');
+    _expect(proj.stage == GameProjectStage.endOfSupport, 'retired game moved to endOfSupport');
+    _assertWorldClean(w, 'after GameStudioSystem full lifecycle');
+  });
+
+  await _test('v60 [5] SocialPlatformSystem full lifecycle: build -> launch -> expand -> monthly P&L & DAU<=MAU', () async {
+    final w = WorldFactory.createWorld(companyName: 'PulseMedia', origin: CareerOrigin.conglomerate, seed: 'SOC60');
+    final res = SocialPlatformSystem.foundPlatform(
+      w,
+      companyId: w.playerCompanyId,
+      name: 'ReelWave',
+      category: SocialCategory.shortVideo,
+      primaryMarketId: 'us_ca',
+    );
+    _expect(res.ok, 'foundPlatform succeeds');
+    final plat = res.value!;
+    _expect(SocialPlatformSystem.investLevel(w, plat.id, track: 'infra').ok, 'infra upgrade succeeds');
+    _expect(SocialPlatformSystem.setBudgets(w, plat.id, creatorFundMonthlyM: 1.5, marketingMonthlyM: 2.0, moderationBudgetMonthlyM: 1.0).ok, 'setBudgets succeeds');
+    _expect(!SocialPlatformSystem.expandMarket(w, plat.id, 'in').ok, 'expandMarket blocked pre-launch');
+
+    final sim = WorldSimulation(w);
+    for (var i = 0; i < 320 && !plat.isLive; i++) {
+      sim.advanceDay();
+    }
+    _expect(plat.isLive, 'social platform completed all build stages and launched (stage=${plat.stage.id})');
+    _expect(SocialPlatformSystem.expandMarket(w, plat.id, 'uk').ok, 'expandMarket succeeds after launch');
+    sim.advanceDays(95, respectAutoPause: false);
+    _expect(plat.mauM > 0 && plat.dauM > 0, 'social platform grew active users');
+    _expect(plat.dauM <= plat.mauM + 0.01, 'DAU never exceeds MAU');
+    _expect(plat.totalRevenueM >= 0 && plat.totalCostM > 0, 'monthly social P&L settled');
+    _assertWorldClean(w, 'after SocialPlatformSystem full lifecycle');
+  });
+
+  await _test('v60 [6] AssistantSystem defaults OFF, Advisory never spends, limits & emergency stop enforced', () async {
+    final w = WorldFactory.createWorld(companyName: 'AutoCorp', origin: CareerOrigin.conglomerate, seed: 'AST60');
+    for (final role in AssistantRole.values) {
+      final p = w.empire.assistant(role);
+      _expect(!p.enabled && p.mode == AssistantMode.manual, '${role.id} defaults OFF / manual');
+    }
+
+    // Enabling without specifying mode defaults to Advisory (never silently autonomous)
+    AssistantSystem.setEnabled(w, AssistantRole.movieStudio, true);
+    final movAst = w.empire.assistant(AssistantRole.movieStudio);
+    _expect(movAst.mode == AssistantMode.advisory, 'enabling defaults to advisory mode');
+    final cashBefore = w.playerCompany.cashM;
+    WorldSimulation(w).advanceDays(35, respectAutoPause: false);
+    _expect(movAst.lifetimeSpentM == 0.0, 'advisory mode spends \$0');
+    _expect(w.playerCompany.cashM.isFinite && cashBefore > 0, 'cash valid during advisory run');
+
+    // Autonomous mode with strict limits and emergency stop
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(
+      w,
+      AssistantRole.gameStudio,
+      AssistantLimits(dailyLimitM: 5, weeklyLimitM: 10, monthlyLimitM: 20, annualLimitM: 40, minCashReserveM: 10000),
+    );
+    AssistantSystem.setEmergencyStop(w, true);
+    final spentStop = w.empire.assistant(AssistantRole.gameStudio).lifetimeSpentM;
+    WorldSimulation(w).advanceDays(30, respectAutoPause: false);
+    _expect(w.empire.assistant(AssistantRole.gameStudio).lifetimeSpentM == spentStop, 'emergency stop blocks all autonomous spend');
+    AssistantSystem.setEmergencyStop(w, false);
+    WorldSimulation(w).advanceDays(30, respectAutoPause: false);
+    _expect(w.empire.assistant(AssistantRole.gameStudio).lifetimeSpentM == spentStop, 'minCashReserveM blocks autonomous spend');
+  });
+
+  await _test('v60 [7] AssistantSystem custom task parser produces measurable goals & rejects nonsense', () async {
+    final w = WorldFactory.createWorld(companyName: 'GoalCo', origin: CareerOrigin.conglomerate, seed: 'GOAL60');
+    final parsed = AssistantSystem.setCustomTask(
+      w,
+      AssistantRole.gameStudio,
+      'Grow annual game revenue by 25% and keep spending under \$80M per year.',
+    );
+    _expect(parsed.ok && parsed.value!.isNotEmpty, 'valid custom task yields measurable goals');
+    final bad = AssistantSystem.setCustomTask(w, AssistantRole.gameStudio, 'do cool vibes');
+    _expect(!bad.ok, 'unparseable vague task rejected cleanly');
+    final preset = AssistantSystem.setPresetTask(w, AssistantRole.ott, 'subscribers');
+    _expect(preset.ok && preset.value!.isNotEmpty, 'preset task applies cleanly');
+    final prog = AssistantSystem.objectiveProgress(w, w.empire.assistant(AssistantRole.ott));
+    _expect(prog.isNotEmpty, 'objectiveProgress reports goal tracking');
+  });
+
+  await _test('v60 [8] IpRegistrySystem syncs real entities, protects locked IP & books intercompany vs external deals', () async {
+    final w = WorldFactory.createWorld(companyName: 'IpEmpire', origin: CareerOrigin.conglomerate, seed: 'IP60');
+    final subRes = CorporateSystem.foundSubsidiary(
+      w,
+      parentId: w.playerCompanyId,
+      name: 'IpGames Sub',
+      divisionId: 'games',
+      capitalM: 30.0,
+    );
+    _expect(subRes.ok, 'foundSubsidiary succeeds: ${subRes.message}');
+    final sub = subRes.value!;
+    final mRes = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Chrono Vault', genreId: 'scifi', scale: MovieScale.mid, budgetM: 25),
+    );
+    _expect(mRes.ok, 'greenlightMovie succeeds: ${mRes.message}');
+    final m = mRes.value!;
+    m.phase = ProductionPhase.released;
+    m.domesticGrossM = 120.0;
+    m.intlGrossM = 140.0;
+    m.criticScore = 82.0;
+
+    IpRegistrySystem.sync(w);
+    final ip = IpRegistrySystem.findBySource(w, 'movie', m.id);
+    _expect(ip != null && ip.commercialValueM > 0, 'released movie registered in shared IP registry with real value');
+
+    // Protect asset blocks external third party, allows same group
+    IpRegistrySystem.setProtected(w, ip!.id, true);
+    final rival = w.companies.firstWhere((c) => !c.isPlayer && c.isActive && c.parentCompanyId.isEmpty);
+    rival.ledger.earn(TxCategory.equityIssuance, 100.0, idempotencyKey: 'ip_rival_seed');
+    _expect(
+      !IpRegistrySystem.licenseIp(w, assetId: ip.id, licenseeCompanyId: rival.id, targetDivision: 'games').ok,
+      'protected IP blocks external licensing',
+    );
+    final icRes = IpRegistrySystem.licenseIp(w, assetId: ip.id, licenseeCompanyId: sub.id, targetDivision: 'games');
+    _expect(icRes.ok, 'protected IP permits internal group licensing');
+    _expect(ip.licensingDeals == 1 && ip.licensingRevenueM > 0, 'IP licensing stats incremented');
+
+    // Unlock and license externally (cash-conserving)
+    IpRegistrySystem.setProtected(w, ip.id, false);
+    final beforePair = w.playerCompany.cashM + rival.cashM;
+    final extRes = IpRegistrySystem.licenseIp(w, assetId: ip.id, licenseeCompanyId: rival.id, targetDivision: 'movie', customFeeM: 6.0);
+    _expect(extRes.ok, 'external IP license succeeds');
+    _expectClose(w.playerCompany.cashM + rival.cashM, beforePair, 0.01, 'external IP deal conserves total cash');
+    _expect(ip.licensingDeals == 2, 'second license tracked');
+  });
+
+  await _test('v60 [9] SaveMigrations upgrades v52.1 (schema 54) save to v60 (schema 60) & preserves empire round-trip', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig60', origin: CareerOrigin.conglomerate, seed: 'MIG60');
+    final raw54 = w.toJson()..['v'] = 54;
+    raw54.remove('emp');
+    final rep = SaveMigrations.loadOrMigrate(jsonEncode(raw54));
+    _expect(rep.sourceVersion == 54, 'recognizes schema 54');
+    _expect(SaveValidator.isValid(rep.state), 'migrated v60 state valid');
+    _expect(rep.state.empire.assistants.values.every((a) => !a.enabled), 'migrated assistants default OFF');
+
+    // Now populate v60 state and round-trip JSON
+    GameStudioSystem.foundStudio(rep.state, companyId: rep.state.playerCompanyId, name: 'RoundTrip Games', tier: GameStudioTier.indie);
+    SocialPlatformSystem.foundPlatform(rep.state, companyId: rep.state.playerCompanyId, name: 'RoundTrip Social', category: SocialCategory.photo, primaryMarketId: 'us_ca');
+    AssistantSystem.configure(rep.state, AssistantRole.finance, enabled: true, mode: AssistantMode.advisory);
+    final enc = SaveEnvelope.exportCode(rep.state);
+    final rep2 = SaveMigrations.loadOrMigrate(enc);
+    _expect(rep2.sourceEdition == 'v60' && rep2.sourceVersion == 60, 'exports and reloads as native v60 schema 60');
+    _expect(rep2.state.empire.gameStudios.length == 1, 'game studio survived round-trip');
+    _expect(rep2.state.empire.socialPlatforms.length == 1, 'social platform survived round-trip');
+    _expect(rep2.state.empire.assistant(AssistantRole.finance).mode == AssistantMode.advisory, 'assistant profile survived round-trip');
+  });
+
+  await _test('v60 [10] Determinism: identical seeds with games, social, cinema ops & autonomous assistants match after 180d', () async {
+    WorldState build() {
+      final w = WorldFactory.createWorld(companyName: 'DetEmpire', origin: CareerOrigin.conglomerate, seed: 'DETEMP60');
+      GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Det Studio', tier: GameStudioTier.indie);
+      SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'Det Social', category: SocialCategory.microblog, primaryMarketId: 'us_ca');
+      final ch = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+      CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: ch.id);
+      AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+      AssistantSystem.configure(w, AssistantRole.social, enabled: true, mode: AssistantMode.advisory);
+      return w;
+    }
+
+    final a = build();
+    final b = build();
+    WorldSimulation(a).advanceDays(180, respectAutoPause: false);
+    WorldSimulation(b).advanceDays(180, respectAutoPause: false);
+    _expectClose(a.playerCompany.cashM, b.playerCompany.cashM, 0.001, 'same cash after 180d');
+    _expect(a.rng.state == b.rng.state, 'same RNG state after 180d');
+    _expect(a.empire.gameProjects.length == b.empire.gameProjects.length, 'same game project count');
+    _expect(a.empire.socialPlatforms.first.stage == b.empire.socialPlatforms.first.stage, 'same social stage');
+  });
+
+  await _test('v60 [11] SaveValidator catches corrupted v60 invariants', () async {
+    final w = WorldFactory.createWorld(companyName: 'Val60', origin: CareerOrigin.conglomerate, seed: 'VAL60');
+    final sp = SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'BadSocial', category: SocialCategory.photo, primaryMarketId: 'us_ca').value!;
+    sp.mauM = 2.0;
+    sp.dauM = 5.0; // invalid: DAU > MAU
+    _expect(!SaveValidator.isValid(w), 'validator flags DAU > MAU');
+    sp.dauM = 1.0;
+    w.empire.assistant(AssistantRole.ott).spentTodayM = -1.0;
+    _expect(!SaveValidator.isValid(w), 'validator flags negative assistant spend counter');
+    w.empire.assistant(AssistantRole.ott).spentTodayM = 0.0;
+    _expect(SaveValidator.isValid(w), 'validator passes once invariants restored');
+  });
+
+  await _test('v60 [12] 3-year full Entertainment Empire run (Movie + OTT + Games + Social + Cinema + Subsidiary + Assistants)', () async {
+    final w = WorldFactory.createWorld(companyName: 'OmniEmpire', origin: CareerOrigin.conglomerate, seed: 'OMNI60');
+    CorporateSystem.foundSubsidiary(w, parentId: w.playerCompanyId, name: 'Omni Games', divisionId: 'games', capitalM: 50.0);
+    GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Omni Interactive', tier: GameStudioTier.mobile);
+    SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'OmniFeed', category: SocialCategory.shortVideo, primaryMarketId: 'us_ca');
+    final chain = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: chain.id);
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.cinema, enabled: true, mode: AssistantMode.advisory);
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.advisory);
+
+    final sim = WorldSimulation(w);
+    sim.advanceDays(365 * 3, respectAutoPause: false);
+    _assertWorldClean(w, 'after 3yr full Entertainment Empire run');
+    final stmt = CorporateSystem.consolidated(w);
+    _expect(stmt.cashM.isFinite && stmt.assetsM.isFinite, 'consolidated balance sheet finite after 3yr');
+    stdout.writeln('      (3y OmniEmpire: groupCash=${SimMath.formatMoney(stmt.cashM)} · games=${w.empire.gameProjects.length} · ip=${w.empire.ipAssets.length} · subs=${stmt.subsidiaryCount})');
+  });
+
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');
   if (_failed > 0) exit(1);
 }
