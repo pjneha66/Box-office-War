@@ -8,6 +8,7 @@
 library;
 
 import '../core/math_utils.dart';
+import '../models/content_lifecycle_models.dart';
 import '../models/enums.dart';
 import '../models/franchise.dart';
 import '../models/movie.dart';
@@ -17,6 +18,7 @@ import '../models/series.dart';
 import '../models/world_state.dart';
 import '../systems/world_factory.dart';
 import 'save_schema.dart';
+import 'save_validator.dart';
 
 class MigrationReport {
   MigrationReport({
@@ -54,21 +56,25 @@ class SaveMigrations {
     final env = SaveEnvelope.decodeRaw(rawInput);
     final data = env.data;
 
-    // Already v50 or v51 (additive schema — loads cleanly!)
+    // Already v50, v51, or v52 (v51.1)
     if (env.version >= 50 && data.containsKey('comps')) {
       final state = WorldState.fromJson(data);
+      final notes = <String>[];
+      if (!env.checksumOk) {
+        notes.add('Checksum mismatch detected; please verify latest backup.');
+      }
+      if (env.version <= 51) {
+        notes.addAll(_migrateLegacySlotsToV52(state));
+        final errs = SaveValidator.validate(state).where((i) => i.severity == 'error').length;
+        notes.add('Upgraded v${env.version} save cleanly to v51.1 (schema ${WorldState.currentSchemaVersion}, $errs error(s)).');
+      } else {
+        notes.add('Loaded native v51.1 save cleanly.');
+      }
       return MigrationReport(
-        sourceEdition: env.version >= WorldState.currentSchemaVersion ? 'v51' : 'v50',
+        sourceEdition: env.version >= 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50'),
         sourceVersion: env.version,
         state: state,
-        notes: [
-          if (!env.checksumOk)
-            'Checksum mismatch detected; please verify latest backup.'
-          else if (env.version == 50)
-            'Upgraded v50 save cleanly to v51 (all data preserved).'
-          else
-            'Loaded native v51 save cleanly.',
-        ],
+        notes: notes,
       );
     }
 
@@ -362,5 +368,55 @@ class SaveMigrations {
       state: world,
       notes: notes,
     );
+  }
+
+  /// Explicit v51.0.0 -> v51.1.0 migration (§18):
+  /// - Preserves already-released legacy programming slots with ZERO re-granted subscribers.
+  /// - Converts unfinished legacy slots into clearly identified pending projects.
+  /// - Preserves previously paid costs inside `state.legacyCreditsM` (never double-charged).
+  static List<String> _migrateLegacySlotsToV52(WorldState state) {
+    final notes = <String>[];
+    var releasedArchived = 0;
+    var pendingConverted = 0;
+    var creditTotal = 0.0;
+
+    // Mark already-released existing titles delivered & premiered so they don't double-fire
+    for (final t in state.titles) {
+      t.isDelivered = true;
+      if (t.releaseDay <= state.calendar.dayIndex) {
+        t.premiereExecuted = true;
+      }
+    }
+
+    for (final s in state.programmingSlots) {
+      if (s.contentId > 0 || s.productionId > 0 || s.isLegacyPending) continue;
+      if (s.launched) {
+        s.deliveryStatus = DeliveryStatus.delivered;
+        s.premiereStatus = PremiereStatus.premiered;
+        if (s.actualPremiereDay <= 0) s.actualPremiereDay = s.scheduledDay;
+        releasedArchived++;
+      } else {
+        s.isLegacyPending = true;
+        s.deliveryStatus = DeliveryStatus.pending;
+        s.premiereStatus = PremiereStatus.tentative;
+        if (s.costM > 0 && s.legacyPaidCreditM <= 0) {
+          s.legacyPaidCreditM = s.costM;
+          creditTotal += s.costM;
+        }
+        s.failureReason =
+            'Migrated from v51.0.0: attach a real movie, series, commission, or license to premiere.';
+        pendingConverted++;
+      }
+    }
+
+    if (creditTotal > 0) {
+      state.legacyCreditsM = SimMath.round2(state.legacyCreditsM + creditTotal);
+    }
+    if (releasedArchived > 0 || pendingConverted > 0) {
+      notes.add(
+        'Migrated programming calendar: $releasedArchived released slot(s) archived (no re-granted subs), $pendingConverted unfinished slot(s) flagged pending (${SimMath.formatMoney(creditTotal)} credit preserved).',
+      );
+    }
+    return notes;
   }
 }

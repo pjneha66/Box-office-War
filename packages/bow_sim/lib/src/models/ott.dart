@@ -264,8 +264,11 @@ class OttPlatform {
     this.currentCashBurnMonthlyM = 0.0,
     this.currentContentRoi = 1.0,
     this.globalMarketShare = 0.0,
-    this.pendingSubscribersBoostM = 0.0, // queued spike from blockbusters / premieres
+    this.pendingSubscribersBoostM = 0.0, // audience-evaluated premiere adds ONLY
     this.catalogFreshness = 0.65,
+    this.lastDailyWatchHoursM = 0.0,
+    this.dailyWatchHoursCapacityM = 0.0,
+    this.lastMajorPremiereDay = 0,
     List<SubscriptionPlan>? plans,
     Map<String, OttTerritoryState>? territories,
     List<OttMonthlySnapshot>? monthlyHistory,
@@ -311,6 +314,9 @@ class OttPlatform {
   double globalMarketShare;
   double pendingSubscribersBoostM;
   double catalogFreshness;
+  double lastDailyWatchHoursM;
+  double dailyWatchHoursCapacityM;
+  int lastMajorPremiereDay;
 
   final List<SubscriptionPlan> plans;
   final Map<String, OttTerritoryState> territories;
@@ -377,6 +383,9 @@ class OttPlatform {
         'sh': globalMarketShare,
         'boost': pendingSubscribersBoostM,
         'fresh': catalogFreshness,
+        'dwh': lastDailyWatchHoursM,
+        'dwhCap': dailyWatchHoursCapacityM,
+        'lmp': lastMajorPremiereDay,
         'plans': plans.map((p) => p.toJson()).toList(),
         'terr': territories.map((k, v) => MapEntry(k, v.toJson())),
         'hist': monthlyHistory.map((h) => h.toJson()).toList(),
@@ -422,6 +431,9 @@ class OttPlatform {
       globalMarketShare: j['sh'] is num ? (j['sh'] as num).toDouble() : 0,
       pendingSubscribersBoostM: j['boost'] is num ? (j['boost'] as num).toDouble() : 0,
       catalogFreshness: SimMath.clamp(j['fresh'] is num ? (j['fresh'] as num).toDouble() : 0.65, 0.0, 1.0),
+      lastDailyWatchHoursM: j['dwh'] is num ? (j['dwh'] as num).toDouble() : 0.0,
+      dailyWatchHoursCapacityM: j['dwhCap'] is num ? (j['dwhCap'] as num).toDouble() : 0.0,
+      lastMajorPremiereDay: j['lmp'] is num ? (j['lmp'] as num).toInt() : 0,
       plans: plansRaw
           .whereType<Map<dynamic, dynamic>>()
           .map((m) => SubscriptionPlan.fromJson(m.map((k, v) => MapEntry(k.toString(), v))))

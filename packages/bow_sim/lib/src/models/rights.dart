@@ -33,7 +33,28 @@ class ContentTitle {
     this.yearlyViewsM = 0.0,
     this.trendingScore = 0.0,
     this.everPremierePeakM = 0.0,
-  });
+    // v51.1 watch-time, delivery & attribution metrics
+    this.isDelivered = true,
+    this.premiereExecuted = false,
+    this.premiereDayActual = 0,
+    this.uniqueViewersM = 0.0,
+    this.firstDayViewersM = 0.0,
+    this.firstWeekViewersM = 0.0,
+    this.repeatViewsM = 0.0,
+    this.episodeDropOffPct = 0.0,
+    this.estimatedSubsAcquiredM = 0.0,
+    this.estimatedSubsRetainedM = 0.0,
+    this.estimatedAdContributionM = 0.0,
+    this.estimatedSubRevAttributionM = 0.0,
+    this.productionOrAcqCostM = 0.0,
+    this.marketingSpendM = 0.0,
+    this.marketingWasteM = 0.0,
+    this.amortizedCostM = 0.0,
+    this.licensingIncomeM = 0.0,
+    this.sourceCommissionId = 0,
+    this.sourceBroadcastEventId = 0,
+    Map<String, double>? regionalPopularity,
+  }) : regionalPopularity = Map.of(regionalPopularity ?? const {});
 
   final int id;
   String title;
@@ -61,6 +82,26 @@ class ContentTitle {
   double yearlyViewsM;
   double trendingScore;
   double everPremierePeakM;
+  bool isDelivered;
+  bool premiereExecuted;
+  int premiereDayActual;
+  double uniqueViewersM;
+  double firstDayViewersM;
+  double firstWeekViewersM;
+  double repeatViewsM;
+  double episodeDropOffPct;
+  double estimatedSubsAcquiredM;
+  double estimatedSubsRetainedM;
+  double estimatedAdContributionM;
+  double estimatedSubRevAttributionM;
+  double productionOrAcqCostM;
+  double marketingSpendM;
+  double marketingWasteM;
+  double amortizedCostM;
+  double licensingIncomeM;
+  int sourceCommissionId;
+  int sourceBroadcastEventId;
+  final Map<String, double> regionalPopularity;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -89,38 +130,81 @@ class ContentTitle {
         'yv': yearlyViewsM,
         'tr': trendingScore,
         'pk': everPremierePeakM,
+        'dlv': isDelivered,
+        'pex': premiereExecuted,
+        'pda': premiereDayActual,
+        'uv': uniqueViewersM,
+        'd1v': firstDayViewersM,
+        'w1v': firstWeekViewersM,
+        'rpv': repeatViewsM,
+        'edr': episodeDropOffPct,
+        'esa': estimatedSubsAcquiredM,
+        'esr': estimatedSubsRetainedM,
+        'ead': estimatedAdContributionM,
+        'esra': estimatedSubRevAttributionM,
+        'pac': productionOrAcqCostM,
+        'msp': marketingSpendM,
+        'mws': marketingWasteM,
+        'amc': amortizedCostM,
+        'licI': licensingIncomeM,
+        'scid': sourceCommissionId,
+        'sbid': sourceBroadcastEventId,
+        'rpop': regionalPopularity,
       };
 
-  factory ContentTitle.fromJson(Map<String, dynamic> j) => ContentTitle(
-        id: j['id'] is num ? (j['id'] as num).toInt() : 0,
-        title: j['t'] is String ? j['t'] as String : 'Untitled',
-        contentType: ContentType.fromId(j['ct'] is String ? j['ct'] as String : 'movie'),
-        ownerCompanyId: j['own'] is String ? j['own'] as String : 'player',
-        productionCompanyId: j['prod'] is String ? j['prod'] as String : 'player',
-        releaseDay: j['rd'] is num ? (j['rd'] as num).toInt() : 1,
-        genreId: j['g'] is String ? j['g'] as String : 'drama',
-        language: j['lang'] is String ? j['lang'] as String : 'English',
-        availableTerritories: j['terr'] is List
-            ? (j['terr'] as List).whereType<String>().toList()
-            : const ['ALL'],
-        quality: SimMath.clamp(j['q'] is num ? (j['q'] as num).toDouble() : 60, 0, 100),
-        audienceDemand: SimMath.clamp(j['dem'] is num ? (j['dem'] as num).toDouble() : 40, 0, 100),
-        catalogValueM: SimMath.clamp(j['val'] is num ? (j['val'] as num).toDouble() : 2.0, 0, 2000),
-        isOriginal: j['orig'] == true,
-        isCoProduction: j['cop'] == true,
-        sourceMovieId: j['mid'] is num ? (j['mid'] as num).toInt() : 0,
-        sourceSeriesId: j['sid'] is num ? (j['sid'] as num).toInt() : 0,
-        runtimeHours: j['rt'] is num ? (j['rt'] as num).toDouble() : 2.0,
-        totalViewsM: j['tv'] is num ? (j['tv'] as num).toDouble() : 0,
-        totalWatchHoursM: j['twh'] is num ? (j['twh'] as num).toDouble() : 0,
-        completionRate: SimMath.clamp(j['comp'] is num ? (j['comp'] as num).toDouble() : 0.65, 0, 1),
-        dailyViewsM: j['dv'] is num ? (j['dv'] as num).toDouble() : 0,
-        weeklyViewsM: j['wv'] is num ? (j['wv'] as num).toDouble() : 0,
-        monthlyViewsM: j['mv'] is num ? (j['mv'] as num).toDouble() : 0,
-        yearlyViewsM: j['yv'] is num ? (j['yv'] as num).toDouble() : 0,
-        trendingScore: j['tr'] is num ? (j['tr'] as num).toDouble() : 0,
-        everPremierePeakM: j['pk'] is num ? (j['pk'] as num).toDouble() : 0,
-      );
+  factory ContentTitle.fromJson(Map<String, dynamic> j) {
+    final rpRaw = j['rpop'] is Map ? j['rpop'] as Map<dynamic, dynamic> : const <dynamic, dynamic>{};
+    return ContentTitle(
+      id: j['id'] is num ? (j['id'] as num).toInt() : 0,
+      title: j['t'] is String ? j['t'] as String : 'Untitled',
+      contentType: ContentType.fromId(j['ct'] is String ? j['ct'] as String : 'movie'),
+      ownerCompanyId: j['own'] is String ? j['own'] as String : 'player',
+      productionCompanyId: j['prod'] is String ? j['prod'] as String : 'player',
+      releaseDay: j['rd'] is num ? (j['rd'] as num).toInt() : 1,
+      genreId: j['g'] is String ? j['g'] as String : 'drama',
+      language: j['lang'] is String ? j['lang'] as String : 'English',
+      availableTerritories: j['terr'] is List
+          ? (j['terr'] as List).whereType<String>().toList()
+          : const ['ALL'],
+      quality: SimMath.clamp(j['q'] is num ? (j['q'] as num).toDouble() : 60, 0, 100),
+      audienceDemand: SimMath.clamp(j['dem'] is num ? (j['dem'] as num).toDouble() : 40, 0, 100),
+      catalogValueM: SimMath.clamp(j['val'] is num ? (j['val'] as num).toDouble() : 2.0, 0, 2000),
+      isOriginal: j['orig'] == true,
+      isCoProduction: j['cop'] == true,
+      sourceMovieId: j['mid'] is num ? (j['mid'] as num).toInt() : 0,
+      sourceSeriesId: j['sid'] is num ? (j['sid'] as num).toInt() : 0,
+      runtimeHours: j['rt'] is num ? (j['rt'] as num).toDouble() : 2.0,
+      totalViewsM: j['tv'] is num ? (j['tv'] as num).toDouble() : 0,
+      totalWatchHoursM: j['twh'] is num ? (j['twh'] as num).toDouble() : 0,
+      completionRate: SimMath.clamp(j['comp'] is num ? (j['comp'] as num).toDouble() : 0.65, 0, 1),
+      dailyViewsM: j['dv'] is num ? (j['dv'] as num).toDouble() : 0,
+      weeklyViewsM: j['wv'] is num ? (j['wv'] as num).toDouble() : 0,
+      monthlyViewsM: j['mv'] is num ? (j['mv'] as num).toDouble() : 0,
+      yearlyViewsM: j['yv'] is num ? (j['yv'] as num).toDouble() : 0,
+      trendingScore: j['tr'] is num ? (j['tr'] as num).toDouble() : 0,
+      everPremierePeakM: j['pk'] is num ? (j['pk'] as num).toDouble() : 0,
+      isDelivered: j['dlv'] != false,
+      premiereExecuted: j['pex'] == true,
+      premiereDayActual: j['pda'] is num ? (j['pda'] as num).toInt() : 0,
+      uniqueViewersM: j['uv'] is num ? (j['uv'] as num).toDouble() : 0,
+      firstDayViewersM: j['d1v'] is num ? (j['d1v'] as num).toDouble() : 0,
+      firstWeekViewersM: j['w1v'] is num ? (j['w1v'] as num).toDouble() : 0,
+      repeatViewsM: j['rpv'] is num ? (j['rpv'] as num).toDouble() : 0,
+      episodeDropOffPct: j['edr'] is num ? (j['edr'] as num).toDouble() : 0,
+      estimatedSubsAcquiredM: j['esa'] is num ? (j['esa'] as num).toDouble() : 0,
+      estimatedSubsRetainedM: j['esr'] is num ? (j['esr'] as num).toDouble() : 0,
+      estimatedAdContributionM: j['ead'] is num ? (j['ead'] as num).toDouble() : 0,
+      estimatedSubRevAttributionM: j['esra'] is num ? (j['esra'] as num).toDouble() : 0,
+      productionOrAcqCostM: j['pac'] is num ? (j['pac'] as num).toDouble() : 0,
+      marketingSpendM: j['msp'] is num ? (j['msp'] as num).toDouble() : 0,
+      marketingWasteM: j['mws'] is num ? (j['mws'] as num).toDouble() : 0,
+      amortizedCostM: j['amc'] is num ? (j['amc'] as num).toDouble() : 0,
+      licensingIncomeM: j['licI'] is num ? (j['licI'] as num).toDouble() : 0,
+      sourceCommissionId: j['scid'] is num ? (j['scid'] as num).toInt() : 0,
+      sourceBroadcastEventId: j['sbid'] is num ? (j['sbid'] as num).toInt() : 0,
+      regionalPopularity: rpRaw.map((k, v) => MapEntry(k.toString(), v is num && v.isFinite ? v.toDouble() : 0.0)),
+    );
+  }
 }
 
 class LicenseContract {

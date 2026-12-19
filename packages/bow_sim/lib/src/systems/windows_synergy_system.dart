@@ -11,6 +11,7 @@ import '../core/result.dart';
 import '../models/enums.dart';
 import '../models/movie.dart';
 import '../models/world_state.dart';
+import 'content_lifecycle_system.dart';
 import 'movie_system.dart';
 import 'rights_system.dart';
 
@@ -170,11 +171,23 @@ class WindowsSynergySystem {
     );
     if (!res.ok) return SimResult.failure(res.error);
 
-    final subLift = SimMath.round4(
-      SimMath.clamp((m.worldwideGrossM / 180.0) * (0.45 + m.audienceScore / 130.0), 0.08, 3.8),
+    final impact = OttAudienceEngine.evaluatePremiereImpact(
+      state,
+      platform: plat,
+      title: ct,
+      eligibleTerritories: ct.availableTerritories,
+      isExclusive: true,
+      marketingAwareness: m.marketing.awareness,
+      marketingAnticipation: SimMath.clamp(m.audienceScore / 110.0, 0.2, 0.9),
+      talentStarPowerSum: m.leadCastIds.map(state.talentById).where((t) => t != null).fold(0.0, (s, t) => s + t!.starPower),
+      franchiseMultiplier: m.franchiseId > 0 ? (state.franchiseById(m.franchiseId)?.boxOfficeMultiplier ?? 1.0) : 1.0,
     );
+    final subLift = impact.estimatedNewSubsM;
     plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLift);
-    plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.14, 0, 1);
+    plat.lastMajorPremiereDay = state.calendar.dayIndex;
+    ct.premiereExecuted = true;
+    ct.premiereDayActual = state.calendar.dayIndex;
+    ct.estimatedSubsAcquiredM = SimMath.round4(ct.estimatedSubsAcquiredM + subLift);
     m.pay1Paid = true;
     m.directOttPlatformId = plat.id;
     m.directOttSubsAddedM = SimMath.round4(m.directOttSubsAddedM + subLift);
@@ -183,12 +196,12 @@ class WindowsSynergySystem {
       state.emitNews(
         category: NewsCategory.streamingMilestone,
         headline: '"${m.title}" lands exclusively on ${plat.name}',
-        detail: 'Retained theatrical hit drives +${SimMath.formatMillions(subLift)} subscriber acquisition wave.',
+        detail: impact.explanation,
         sourceEntityType: 'ott',
         sourceEntityId: '${plat.id}',
       );
     }
-    return SimResult.success(subLift, 'Retained on ${plat.name} (+${SimMath.formatMillions(subLift)} est. adds).');
+    return SimResult.success(subLift, 'Retained on ${plat.name} (${impact.explanation}).');
   }
 
   /// Launches a movie spin-off directly from a successful streaming series!

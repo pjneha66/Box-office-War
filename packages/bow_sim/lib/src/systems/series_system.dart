@@ -12,6 +12,7 @@ import '../models/enums.dart';
 import '../models/rights.dart';
 import '../models/series.dart';
 import '../models/world_state.dart';
+import 'content_lifecycle_system.dart';
 import 'rules_ott.dart';
 
 class SeriesSystem {
@@ -155,6 +156,9 @@ class SeriesSystem {
           }
         }
         if (sn.productionDaysLeft <= 0) {
+          for (final ep in sn.episodes) {
+            ep.delivered = true;
+          }
           sn.phase = ProductionPhase.released;
           sn.premiereDay = today;
           _scheduleEpisodeDates(sn, today);
@@ -163,7 +167,7 @@ class SeriesSystem {
       } else if (sn.phase == ProductionPhase.released && !sn.allEpisodesAired) {
         for (var i = 0; i < sn.episodes.length; i++) {
           final ep = sn.episodes[i];
-          if (ep.released || ep.airDay > today) continue;
+          if (ep.released || !ep.delivered || ep.airDay > today) continue;
           _releaseEpisode(state, s, sn, ep, i);
         }
         if (sn.allEpisodesAired) {
@@ -209,6 +213,9 @@ class SeriesSystem {
             catalogValueM: SimMath.round2(sn.totalBudgetM * 0.65),
             isOriginal: true,
             sourceSeriesId: s.id,
+            productionOrAcqCostM: s.lifetimeCostM,
+            isDelivered: true,
+            premiereExecuted: false,
             runtimeHours: sn.episodeCount * 0.82,
           );
     // Refresh quality/catalog value when Season 2+ premieres!
@@ -219,11 +226,12 @@ class SeriesSystem {
       ct.audienceDemand = SimMath.round1(SimMath.clamp(ct.quality * 0.88, 20, 98));
       ct.catalogValueM = SimMath.round2(ct.catalogValueM + sn.totalBudgetM * 0.35);
       ct.releaseDay = state.calendar.dayIndex;
+      ct.isDelivered = true;
     }
 
     if (s.targetPlatformId > 0) {
       final plat = state.platformById(s.targetPlatformId);
-      if (plat != null) {
+      if (plat != null && plat.active) {
         final already = state.contracts.any((c) => c.active && c.titleId == ct.id && c.licenseePlatformId == plat.id);
         if (!already) {
           state.contracts.add(LicenseContract(
@@ -241,13 +249,31 @@ class SeriesSystem {
             feeUpfrontM: 0,
           ));
         }
-        // Real series premiere boosts subscriber acquisition on host platform!
-        final subLift = SimMath.round4(
-          SimMath.clamp((sn.quality / 100.0) * (sn.episodeCount * 0.045) * (1.0 + s.buzz * 0.35), 0.04, 2.4),
+        // Genuine audience-evaluated premiere impact (no hardcoded sub boost!)
+        final starPower = s.recurringCastIds
+            .map(state.talentById)
+            .where((t) => t != null)
+            .fold(0.0, (sum, t) => sum + t!.starPower);
+        final franMult = s.franchiseId > 0
+            ? (state.franchiseById(s.franchiseId)?.boxOfficeMultiplier ?? 1.0)
+            : 1.0;
+        final impact = OttAudienceEngine.evaluatePremiereImpact(
+          state,
+          platform: plat,
+          title: ct,
+          eligibleTerritories: ct.availableTerritories,
+          isExclusive: true,
+          marketingAwareness: SimMath.clamp(s.buzz * 0.45, 0.15, 0.85),
+          marketingAnticipation: SimMath.clamp(sn.quality / 120.0, 0.2, 0.9),
+          talentStarPowerSum: starPower,
+          franchiseMultiplier: franMult,
         );
-        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLift);
-        plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.16, 0, 1);
-        sn.subsDrivenM = SimMath.round4(sn.subsDrivenM + subLift);
+        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + impact.estimatedNewSubsM);
+        plat.lastMajorPremiereDay = state.calendar.dayIndex;
+        ct.premiereExecuted = true;
+        ct.premiereDayActual = state.calendar.dayIndex;
+        ct.estimatedSubsAcquiredM = SimMath.round4(ct.estimatedSubsAcquiredM + impact.estimatedNewSubsM);
+        sn.subsDrivenM = SimMath.round4(sn.subsDrivenM + impact.estimatedNewSubsM);
       }
     }
   }
@@ -261,11 +287,13 @@ class SeriesSystem {
       isBinge: sn.releaseStrategy == SeriesReleaseStrategy.binge,
     );
     final plat = state.platformById(s.targetPlatformId);
-    final baseAudienceM = plat != null
-        ? (plat.totalPaidSubscribersM * 0.28 + 0.4).clamp(0.3, 45.0)
+    final activePoolM = plat != null
+        ? (plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.5).clamp(0.05, 500.0)
         : 2.2;
+    final baseAudienceM = (activePoolM * 0.32).clamp(0.05, activePoolM);
     final views = SimMath.round4(
-      baseAudienceM * ret * (0.65 + ep.quality / 130.0) * (1.0 + s.buzz * 0.25) * state.rng.rangeDouble(0.9, 1.12),
+      (baseAudienceM * ret * (0.65 + ep.quality / 130.0) * (1.0 + s.buzz * 0.25) * state.rng.rangeDouble(0.9, 1.12))
+          .clamp(0.0, activePoolM),
     );
     ep.viewsM = views;
     ep.completionRate = SimMath.round4(SimMath.clamp(0.48 + ep.quality / 210.0, 0.35, 0.94));

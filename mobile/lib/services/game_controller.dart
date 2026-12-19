@@ -21,6 +21,8 @@ class GameController extends ChangeNotifier {
   int careerEpoch = 0;
   int activeOttPlatformId = 0;
   int focusMovieId = 0;
+  bool pendingWizardDirectOtt = false;
+  String pendingWizardGenre = '';
   String lastMigrationNotice = '';
   Map<String, dynamic> vaultHealth = const {};
   List<SlotSummary> slots = const [];
@@ -56,6 +58,11 @@ class GameController extends ChangeNotifier {
   void setFocusMovie(int movieId) {
     focusMovieId = movieId;
     notifyListeners();
+  }
+
+  void requestMovieWizard({bool directToOtt = false, String genreId = ''}) {
+    pendingWizardDirectOtt = directToOtt;
+    pendingWizardGenre = genreId;
   }
 
   /// Mutates state silently on intermediate slider frames without hammering disk saves.

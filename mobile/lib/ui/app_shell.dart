@@ -30,6 +30,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _companyInitialSub = 0;
   int _moviesInitialSub = 0;
   int _ottInitialSub = 0;
+  int _navNonce = 0;
 
   GameController get c => widget.controller;
 
@@ -86,6 +87,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (movieId != null && movieId > 0) c.setFocusMovie(movieId);
     setState(() {
       _tab = tab;
+      _navNonce++;
       if (subTab != null) {
         if (tab == 1) _moviesInitialSub = subTab;
         if (tab == 2) _ottInitialSub = subTab;
@@ -194,7 +196,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             _jumpTo(i, subTab: subTab, movieId: movieId),
       ),
       MoviesTab(
-        key: ValueKey('movies_${c.careerEpoch}_$_moviesInitialSub'),
+        key: ValueKey('movies_${c.careerEpoch}_${_moviesInitialSub}_$_navNonce'),
         controller: c,
         initialSubTab: _moviesInitialSub,
       ),
@@ -202,6 +204,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         key: ValueKey('ott_${c.careerEpoch}_$_ottInitialSub'),
         controller: c,
         initialSubTab: _ottInitialSub,
+        onOpenMovieWizard: ({bool directToOtt = true, String genreId = ''}) {
+          c.requestMovieWizard(directToOtt: directToOtt, genreId: genreId);
+          _jumpTo(1, subTab: 1);
+        },
       ),
       MarketTab(
         key: ValueKey('market_${c.careerEpoch}'),

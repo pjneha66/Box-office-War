@@ -204,7 +204,7 @@ class _HomeTabState extends State<HomeTab> {
                   label: plat != null
                       ? 'Order an Original Series on ${plat.name}'
                       : 'Launch your own OTT streaming service',
-                  onTap: () => widget.onJumpTab(2, subTab: plat != null ? 2 : 0),
+                  onTap: () => widget.onJumpTab(2, subTab: plat != null ? 1 : 0),
                 ),
                 _CheckItem(
                   done: hasMonth,

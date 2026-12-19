@@ -40,6 +40,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
+    // Exercise redesigned v51.1 OTT Console sub-tabs + Storefront at 360px
+    await tester.tap(find.text('OTT'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    for (final sub in ['Content Studio', 'Productions', 'Programming', 'Library', 'Analytics', 'Finances']) {
+      final f = find.text(sub);
+      if (f.evaluate().isNotEmpty) {
+        await tester.tap(f.first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+      }
+    }
+    await tester.tap(find.text('Storefront'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+
     // Light theme toggle
     c.toggleTheme();
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.light), home: AppShell(controller: c)));

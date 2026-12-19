@@ -61,6 +61,16 @@ class _MoviesTabState extends State<MoviesTab> {
   void initState() {
     super.initState();
     _sub = widget.initialSubTab;
+    if (widget.controller.pendingWizardDirectOtt) {
+      _wizRelease = ReleaseStrategy.directToOtt;
+      _wizWindowDays = 0;
+      widget.controller.pendingWizardDirectOtt = false;
+    }
+    if (widget.controller.pendingWizardGenre.isNotEmpty) {
+      _genreId = widget.controller.pendingWizardGenre;
+      _subgenre = ContentData.genre(_genreId).subgenres.first;
+      widget.controller.pendingWizardGenre = '';
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final fid = widget.controller.focusMovieId;
       if (fid > 0 && mounted) {

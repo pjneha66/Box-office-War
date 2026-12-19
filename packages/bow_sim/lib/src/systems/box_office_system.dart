@@ -20,6 +20,7 @@ import '../models/rights.dart';
 import '../models/talent.dart';
 import '../models/v51_models.dart';
 import '../models/world_state.dart';
+import 'content_lifecycle_system.dart';
 import 'franchise_system.dart';
 import 'gameplay_systems.dart';
 import 'movie_system.dart';
@@ -74,6 +75,31 @@ class BoxOfficeSystem {
       m,
       '"${m.title}" dated for ${state.calendar.resolve(releaseDay).shortLabel} (${strategy.label}).',
     );
+  }
+
+  /// Allows changing a movie's release strategy before launch if no contract locks it (§5).
+  static SimResult<MovieEntity> updatePreReleaseStrategy(
+    WorldState state, {
+    required int movieId,
+    required ReleaseStrategy newStrategy,
+    int theatricalWindowDays = 45,
+  }) {
+    final m = state.movieById(movieId);
+    if (m == null || m.phase == ProductionPhase.released || m.phase == ProductionPhase.cancelled) {
+      return const SimResult.failure('Release strategy is locked after launch.');
+    }
+    final existingTitle = state.titles.where((t) => t.sourceMovieId == m.id).toList();
+    if (existingTitle.isNotEmpty) {
+      final hasExclContract = state.contracts.any(
+        (c) => c.active && c.titleId == existingTitle.first.id && c.isExclusive && c.licenseeCompanyId != m.ownerCompanyId,
+      );
+      if (hasExclContract) {
+        return const SimResult.failure('Cannot switch strategy: an active third-party exclusive contract locks this window.');
+      }
+    }
+    m.releaseStrategy = newStrategy;
+    m.theatricalWindowDays = newStrategy == ReleaseStrategy.directToOtt ? 0 : theatricalWindowDays.clamp(0, 120);
+    return SimResult.success(m, 'Updated "${m.title}" to ${newStrategy.label}.');
   }
 
   /// v48-restored release date clash analytics across overlapping markets.
@@ -152,9 +178,16 @@ class BoxOfficeSystem {
             catalogValueM: SimMath.round2((m.budgetM * 0.25 + m.qualityOverall * 0.15).clamp(2.0, 250.0)),
             isOriginal: m.releaseStrategy == ReleaseStrategy.directToOtt,
             sourceMovieId: m.id,
+            productionOrAcqCostM: m.totalCostM,
+            marketingSpendM: m.marketing.spendM,
+            isDelivered: true,
+            premiereExecuted: false,
             runtimeHours: 2.0,
           );
     if (existingTitle.isEmpty) state.registerTitle(contentTitle);
+    contentTitle.isDelivered = true;
+    contentTitle.productionOrAcqCostM = m.totalCostM;
+    contentTitle.marketingSpendM = m.marketing.spendM;
 
     // Direct-to-OTT launch (or day-and-date streaming leg)
     if (m.releaseStrategy == ReleaseStrategy.directToOtt ||
@@ -163,30 +196,46 @@ class BoxOfficeSystem {
       if (ownedPlats.isNotEmpty) {
         final plat = ownedPlats.first;
         // NOTE: Do NOT automatically attach theatrical-exclusive titles — only explicit Direct-OTT/Day-and-Date!
-        state.contracts.add(LicenseContract(
-          id: state.ids.next(),
-          titleId: contentTitle.id,
-          licensorCompanyId: comp.id,
-          licenseePlatformId: plat.id,
-          licenseeCompanyId: comp.id,
-          scope: RightsScope.permanentOwnership,
-          territories: const ['ALL'],
-          startDay: state.calendar.dayIndex,
-          expiryDay: 0,
-          feeUpfrontM: 0,
-        ));
+        final hasCtr = state.contracts.any((c) => c.active && c.titleId == contentTitle.id && c.licenseePlatformId == plat.id);
+        if (!hasCtr) {
+          state.contracts.add(LicenseContract(
+            id: state.ids.next(),
+            titleId: contentTitle.id,
+            licensorCompanyId: comp.id,
+            licenseePlatformId: plat.id,
+            licenseeCompanyId: comp.id,
+            scope: RightsScope.permanentOwnership,
+            territories: const ['ALL'],
+            startDay: state.calendar.dayIndex,
+            expiryDay: 0,
+            feeUpfrontM: 0,
+          ));
+        }
         m.directOttPlatformId = plat.id;
-        final subLift = SimMath.round4(
-          SimMath.clamp((m.qualityOverall / 100.0) * (0.3 + m.marketing.awareness * 1.4), 0.05, 3.2),
+        final starSum = m.leadCastIds.map(state.talentById).whereType<TalentMember>().fold(0.0, (s, t) => s + t.starPower);
+        final franMult = m.franchiseId > 0 ? (state.franchiseById(m.franchiseId)?.boxOfficeMultiplier ?? 1.0) : 1.0;
+        final impact = OttAudienceEngine.evaluatePremiereImpact(
+          state,
+          platform: plat,
+          title: contentTitle,
+          eligibleTerritories: contentTitle.availableTerritories,
+          isExclusive: true,
+          marketingAwareness: m.marketing.awareness,
+          marketingAnticipation: m.marketing.interest,
+          talentStarPowerSum: starSum,
+          franchiseMultiplier: franMult,
         );
-        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLift);
-        plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.14, 0, 1);
-        m.directOttSubsAddedM = subLift;
+        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + impact.estimatedNewSubsM);
+        plat.lastMajorPremiereDay = state.calendar.dayIndex;
+        contentTitle.premiereExecuted = true;
+        contentTitle.premiereDayActual = state.calendar.dayIndex;
+        contentTitle.estimatedSubsAcquiredM = SimMath.round4(contentTitle.estimatedSubsAcquiredM + impact.estimatedNewSubsM);
+        m.directOttSubsAddedM = impact.estimatedNewSubsM;
         if (comp.isPlayer) {
           state.emitNews(
             category: NewsCategory.streamingMilestone,
             headline: '"${m.title}" premieres on ${plat.name}',
-            detail: 'Projected +${SimMath.formatMillions(subLift)} subscriber acquisition wave.',
+            detail: impact.explanation,
             sourceEntityType: 'movie',
             sourceEntityId: '${m.id}',
           );

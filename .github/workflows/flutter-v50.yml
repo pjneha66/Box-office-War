@@ -98,4 +98,4 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
             --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v${APP_VER})" \
-            --notes "Pure Dart simulation (bow_sim) + procedural posters/portraits/logos + 4 GLSL shaders + 8-stage Movie Wizard + Dual-Mode OTT Storefront + Rights Negotiation Room + 12-Month Programming Calendar. Signed & fully offline."
+            --notes "v${APP_VER}: Unified Content Lifecycle & Rights-Aware OTT Programming. Removes ProgrammingCalendarSystem content-generation/sub-boost shortcut; adds 3rd-party commissioning with milestones, 9-point premiere validation, 13-factor audience engine, bounded watch-time & non-additive attribution, 9 OTT premiere marketing levers w/ delay waste, 10-destination OTT console + 9 lifecycle badges, pre-buy & first-look deals, rival AI lifecycle parity, v51.0->v51.1 save migration, and 57 passing bow_sim tests. Signed & fully offline."

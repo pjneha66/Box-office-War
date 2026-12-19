@@ -18,6 +18,7 @@ export 'src/data/world_seed.dart';
 
 // Models
 export 'src/models/company.dart';
+export 'src/models/content_lifecycle_models.dart';
 export 'src/models/enums.dart';
 export 'src/models/events_awards.dart';
 export 'src/models/finance.dart';
@@ -38,6 +39,7 @@ export 'src/systems/rules_ott.dart';
 // Simulation systems
 export 'src/systems/box_office_system.dart';
 export 'src/systems/charts_system.dart';
+export 'src/systems/content_lifecycle_system.dart';
 export 'src/systems/finance_system.dart';
 export 'src/systems/franchise_system.dart';
 export 'src/systems/gameplay_systems.dart';

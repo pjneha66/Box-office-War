@@ -756,23 +756,355 @@ Future<void> main() async {
     _expect(acc.ok, 'negotiation executed into active contract');
   });
 
-  await _test('ProgrammingCalendarSystem detects droughts & launches premieres', () async {
+  await _test('v51.1 ProgrammingCalendarSystem detects droughts only from confirmed delivered releases', () async {
     final w = WorldFactory.createWorld(companyName: 'ProgCo', origin: CareerOrigin.indieOttStartup, seed: 'PRG1');
     final plat = w.playerPrimaryPlatform!;
     final gapsBefore = ProgrammingCalendarSystem.droughtMonthsAhead(w, plat.id);
     _expect(gapsBefore.length == 12, 'fresh platform has 12 drought months');
-    final slot = ProgrammingCalendarSystem.scheduleSlot(
+    // Unfinished movie scheduled tentatively MUST NOT remove drought month!
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(
+        title: 'Tentative Original',
+        genreId: 'drama',
+        scale: MovieScale.indie,
+        budgetM: 8,
+        releaseStrategy: ReleaseStrategy.directToOtt,
+        theatricalWindowDays: 0,
+      ),
+    ).value!;
+    final slot = ProgrammingCalendarSystem.scheduleMoviePremiere(
       w,
       platformId: plat.id,
-      title: 'Apex Holiday Drop',
-      slotType: 'holiday_special',
-      scheduledDay: w.calendar.dayIndex + 3,
-      genreId: 'drama',
+      movieId: m.id,
+      scheduledDay: w.calendar.dayIndex + 10,
     );
-    _expect(slot.ok, 'programming slot scheduled');
-    _expect(ProgrammingCalendarSystem.droughtMonthsAhead(w, plat.id).length == 11, 'drought count decreased');
+    _expect(slot.ok && slot.value!.premiereStatus == PremiereStatus.tentative, 'in-prod movie marked tentative');
+    _expect(ProgrammingCalendarSystem.droughtMonthsAhead(w, plat.id).length == 12, 'tentative unfinished slot does not reduce droughts');
+  });
+
+  // ── v51.1 Mandatory Content Lifecycle & Rights-Aware Calendar Regression Suite (17 tests!) ──
+  await _test('v51.1 [1] Scheduling alone cannot create a ContentTitle', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg1', origin: CareerOrigin.indieOttStartup, seed: 'REG01');
+    final plat = w.playerPrimaryPlatform!;
+    final titleCount0 = w.titles.length;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Real Prod', genreId: 'drama', scale: MovieScale.indie, budgetM: 8, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex + 2);
+    WorldSimulation(w).advanceDays(5, respectAutoPause: false);
+    _expect(w.titles.length == titleCount0, 'calendar created zero ContentTitles');
+  });
+
+  await _test('v51.1 [2] Scheduling alone cannot increase subscriber count', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg2', origin: CareerOrigin.indieOttStartup, seed: 'REG02');
+    final plat = w.playerPrimaryPlatform!;
+    final boost0 = plat.pendingSubscribersBoostM;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'NoFreeSubs', genreId: 'drama', scale: MovieScale.indie, budgetM: 8, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex + 2);
+    _expectClose(plat.pendingSubscribersBoostM, boost0, 0.0001, 'no boost on schedule');
     WorldSimulation(w).advanceDays(4, respectAutoPause: false);
-    _expect(w.titles.any((t) => t.title == 'Apex Holiday Drop'), 'premiere added to live catalog');
+    _expectClose(plat.pendingSubscribersBoostM, boost0, 0.0001, 'no boost while undelivered');
+  });
+
+  await _test('v51.1 [3] An unfinished movie cannot premiere', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg3', origin: CareerOrigin.conglomerate, seed: 'REG03');
+    final plat = w.playerPrimaryPlatform!;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'HalfBaked', genreId: 'thriller', scale: MovieScale.indie, budgetM: 9, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    final slot = ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex).value!;
+    final check = ProgrammingCalendarSystem.validatePremiere(w, slot);
+    _expect(!check.ok && check.recommendedAction == 'postpone', 'validation blocks unfinished movie');
+    WorldSimulation(w).advanceDays(2, respectAutoPause: false);
+    _expect(!slot.launched && slot.premiereStatus == PremiereStatus.postponed, 'postponed cleanly');
+  });
+
+  await _test('v51.1 [4] An unfinished episode cannot premiere', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg4', origin: CareerOrigin.conglomerate, seed: 'REG04');
+    final plat = w.playerPrimaryPlatform!;
+    final s = SeriesSystem.greenlightSeries(
+      w,
+      companyId: w.playerCompanyId,
+      title: 'Undelivered Show',
+      genreId: 'drama',
+      format: SeriesFormat.limited,
+      episodeCount: 4,
+      budgetPerEpisodeM: 2.0,
+      releaseStrategy: SeriesReleaseStrategy.weekly,
+      showrunnerId: 0,
+      targetPlatformId: plat.id,
+    ).value!;
+    // Force airDay to today while delivered=false
+    final ep0 = s.currentSeason!.episodes.first;
+    ep0.airDay = w.calendar.dayIndex;
+    ep0.delivered = false;
+    final slot = ProgrammingCalendarSystem.scheduleSeriesPremiere(w, platformId: plat.id, seriesId: s.id, scheduledDay: w.calendar.dayIndex).value!;
+    _expect(!ProgrammingCalendarSystem.validatePremiere(w, slot).ok, 'series slot blocked before delivery');
+    WorldSimulation(w).advanceDays(2, respectAutoPause: false);
+    _expect(!ep0.released, 'undelivered episode never aired');
+  });
+
+  await _test('v51.1 [5] Completed originals can premiere with valid rights', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg5', origin: CareerOrigin.conglomerate, seed: 'REG05');
+    final plat = w.playerPrimaryPlatform!;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Delivered Original', genreId: 'scifi', scale: MovieScale.indie, budgetM: 10, scriptQuality: 85, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    final sim = WorldSimulation(w);
+    var guard = 0;
+    while (!m.postProduction.finalDelivered && guard < 240) {
+      sim.advanceDay();
+      guard++;
+    }
+    _expect(m.postProduction.finalDelivered, 'movie finished & delivered');
+    final ct = ContentTitle(
+      id: w.ids.next(),
+      title: m.title,
+      contentType: ContentType.movie,
+      ownerCompanyId: w.playerCompanyId,
+      productionCompanyId: w.playerCompanyId,
+      releaseDay: w.calendar.dayIndex,
+      genreId: m.genreId,
+      language: m.language,
+      availableTerritories: const ['ALL'],
+      quality: m.qualityOverall,
+      audienceDemand: 78,
+      catalogValueM: 12,
+      isOriginal: true,
+      isDelivered: true,
+      sourceMovieId: m.id,
+    );
+    w.registerTitle(ct);
+    RightsSystem.executeLicense(
+      state: w,
+      titleId: ct.id,
+      licenseePlatformId: plat.id,
+      scope: RightsScope.permanentOwnership,
+      territories: const ['ALL'],
+      durationDays: 0,
+      feeUpfrontM: 0,
+    );
+    final slot = ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex + 1).value!;
+    _expect(slot.isConfirmed, 'delivered original confirmed on calendar');
+    sim.advanceDays(2, respectAutoPause: false);
+    _expect(slot.launched && slot.premiereStatus == PremiereStatus.premiered && ct.premiereExecuted, 'completed original premiered cleanly');
+  });
+
+  await _test('v51.1 [6] Licensed titles can premiere only in eligible territories', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg6', origin: CareerOrigin.conglomerate, seed: 'REG06');
+    final plat = w.playerPrimaryPlatform!;
+    final title = w.titles.firstWhere((t) => t.ownerCompanyId != w.playerCompanyId && t.isDelivered);
+    final lic = RightsSystem.executeLicense(
+      state: w,
+      titleId: title.id,
+      licenseePlatformId: plat.id,
+      scope: RightsScope.regional,
+      territories: const ['india'],
+      durationDays: 180,
+      feeUpfrontM: 2.0,
+    );
+    _expect(lic.ok, 'India regional license granted');
+    final badSched = ProgrammingCalendarSystem.scheduleLicensedTitlePremiere(
+      w,
+      platformId: plat.id,
+      titleId: title.id,
+      scheduledDay: w.calendar.dayIndex + 2,
+      eligibleTerritories: const ['us_ca'],
+    );
+    _expect(!badSched.ok, 'US premiere rejected under India-only license');
+    final okSched = ProgrammingCalendarSystem.scheduleLicensedTitlePremiere(
+      w,
+      platformId: plat.id,
+      titleId: title.id,
+      scheduledDay: w.calendar.dayIndex + 2,
+      eligibleTerritories: const ['india'],
+    );
+    _expect(okSched.ok, 'India premiere permitted');
+  });
+
+  await _test('v51.1 [7] Expired licenses block streaming and premieres', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg7', origin: CareerOrigin.conglomerate, seed: 'REG07');
+    final plat = w.playerPrimaryPlatform!;
+    final title = w.titles.firstWhere((t) => t.ownerCompanyId != w.playerCompanyId && t.isDelivered);
+    final lic = RightsSystem.executeLicense(
+      state: w,
+      titleId: title.id,
+      licenseePlatformId: plat.id,
+      scope: RightsScope.nonExclusive,
+      territories: const ['ALL'],
+      durationDays: 5,
+      feeUpfrontM: 1.0,
+    ).value!;
+    final slot = ProgrammingCalendarSystem.scheduleLicensedTitlePremiere(
+      w,
+      platformId: plat.id,
+      titleId: title.id,
+      scheduledDay: w.calendar.dayIndex + 2,
+    ).value!;
+    WorldSimulation(w).advanceDays(8, respectAutoPause: false);
+    _expect(!lic.active, 'license expired');
+    _expect(!RightsSystem.activeCatalogForPlatform(w, plat.id).any((x) => x.id == title.id), 'expired title removed from active catalog');
+    // Verify premiere validation rejects expired contract if reset
+    slot.launched = false;
+    slot.premiereStatus = PremiereStatus.confirmed;
+    final chk = ProgrammingCalendarSystem.validatePremiere(w, slot);
+    _expect(!chk.ok && chk.recommendedAction == 'cancel', 'expired license blocks premiere');
+  });
+
+  await _test('v51.1 [8] Exclusivity conflicts & duplicate active licenses are rejected', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg8', origin: CareerOrigin.conglomerate, seed: 'REG08');
+    final p1 = w.playerPrimaryPlatform!;
+    final p2 = w.platforms.firstWhere((p) => p.id != p1.id);
+    final title = w.titles.firstWhere((t) => t.ownerCompanyId != w.playerCompanyId && t.isDelivered);
+    final r1 = RightsSystem.executeLicense(state: w, titleId: title.id, licenseePlatformId: p1.id, scope: RightsScope.exclusiveWorldwide, territories: const ['ALL'], durationDays: 90, feeUpfrontM: 4.0);
+    _expect(r1.ok, 'initial exclusive granted');
+    final dup = RightsSystem.executeLicense(state: w, titleId: title.id, licenseePlatformId: p1.id, scope: RightsScope.exclusiveWorldwide, territories: const ['ALL'], durationDays: 90, feeUpfrontM: 4.0);
+    _expect(!dup.ok, 'duplicate license rejected');
+    final conf = RightsSystem.executeLicense(state: w, titleId: title.id, licenseePlatformId: p2.id, scope: RightsScope.nonExclusive, territories: const ['uk'], durationDays: 30, feeUpfrontM: 2.0);
+    _expect(!conf.ok, 'overlapping exclusive rejected');
+  });
+
+  await _test('v51.1 [9] Delayed productions postpone scheduled premieres and waste marketing', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg9', origin: CareerOrigin.conglomerate, seed: 'REG09');
+    final plat = w.playerPrimaryPlatform!;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Delayed Feature', genreId: 'action', scale: MovieScale.mid, budgetM: 35, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    final slot = ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex + 1).value!;
+    PremiereMarketingSystem.runAction(w, slotId: slot.id, actionId: 'trailer');
+    final aw0 = slot.marketingAwareness;
+    final day0 = slot.scheduledDay;
+    WorldSimulation(w).advanceDays(2, respectAutoPause: false);
+    _expect(slot.premiereStatus == PremiereStatus.postponed && slot.scheduledDay > day0, 'premiere postponed past original date');
+    _expect(slot.marketingWasteM > 0 && slot.marketingAwareness < aw0, 'delay incurred marketing waste and awareness decay');
+  });
+
+  await _test('v51.1 [10] Cancelled premieres do not increase engagement or subscribers', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg10', origin: CareerOrigin.conglomerate, seed: 'REG10');
+    final plat = w.playerPrimaryPlatform!;
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Cancelled Drop', genreId: 'horror', scale: MovieScale.indie, budgetM: 6, releaseStrategy: ReleaseStrategy.directToOtt, theatricalWindowDays: 0),
+    ).value!;
+    final slot = ProgrammingCalendarSystem.scheduleMoviePremiere(w, platformId: plat.id, movieId: m.id, scheduledDay: w.calendar.dayIndex + 2).value!;
+    final boost0 = plat.pendingSubscribersBoostM;
+    final cx = ProgrammingCalendarSystem.cancelSlot(w, slot.id);
+    _expect(cx.ok && slot.premiereStatus == PremiereStatus.cancelled, 'slot cancelled');
+    WorldSimulation(w).advanceDays(5, respectAutoPause: false);
+    _expectClose(plat.pendingSubscribersBoostM, boost0, 0.0001, 'zero subs added from cancelled premiere');
+    _expect(!slot.launched && slot.lastImpactSubsM == 0, 'zero engagement recorded');
+  });
+
+  await _test('v51.1 [11] Duplicate release execution cannot duplicate income or subscribers', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg11', origin: CareerOrigin.conglomerate, seed: 'REG11');
+    final plat = w.playerPrimaryPlatform!;
+    final ev = BroadcastRightsSystem.acquireBroadcastRights(
+      w,
+      platformId: plat.id,
+      eventTitle: 'One-Time Cup',
+      eventKind: 'sports',
+      eventDay: w.calendar.dayIndex,
+      rightsFeeM: 8.0,
+      ppvPriceUsd: 14.99,
+    ).value!;
+    final r1 = BroadcastRightsSystem.executeBroadcast(w, ev);
+    final cashAfter1 = w.playerCompany.cashM;
+    final boostAfter1 = plat.pendingSubscribersBoostM;
+    final r2 = BroadcastRightsSystem.executeBroadcast(w, ev);
+    _expect(r1.ppvRevM > 0 && r2.ppvRevM == 0, 'second execution blocked');
+    _expectClose(w.playerCompany.cashM, cashAfter1, 0.0001, 'no duplicate PPV income');
+    _expectClose(plat.pendingSubscribersBoostM, boostAfter1, 0.0001, 'no duplicate subscribers');
+  });
+
+  await _test('v51.1 [12] Audience viewing time remains within simulated capacity', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg12', origin: CareerOrigin.establishedStreamer, seed: 'REG12');
+    final plat = w.playerPrimaryPlatform!;
+    WorldSimulation(w).advanceDays(35, respectAutoPause: false);
+    _expect(plat.dailyWatchHoursCapacityM > 0, 'capacity computed');
+    _expect(plat.lastDailyWatchHoursM <= plat.dailyWatchHoursCapacityM + 0.01, 'daily watch hours within active user capacity');
+    _assertWorldClean(w, 'WatchTimeCap');
+  });
+
+  await _test('v51.1 [13] Subscription revenue attribution is NOT double-counted', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg13', origin: CareerOrigin.establishedStreamer, seed: 'REG13');
+    final plat = w.playerPrimaryPlatform!;
+    WorldSimulation(w).advanceDays(65, respectAutoPause: false);
+    final catalog = RightsSystem.activeCatalogForPlatform(w, plat.id);
+    final totalAttributed = catalog.fold(0.0, (s, t) => s + t.estimatedSubRevAttributionM);
+    final ledgerSubRev = w.playerCompany.ledger.annualHistory.fold(0.0, (s, h) => s + (h.byCategory[TxCategory.ottSubscriptions.id] ?? 0.0)) +
+        (w.playerCompany.ledger.currentYearTx[TxCategory.ottSubscriptions.id] ?? 0.0);
+    _expect(totalAttributed <= ledgerSubRev + 0.5, 'attributed sub rev ($totalAttributed) <= booked ledger sub rev ($ledgerSubRev)');
+    final rep = ContentPerformanceSystem.reportForTitle(w, catalog.first.id, platformId: plat.id);
+    _expect(rep.attributionDisclaimer.contains('non-additive'), 'performance report explicitly labels non-additive attribution');
+  });
+
+  await _test('v51.1 [14] Rival platforms follow identical commissioning & lifecycle constraints', () async {
+    final w = WorldFactory.createWorld(companyName: 'Reg14', origin: CareerOrigin.conglomerate, seed: 'REG14');
+    final rivalPlat = w.platforms.firstWhere((p) => p.ownerCompanyId != w.playerCompanyId);
+    final indie = CommissionSystem.eligibleProducers(w, rivalPlat.ownerCompanyId).first;
+    final comm = CommissionSystem.commissionMovie(
+      w,
+      platformId: rivalPlat.id,
+      producerCompanyId: indie.id,
+      title: 'Rival Indie Deal',
+      genreId: 'drama',
+      scale: MovieScale.indie,
+      budgetM: 8.5,
+      deliveryDeadlineDay: w.calendar.dayIndex + 120,
+    );
+    _expect(comm.ok, 'rival commissioned indie movie cleanly');
+    _expect(w.movies.any((m) => m.id == comm.value!.productionId && m.ownerCompanyId == indie.id), 'indie company genuinely produces film');
+    final slot = ProgrammingCalendarSystem.scheduleCommissionPremiere(w, platformId: rivalPlat.id, commissionId: comm.value!.id, scheduledDay: w.calendar.dayIndex + 1).value!;
+    _expect(!slot.isConfirmed, 'rival commission cannot premiere before delivery');
+    WorldSimulation(w).advanceDays(3, respectAutoPause: false);
+    _expect(!slot.launched, 'rival blocked by same validation gate');
+  });
+
+  await _test('v51.1 [15] Existing v51.0.0 save migrates legacy programming slots safely', () async {
+    final w = WorldFactory.createWorld(companyName: 'MigV51', origin: CareerOrigin.indieOttStartup, seed: 'MIG51');
+    final plat = w.playerPrimaryPlatform!;
+    final raw = w.toJson()..['v'] = 51;
+    raw['prog'] = [
+      {'id': 9001, 'p': plat.id, 't': 'Old Launched Slot', 'st': 'holiday_special', 'd': 2, 'g': 'drama', 'c': 6.5, 'el': 0.8, 'ln': true},
+      {'id': 9002, 'p': plat.id, 't': 'Old Pending Slot', 'st': 'original_movie', 'd': 40, 'g': 'action', 'c': 14.0, 'el': 1.2, 'ln': false},
+    ];
+    final env = jsonEncode({'v': 51, 'chk': SimMath.fnv1aHex(jsonEncode(raw)), 'payload': raw});
+    final boostBefore = plat.pendingSubscribersBoostM;
+    final mig = SaveMigrations.loadOrMigrate(env);
+    _expect(mig.sourceEdition == 'v51', 'detected v51 save');
+    _expectClose(mig.state.playerPrimaryPlatform!.pendingSubscribersBoostM, boostBefore, 0.0001, 'zero re-granted subscribers on migration');
+    final archived = mig.state.programmingSlots.firstWhere((s) => s.id == 9001);
+    final pending = mig.state.programmingSlots.firstWhere((s) => s.id == 9002);
+    _expect(archived.launched && archived.premiereStatus == PremiereStatus.premiered, 'released slot archived');
+    _expect(pending.isLegacyPending && pending.legacyPaidCreditM == 14.0, 'pending slot converted cleanly with credit');
+    _expectClose(mig.state.legacyCreditsM, 14.0, 0.01, 'credit preserved inside legacyCreditsM');
+    _assertWorldClean(mig.state, 'V51ToV52Migration');
+  });
+
+  await _test('v51.1 [17] Long-term multi-year simulation remains strictly deterministic', () async {
+    final wA = WorldFactory.createWorld(companyName: 'DetLong', origin: CareerOrigin.conglomerate, seed: 'DET-LONG-511');
+    final wB = WorldFactory.createWorld(companyName: 'DetLong', origin: CareerOrigin.conglomerate, seed: 'DET-LONG-511');
+    WorldSimulation(wA).advanceDays(365, respectAutoPause: false);
+    WorldSimulation(wB).advanceDays(365, respectAutoPause: false);
+    _expectClose(wA.playerCompany.cashM, wB.playerCompany.cashM, 0.0001, 'year-1 cash identical');
+    _expectClose(wA.playerPrimaryPlatform!.totalPaidSubscribersM, wB.playerPrimaryPlatform!.totalPaidSubscribersM, 0.0001, 'year-1 subs identical');
+    _expect(wA.rng.state == wB.rng.state, 'RNG identical after 365 days');
+    _expect(wA.titles.length == wB.titles.length, 'content registry identical');
   });
 
   await _test('v51 MovieForecast, ReleaseClashes, CareerTiers, ExecMemos & ReleaseVerdict', () async {

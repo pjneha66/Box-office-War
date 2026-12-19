@@ -14,6 +14,7 @@ class EpisodeRecord {
     required this.quality,
     required this.directorId,
     this.airDay = 0,
+    this.delivered = false,
     this.released = false,
     this.viewsM = 0.0,
     this.watchHoursM = 0.0,
@@ -28,6 +29,7 @@ class EpisodeRecord {
   double quality;
   int directorId;
   int airDay;
+  bool delivered;
   bool released;
   double viewsM;
   double watchHoursM;
@@ -42,6 +44,7 @@ class EpisodeRecord {
         'q': quality,
         'd': directorId,
         'air': airDay,
+        'dlv': delivered,
         'rel': released,
         'v': viewsM,
         'wh': watchHoursM,
@@ -57,6 +60,7 @@ class EpisodeRecord {
         quality: j['q'] is num ? (j['q'] as num).toDouble() : 60,
         directorId: j['d'] is num ? (j['d'] as num).toInt() : 0,
         airDay: j['air'] is num ? (j['air'] as num).toInt() : 0,
+        delivered: j['dlv'] == true || j['rel'] == true,
         released: j['rel'] == true,
         viewsM: j['v'] is num ? (j['v'] as num).toDouble() : 0,
         watchHoursM: j['wh'] is num ? (j['wh'] as num).toDouble() : 0,

@@ -8,9 +8,12 @@ import '../core/ledger.dart';
 import '../core/math_utils.dart';
 import '../core/result.dart';
 import '../data/markets_data.dart';
+import '../models/content_lifecycle_models.dart';
 import '../models/enums.dart';
 import '../models/ott.dart';
+import '../models/v51_models.dart';
 import '../models/world_state.dart';
+import 'content_lifecycle_system.dart';
 import 'rights_system.dart';
 import 'rules_ott.dart';
 import 'world_factory.dart';
@@ -242,8 +245,9 @@ class OttSystem {
     return SimResult.success(salePrice, 'Sold ${plat.name} for ${SimMath.formatMoney(salePrice)}.');
   }
 
-  /// Hosts a live PPV / special event (sports broadcast, concert, awards special,
-  /// stand-up special) on an owned OTT platform with finite PPV buy conversion.
+  /// Hosts a live PPV / special event by acquiring legitimate BroadcastEventRight,
+  /// creating its canonical ContentTitle + LicenseContract + ProgrammingSlot, and
+  /// executing it through `BroadcastRightsSystem` (zero flat sub shortcuts!).
   static SimResult<double> scheduleLiveEventPpv(
     WorldState state, {
     required int platformId,
@@ -252,54 +256,55 @@ class OttSystem {
     required double productionFeeM,
     required double ppvPriceUsd,
   }) {
-    final plat = state.platformById(platformId);
-    if (plat == null || !plat.active) return const SimResult.failure('Platform not active.');
-    final comp = state.companyById(plat.ownerCompanyId)!;
-    final fee = SimMath.round2(productionFeeM.clamp(1.0, 120.0));
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < fee) {
-      return SimResult.failure('Event rights/production require ${SimMath.formatMoney(fee)}.');
-    }
-    final paidFee = comp.ledger.spend(
-      TxCategory.ottContentLicenseIn,
-      fee,
-      idempotencyKey: 'ppv_fee_${plat.id}_${state.calendar.dayIndex}_$eventTitle',
+    final acq = BroadcastRightsSystem.acquireBroadcastRights(
+      state,
+      platformId: platformId,
+      eventTitle: eventTitle,
+      eventKind: contentKind,
+      eventDay: state.calendar.dayIndex,
+      rightsFeeM: productionFeeM,
+      ppvPriceUsd: ppvPriceUsd,
+      exclusive: true,
     );
-    if (!paidFee) {
-      return const SimResult.failure('This live event was already scheduled today.');
-    }
-    final baseUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.35;
-    final buyRate = switch (contentKind) {
-      'sports' => 0.11,
-      'concert' => 0.085,
-      'standup' => 0.055,
-      _ => 0.065,
-    };
-    final buysM = SimMath.round4(
-      (baseUsersM * buyRate * (14.0 / ppvPriceUsd.clamp(4.0, 49.0)) * state.rng.rangeDouble(0.82, 1.18))
-          .clamp(0.02, 18.0),
-    );
-    final grossRevM = SimMath.round2(buysM * ppvPriceUsd.clamp(4.0, 49.0));
-    comp.ledger.earn(
-      TxCategory.ottPpvTvod,
-      grossRevM,
-      idempotencyKey: 'ppv_rev_${plat.id}_${state.calendar.dayIndex}_$eventTitle',
-    );
-    final subLiftM = SimMath.round4((buysM * 0.22).clamp(0.02, 1.6));
-    plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLiftM);
-    plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.08, 0, 1);
+    if (!acq.ok || acq.value == null) return SimResult.failure(acq.error);
+    final ev = acq.value!;
+    final plat = state.platformById(platformId)!;
+    final res = BroadcastRightsSystem.executeBroadcast(state, ev);
+    state.programmingSlots.add(ProgrammingSlot(
+      id: state.ids.next(),
+      platformId: platformId,
+      title: ev.title,
+      slotType: 'sports_live',
+      scheduledDay: state.calendar.dayIndex,
+      genreId: ev.genreId,
+      sourceType: ProgrammingSourceType.liveEvent,
+      contentId: ev.contentTitleId,
+      productionId: ev.id,
+      contractId: ev.licenseContractId,
+      releaseStrategy: 'live_broadcast',
+      eligibleTerritories: List.of(ev.territories),
+      deliveryStatus: DeliveryStatus.delivered,
+      premiereStatus: PremiereStatus.premiered,
+      launched: true,
+      actualPremiereDay: state.calendar.dayIndex,
+      lastImpactSubsM: res.subLiftM,
+      lastImpactSummary: res.summary,
+    ));
 
     state.emitNews(
       category: NewsCategory.streamingMilestone,
-      headline: '${plat.name} airs live event "$eventTitle"',
-      detail: 'PPV revenue ${SimMath.formatMoney(grossRevM)} vs ${SimMath.formatMoney(fee)} cost (+${SimMath.formatMillions(subLiftM)} signup wave).',
+      headline: '${plat.name} airs live event "${ev.title}"',
+      detail: res.summary,
       sourceEntityType: 'ott',
       sourceEntityId: '${plat.id}',
     );
-    return SimResult.success(SimMath.round2(grossRevM - fee), 'Net event profit: ${SimMath.formatMoney(grossRevM - fee)} (${SimMath.formatMoney(grossRevM)} PPV).');
+    final net = SimMath.round2(res.ppvRevM - ev.rightsFeeM);
+    return SimResult.success(net, 'Net event profit: ${SimMath.formatMoney(net)} (${SimMath.formatMoney(res.ppvRevM)} PPV).');
   }
 
-  /// Daily engagement & chart viewership attribution using actual day-of-week weight
-  /// (fixes Sunday +11.9% inflation and mid-week month-end view drops!).
+  /// Daily engagement & chart viewership attribution strictly bounded within
+  /// active user viewing time capacity (`activeUsersM * 2.6` hrs/day) and
+  /// delivered, unexpired catalog rights!
   static void tickDaily(WorldState state) {
     final dayWeight = state.calendar.current.dailyStreamingWeight;
     final today = state.calendar.dayIndex;
@@ -310,28 +315,61 @@ class OttSystem {
         if (plat.crackdownGraceDays == 0) plat.sharingCrackdownActive = false;
       }
 
-      final catalog = RightsSystem.activeCatalogForPlatform(state, plat.id);
-      if (catalog.isNotEmpty) {
-        final activeUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.65;
-        final dau = SimMath.round4(activeUsersM * (0.42 + plat.satisfaction * 0.24));
-        plat.currentDauM = dau;
+      final activeUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.65;
+      final dau = SimMath.round4(activeUsersM * (0.42 + plat.satisfaction * 0.24));
+      plat.currentDauM = dau;
+      final maxDailyWatchHoursM = SimMath.round4(activeUsersM * 2.6);
+      plat.dailyWatchHoursCapacityM = maxDailyWatchHoursM;
+      plat.lastDailyWatchHoursM = 0.0;
 
+      final catalog = RightsSystem.activeCatalogForPlatform(state, plat.id);
+      if (catalog.isNotEmpty && maxDailyWatchHoursM > 0.001) {
         final totalAttentionScore = catalog.fold(
           0.0,
           (s, t) => s + _titleAttentionWeight(t, today),
         );
         if (totalAttentionScore > 0.001) {
-          final dailyPoolViewsM = dau * 1.45 * (dayWeight / 0.143);
+          // Daily pool strictly bounded to available user viewing time!
+          final desiredHoursM = dau * 1.65 * (dayWeight / 0.143);
+          final dailyPoolHoursM = desiredHoursM.clamp(0.0, maxDailyWatchHoursM);
+          final estDailyAdPoolM = plat.currentAdRevenueMonthlyM / 30.0;
+          final estDailySubPoolM = plat.currentSubRevenueMonthlyM / 30.0;
+          var usedHours = 0.0;
+          final launchedIds = plat.launchedMarketIds;
+
           for (final t in catalog) {
             final share = _titleAttentionWeight(t, today) / totalAttentionScore;
-            final views = SimMath.round4(dailyPoolViewsM * share);
+            final titleHours = SimMath.round4(dailyPoolHoursM * share);
+            final effRuntime = (t.runtimeHours * t.completionRate).clamp(0.35, 16.0);
+            final views = SimMath.round4(titleHours / effRuntime);
+            final ageFromPremiere = today - (t.premiereDayActual > 0 ? t.premiereDayActual : t.releaseDay);
+
             t.dailyViewsM = views;
             t.weeklyViewsM = SimMath.round4(t.weeklyViewsM + views);
             t.monthlyViewsM = SimMath.round4(t.monthlyViewsM + views);
             t.yearlyViewsM = SimMath.round4(t.yearlyViewsM + views);
             t.totalViewsM = SimMath.round4(t.totalViewsM + views);
-            final wh = SimMath.round4(views * t.runtimeHours * t.completionRate);
-            t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + wh);
+            t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + titleHours);
+            usedHours += titleHours;
+
+            // Track unique, day-1, week-1 & repeat viewing
+            final uniqueSlice = views * (ageFromPremiere <= 14 ? 0.85 : 0.42);
+            t.uniqueViewersM = SimMath.round4((t.uniqueViewersM + uniqueSlice).clamp(0.0, activeUsersM * 3.0));
+            t.repeatViewsM = SimMath.round4(t.repeatViewsM + (views - uniqueSlice).clamp(0.0, views));
+            if (ageFromPremiere == 0) t.firstDayViewersM = SimMath.round4(t.firstDayViewersM + views);
+            if (ageFromPremiere >= 0 && ageFromPremiere < 7) {
+              t.firstWeekViewersM = SimMath.round4(t.firstWeekViewersM + views);
+            }
+
+            // Non-additive watch-time attribution (sum <= actual platform daily rev!)
+            t.estimatedAdContributionM = SimMath.round4(t.estimatedAdContributionM + estDailyAdPoolM * share);
+            t.estimatedSubRevAttributionM = SimMath.round4(t.estimatedSubRevAttributionM + estDailySubPoolM * share);
+            t.estimatedSubsRetainedM = SimMath.round4(t.estimatedSubsRetainedM + plat.totalPaidSubscribersM * share * 0.008);
+            for (final mid in launchedIds) {
+              final cur = t.regionalPopularity[mid] ?? 0.0;
+              t.regionalPopularity[mid] = SimMath.round4(cur + views / (launchedIds.isEmpty ? 1 : launchedIds.length));
+            }
+
             t.trendingScore = SimMath.round2(t.trendingScore * 0.94 + views * 1.1);
             if (views > t.everPremierePeakM) {
               t.everPremierePeakM = views;
@@ -343,10 +381,12 @@ class OttSystem {
               }
             }
           }
+          plat.lastDailyWatchHoursM = SimMath.round4(usedHours.clamp(0.0, maxDailyWatchHoursM));
         }
       }
 
-      plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness - 0.0016, 0.12, 1.0);
+      // Freshness reflects genuinely delivered available catalog (NEVER unfinished slots!)
+      plat.catalogFreshness = ContentFreshnessEngine.computeFreshness(state, plat).score;
     }
   }
 

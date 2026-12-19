@@ -11,11 +11,14 @@ import '../models/company.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
 import 'box_office_system.dart';
+import 'content_lifecycle_system.dart';
 import 'finance_system.dart';
+import 'gameplay_systems.dart';
 import 'ma_system.dart';
 import 'marketing_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
+import 'rights_system.dart';
 import 'series_system.dart';
 
 class RivalAiSystem {
@@ -96,6 +99,96 @@ class RivalAiSystem {
         }
 
         // Price adjustment moved to tickQuarterly() so it ALWAYS runs on quarter-end!
+
+        // v51.1 Lifecycle Parity: rivals genuinely commission, acquire completed titles,
+        // bid in rights auctions, renew/cancel series, and schedule legitimate premieres!
+        if (comp.cashM > 65 && state.rng.chance(0.06)) {
+          final indies = CommissionSystem.eligibleProducers(state, comp.id);
+          if (indies.isNotEmpty) {
+            final prod = state.rng.pick(indies);
+            final g = state.rng.pick(ContentData.genres).id;
+            final tName = '${state.rng.pick(NamePools.rivalMoviePrefixes)} ${state.rng.pick(NamePools.rivalMovieNouns)}';
+            final cmRes = CommissionSystem.commissionMovie(
+              state,
+              platformId: plat.id,
+              producerCompanyId: prod.id,
+              title: tName,
+              genreId: g,
+              scale: MovieScale.indie,
+              budgetM: 9.0,
+              deliveryDeadlineDay: today + 150,
+            );
+            if (cmRes.ok && cmRes.value != null) {
+              ProgrammingCalendarSystem.scheduleCommissionPremiere(
+                state,
+                platformId: plat.id,
+                commissionId: cmRes.value!.id,
+                scheduledDay: today + 160,
+              );
+            }
+          }
+        }
+
+        // Rival acquires completed third-party titles within budget
+        if (comp.cashM > 45 && state.rng.chance(0.08)) {
+          final licensable = state.titles
+              .where((t) =>
+                  t.isDelivered &&
+                  t.ownerCompanyId != comp.id &&
+                  !state.contracts.any((c) => c.active && c.titleId == t.id && c.licenseePlatformId == plat.id))
+              .toList();
+          if (licensable.isNotEmpty) {
+            final pick = state.rng.pick(licensable);
+            final fee = RightsSystem.fairRightsValueM(
+              titleValueM: pick.catalogValueM,
+              audienceDemand: pick.audienceDemand,
+              scope: RightsScope.nonExclusive,
+              durationDays: 365,
+            );
+            if (comp.cashM > fee * 2.2) {
+              final lic = RightsSystem.executeLicense(
+                state: state,
+                titleId: pick.id,
+                licenseePlatformId: plat.id,
+                scope: RightsScope.nonExclusive,
+                territories: const ['ALL'],
+                durationDays: 365,
+                feeUpfrontM: fee,
+              );
+              if (lic.ok) {
+                ProgrammingCalendarSystem.scheduleLicensedTitlePremiere(
+                  state,
+                  platformId: plat.id,
+                  titleId: pick.id,
+                  scheduledDay: today + state.rng.rangeInt(7, 28),
+                );
+              }
+            }
+          }
+        }
+
+        // Rival bids in open RightsAuctions when strategically aligned
+        for (final auc in state.auctions.where((a) => !a.resolved && a.sellerCompanyId != comp.id)) {
+          if (state.rng.chance(0.25)) {
+            final high = auc.highestBid?.offerM ?? auc.reservePriceM;
+            final nextOffer = SimMath.round2(high + 2.0 + state.rng.nextDouble() * 4.0);
+            if (comp.cashM > nextOffer * 2.5) {
+              RightsSystem.placeBid(state, auctionId: auc.id, platformId: plat.id, offerM: nextOffer);
+            }
+          }
+        }
+
+        // Rival renews or cancels ended series based on real renewalDemand
+        for (final sr in state.series.where((s) => s.ownerCompanyId == comp.id && s.status == 'ended')) {
+          final sn = sr.currentSeason;
+          if (sn != null && sn.allEpisodesAired && sr.seasons.length < 4) {
+            if (sn.renewalDemand >= 0.68 && comp.cashM > 35) {
+              SeriesSystem.renewSeries(state, sr.id);
+            } else if (sn.renewalDemand < 0.45) {
+              SeriesSystem.cancelSeries(state, sr.id);
+            }
+          }
+        }
       }
 
       // 4. Autonomous financing when low on cash, or international OTT expansion when flush!

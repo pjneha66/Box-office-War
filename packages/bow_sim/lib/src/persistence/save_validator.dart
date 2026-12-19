@@ -88,6 +88,9 @@ class SaveValidator {
           issues.add(ValidationIssue('error', 'Platform "${p.name}" impossible free users in $mkt: ${t.freeUsersM}.'));
         }
       });
+      if (p.dailyWatchHoursCapacityM > 0 && p.lastDailyWatchHoursM > p.dailyWatchHoursCapacityM + 0.05) {
+        issues.add(ValidationIssue('error', 'Platform "${p.name}" watch hours exceeded simulated capacity.'));
+      }
     }
 
     // Check dangling contract references & overlapping exclusive license contracts

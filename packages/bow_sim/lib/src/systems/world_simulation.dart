@@ -12,6 +12,7 @@ import '../models/enums.dart';
 import '../models/world_state.dart';
 import 'box_office_system.dart';
 import 'charts_system.dart';
+import 'content_lifecycle_system.dart';
 import 'finance_system.dart';
 import 'franchise_system.dart';
 import 'gameplay_systems.dart';
@@ -52,6 +53,7 @@ class WorldSimulation {
     BoxOfficeSystem.launchScheduledReleases(state);
     BoxOfficeSystem.tickDaily(state);
     SeriesSystem.tickDaily(state);
+    CommissionSystem.tickDaily(state);
     RightsSystem.tickDaily(state);
     RightsNegotiationSystem.tickDaily(state);
     ProgrammingCalendarSystem.tickDaily(state);

@@ -5,6 +5,7 @@ library;
 import '../core/ledger.dart';
 import '../core/math_utils.dart';
 import '../core/result.dart';
+import '../models/content_lifecycle_models.dart';
 import '../models/enums.dart';
 import '../models/rights.dart';
 import '../models/world_state.dart';
@@ -62,6 +63,18 @@ class RightsSystem {
     final startDay = state.calendar.dayIndex;
     final expiryDay = durationDays <= 0 ? 0 : startDay + durationDays;
 
+    // Reject duplicate active license on the same platform for overlapping dates/territories
+    final duplicate = state.contracts.any((c) =>
+        c.active &&
+        c.titleId == titleId &&
+        c.licenseePlatformId == plat.id &&
+        c.overlapsTerritories(territories) &&
+        c.overlapsTime(startDay, expiryDay) &&
+        c.scope == scope);
+    if (duplicate) {
+      return const SimResult.failure('Duplicate active license already exists on this platform.');
+    }
+
     if (hasExclusivityConflict(
       state: state,
       titleId: titleId,
@@ -75,6 +88,10 @@ class RightsSystem {
     }
 
     final isInternal = seller.id == buyer.id;
+    // Reject unauthorized ownership transfer attempts
+    if (scope == RightsScope.permanentOwnership && !isInternal && title.ownerCompanyId != seller.id) {
+      return const SimResult.failure('Unauthorized ownership transfer rejected.');
+    }
     final normTerr = territories.isEmpty ? const ['ALL'] : List.of(territories);
     if (!title.availableTerritories.contains('ALL') &&
         !normTerr.contains('ALL') &&
@@ -132,8 +149,14 @@ class RightsSystem {
     );
     state.contracts.add(contract);
 
-    // Boost platform catalog freshness on notable additions
-    plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + (title.quality / 900.0), 0, 1);
+    // Boost platform catalog freshness only if title is actually delivered
+    if (title.isDelivered) {
+      title.productionOrAcqCostM = SimMath.round2(title.productionOrAcqCostM + feeUpfrontM);
+      if (!isInternal && feeUpfrontM > 0) {
+        title.licensingIncomeM = SimMath.round2(title.licensingIncomeM + feeUpfrontM);
+      }
+      plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + (title.quality / 1400.0), 0.12, 1.0);
+    }
 
     return SimResult.success(
       contract,
@@ -385,13 +408,143 @@ class RightsSystem {
     }
   }
 
-  /// Active licensed titles available on [platformId] right now.
+  /// Active delivered & unexpired titles available on [platformId] right now.
   static List<ContentTitle> activeCatalogForPlatform(WorldState state, int platformId) {
+    final today = state.calendar.dayIndex;
     final ids = <int>{};
     for (final c in state.contracts) {
-      if (c.active && c.licenseePlatformId == platformId) ids.add(c.titleId);
+      if (c.active &&
+          c.licenseePlatformId == platformId &&
+          c.startDay <= today &&
+          (c.expiryDay <= 0 || c.expiryDay > today)) {
+        ids.add(c.titleId);
+      }
     }
-    return ids.map(state.titleById).whereType<ContentTitle>().toList();
+    return ids
+        .map(state.titleById)
+        .whereType<ContentTitle>()
+        .where((t) => t.isDelivered)
+        .toList();
+  }
+
+  /// Unreleased film pre-buy deal (§15): locks first-window / exclusive streaming
+  /// rights on a real movie still in production before delivery!
+  static SimResult<LicenseContract> executePreBuyDeal(
+    WorldState state, {
+    required int movieId,
+    required int licenseePlatformId,
+    required List<String> territories,
+    required int durationDays,
+    required double preBuyFeeM,
+    bool exclusive = true,
+  }) {
+    final m = state.movieById(movieId);
+    final plat = state.platformById(licenseePlatformId);
+    if (m == null || plat == null || !plat.active) {
+      return const SimResult.failure('Movie or platform unavailable.');
+    }
+    if (m.phase == ProductionPhase.released || m.phase == ProductionPhase.cancelled) {
+      return const SimResult.failure('Pre-buy deals only apply to unreleased active productions.');
+    }
+    final seller = state.companyById(m.ownerCompanyId);
+    final buyer = state.companyById(plat.ownerCompanyId);
+    if (seller == null || buyer == null || seller.id == buyer.id) {
+      return const SimResult.failure('Select a third-party production for a pre-buy deal.');
+    }
+    final fee = SimMath.round2(preBuyFeeM.clamp(0.5, 280.0));
+    if (buyer.isPlayer && !state.sandboxMode && buyer.cashM < fee) {
+      return SimResult.failure('Pre-buy requires ${SimMath.formatMoney(fee)}.');
+    }
+
+    final existing = state.titles.where((t) => t.sourceMovieId == m.id).toList();
+    final ct = existing.isNotEmpty
+        ? existing.first
+        : ContentTitle(
+            id: state.ids.next(),
+            title: m.title,
+            contentType: m.genreId == 'documentary'
+                ? ContentType.documentary
+                : (m.genreId == 'animation' ? ContentType.animation : ContentType.movie),
+            ownerCompanyId: seller.id,
+            productionCompanyId: seller.id,
+            releaseDay: state.calendar.dayIndex + 90,
+            genreId: m.genreId,
+            language: m.language,
+            availableTerritories: List.of(territories.isEmpty ? const ['ALL'] : territories),
+            quality: m.scriptQuality,
+            audienceDemand: 55,
+            catalogValueM: SimMath.round2(m.budgetM * 0.45),
+            isOriginal: false,
+            sourceMovieId: m.id,
+            isDelivered: false,
+            runtimeHours: 2.0,
+          );
+    if (existing.isEmpty) state.registerTitle(ct);
+
+    final startDay = state.calendar.dayIndex + (m.preWeeks + m.shootWeeks + m.postWeeks) * 7;
+    final expDay = durationDays <= 0 ? 0 : startDay + durationDays;
+    final scope = exclusive ? RightsScope.preBuy : RightsScope.nonExclusive;
+    if (hasExclusivityConflict(
+      state: state,
+      titleId: ct.id,
+      scope: scope,
+      territories: territories,
+      startDay: startDay,
+      expiryDay: expDay,
+    )) {
+      return const SimResult.failure('Conflicting exclusive rights already exist for this movie.');
+    }
+    buyer.ledger.spend(TxCategory.ottContentLicenseIn, fee, idempotencyKey: 'prebuy_${m.id}_${plat.id}');
+    seller.ledger.earn(TxCategory.presales, fee, idempotencyKey: 'prebuy_s_${m.id}_${plat.id}');
+    m.presalesReceivedM = SimMath.round2(m.presalesReceivedM + fee);
+    ct.productionOrAcqCostM = SimMath.round2(ct.productionOrAcqCostM + fee);
+
+    final lc = LicenseContract(
+      id: state.ids.next(),
+      titleId: ct.id,
+      licensorCompanyId: seller.id,
+      licenseePlatformId: plat.id,
+      licenseeCompanyId: buyer.id,
+      scope: scope,
+      territories: territories.isEmpty ? const ['ALL'] : List.of(territories),
+      startDay: startDay,
+      expiryDay: expDay,
+      feeUpfrontM: fee,
+    );
+    state.contracts.add(lc);
+    return SimResult.success(lc, 'Signed pre-buy for "${m.title}" (${SimMath.formatMoney(fee)}).');
+  }
+
+  /// Co-production contract sharing budget & future backend/territory rights (§15).
+  static SimResult<FirstLookDeal> signFirstLookDeal(
+    WorldState state, {
+    required String studioCompanyId,
+    required int platformId,
+    double annualRetainerM = 3.0,
+    int durationDays = 730,
+  }) {
+    final studio = state.companyById(studioCompanyId);
+    final plat = state.platformById(platformId);
+    if (studio == null || plat == null || !plat.active || studio.id == plat.ownerCompanyId) {
+      return const SimResult.failure('Select a valid external studio and active platform.');
+    }
+    final buyer = state.companyById(plat.ownerCompanyId)!;
+    final ret = SimMath.round2(annualRetainerM.clamp(0.5, 40.0));
+    if (buyer.isPlayer && !state.sandboxMode && buyer.cashM < ret) {
+      return SimResult.failure('First-look retainer requires ${SimMath.formatMoney(ret)}.');
+    }
+    final id = state.ids.next();
+    buyer.ledger.spend(TxCategory.ottContentLicenseIn, ret, idempotencyKey: 'fl_buy_$id');
+    studio.ledger.earn(TxCategory.catalogLicensingOut, ret, idempotencyKey: 'fl_sell_$id');
+    final deal = FirstLookDeal(
+      id: id,
+      studioCompanyId: studio.id,
+      platformId: plat.id,
+      annualRetainerM: ret,
+      expiryDay: state.calendar.dayIndex + durationDays.clamp(180, 1825),
+    );
+    state.firstLookDeals.add(deal);
+    return SimResult.success(deal, 'Signed First-Look agreement with ${studio.name} (${SimMath.formatMoney(ret)}).');
   }
 
   /// Signs a multi-picture Pay-1 output deal between a studio and an OTT platform.

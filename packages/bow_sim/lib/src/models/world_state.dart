@@ -7,6 +7,7 @@ import '../core/ids.dart';
 import '../core/rng.dart';
 import '../data/name_pools.dart';
 import 'company.dart';
+import 'content_lifecycle_models.dart';
 import 'enums.dart';
 import 'events_awards.dart';
 import 'franchise.dart';
@@ -128,6 +129,10 @@ class WorldState {
     Map<String, double>? marketExpansionBonus,
     List<RightsNegotiation>? negotiations,
     List<ProgrammingSlot>? programmingSlots,
+    List<CommissionContract>? commissions,
+    List<BroadcastEventRight>? broadcastRights,
+    List<FirstLookDeal>? firstLookDeals,
+    double legacyCreditsM = 0.0,
     IndustryRecords? records,
     int? lastPrivateRoundDay,
     int? lastAdCampaignDay,
@@ -151,13 +156,17 @@ class WorldState {
         marketExpansionBonus = Map.of(marketExpansionBonus ?? const {}),
         negotiations = List.of(negotiations ?? const []),
         programmingSlots = List.of(programmingSlots ?? const []),
+        commissions = List.of(commissions ?? const []),
+        broadcastRights = List.of(broadcastRights ?? const []),
+        firstLookDeals = List.of(firstLookDeals ?? const []),
+        legacyCreditsM = legacyCreditsM,
         records = records ?? IndustryRecords(),
         lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
         lastAdCampaignDay = lastAdCampaignDay ?? -999 {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 51;
+  static const int currentSchemaVersion = 52;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -200,6 +209,10 @@ class WorldState {
   final Map<String, double> marketExpansionBonus;
   final List<RightsNegotiation> negotiations;
   final List<ProgrammingSlot> programmingSlots;
+  final List<CommissionContract> commissions;
+  final List<BroadcastEventRight> broadcastRights;
+  final List<FirstLookDeal> firstLookDeals;
+  double legacyCreditsM;
   final IndustryRecords records;
   int lastPrivateRoundDay;
   int lastAdCampaignDay;
@@ -212,6 +225,20 @@ class WorldState {
   final Map<int, ContentTitle> _titleIdx = {};
   final Map<int, TalentMember> _talentIdx = {};
   final Map<int, FranchiseEntity> _franchiseIdx = {};
+
+  CommissionContract? commissionById(int id) {
+    for (final c in commissions) {
+      if (c.id == id) return c;
+    }
+    return null;
+  }
+
+  BroadcastEventRight? broadcastEventById(int id) {
+    for (final b in broadcastRights) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
 
   void rebuildIndexes() {
     _companyIdx.clear();
@@ -247,6 +274,15 @@ class WorldState {
     for (final f in franchises) {
       _franchiseIdx[f.id] = f;
       ids.ensureAbove(f.id);
+    }
+    for (final cm in commissions) {
+      ids.ensureAbove(cm.id);
+    }
+    for (final br in broadcastRights) {
+      ids.ensureAbove(br.id);
+    }
+    for (final fl in firstLookDeals) {
+      ids.ensureAbove(fl.id);
     }
   }
 
@@ -386,6 +422,10 @@ class WorldState {
         'meb': marketExpansionBonus,
         'neg': negotiations.map((n) => n.toJson()).toList(),
         'prog': programmingSlots.map((p) => p.toJson()).toList(),
+        'comm': commissions.map((c) => c.toJson()).toList(),
+        'brR': broadcastRights.map((b) => b.toJson()).toList(),
+        'fld': firstLookDeals.map((f) => f.toJson()).toList(),
+        'lCr': legacyCreditsM,
         'rec': records.toJson(),
         'lpr': lastPrivateRoundDay,
         'lac': lastAdCampaignDay,
@@ -463,6 +503,10 @@ class WorldState {
       marketExpansionBonus: meb,
       negotiations: decodeList('neg', RightsNegotiation.fromJson),
       programmingSlots: decodeList('prog', ProgrammingSlot.fromJson),
+      commissions: decodeList('comm', CommissionContract.fromJson),
+      broadcastRights: decodeList('brR', BroadcastEventRight.fromJson),
+      firstLookDeals: decodeList('fld', FirstLookDeal.fromJson),
+      legacyCreditsM: j['lCr'] is num && (j['lCr'] as num).isFinite ? (j['lCr'] as num).toDouble() : 0.0,
       records: j['rec'] is Map
           ? IndustryRecords.fromJson((j['rec'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))

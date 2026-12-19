@@ -1,11 +1,10 @@
-/// Dual-mode OTT Streaming Platform Desk:
-/// - **CEO Console**: all 18 KPIs, debounced budgets, custom Live PPV,
-///   tech level cap (10), Sell confirmation, searchable Library w/ auto-renew,
-///   Series Creator w/ Showrunner portrait picker & custom Renew/Revive/Spin-Off,
-///   12-Month Programming Calendar (drought detection + clashes), dynamic
-///   Rights Marketplace (zero hardcoded sellers/buyers!), Plans, and Regions.
-/// - **Platform Preview**: rich simulated streaming storefront showcasing your
-///   actual catalog, originals, trending Top 10, movies, series, & regional rows!
+/// Dual-mode OTT Streaming Platform Desk (v51.1):
+/// - **CEO Console** — exact 10 destinations:
+///   1. Overview  2. Content Studio  3. Productions  4. Programming
+///   5. Rights Market  6. Library  7. Analytics  8. Subscriptions
+///   9. Global Markets  10. Finances
+/// - **Storefront** — visual streaming catalog preview powered strictly by
+///   delivered, rights-cleared titles.
 library;
 
 import 'package:bow_sim/bow_sim.dart';
@@ -16,11 +15,19 @@ import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import 'ott_sheets.dart';
+import 'ott_studio_views.dart';
 
 class OttTab extends StatefulWidget {
-  const OttTab({super.key, required this.controller, this.initialSubTab = 0});
+  const OttTab({
+    super.key,
+    required this.controller,
+    this.initialSubTab = 0,
+    this.onOpenMovieWizard,
+  });
+
   final GameController controller;
   final int initialSubTab;
+  final void Function({bool directToOtt, String genreId})? onOpenMovieWizard;
 
   @override
   State<OttTab> createState() => _OttTabState();
@@ -28,37 +35,20 @@ class OttTab extends StatefulWidget {
 
 class _OttTabState extends State<OttTab> {
   late int _sub;
-  bool _previewMode = false; // false=CEO Console, true=Platform Preview Storefront
+  bool _previewMode = false;
   bool _showAllKpis = false;
+
   final _launchNameCtrl = TextEditingController(text: 'Horizon+');
   String _launchBrand = 'mass_market';
   double _launchTech = 10.0;
   double _launchMkt = 6.0;
   final Set<String> _launchExtras = {};
 
-  final _seriesTitleCtrl = TextEditingController(text: 'Harbor of Echoes');
   final _eventTitleCtrl = TextEditingController(text: 'Global Championship Night');
   String _eventKind = 'sports';
   double _eventFee = 12.0;
   double _eventPrice = 19.99;
 
-  String _seriesGenre = 'thriller';
-  String _seriesLang = 'English';
-  int _seriesShowrunnerId = 0;
-  bool _seriesCliffhanger = true;
-  SeriesFormat _seriesFormat = SeriesFormat.multiSeason;
-  SeriesReleaseStrategy _releaseStrat = SeriesReleaseStrategy.weekly;
-  int _episodes = 8;
-  double _epBudget = 2.8;
-
-  // 12-Month Programming Calendar form
-  final _progTitleCtrl = TextEditingController(text: 'Winter Solstice Special');
-  String _progType = 'holiday_special';
-  String _progGenre = 'drama';
-  int _progDaysOut = 21;
-  double _progCost = 6.5;
-
-  // Library & Rights search/filters (ZERO hardcoded sellers/buyers!)
   String _libSearch = '';
   String _rightsSearch = '';
   String _bundleSellerId = '';
@@ -67,16 +57,18 @@ class _OttTabState extends State<OttTab> {
   @override
   void initState() {
     super.initState();
-    _sub = widget.initialSubTab;
+    _sub = widget.initialSubTab.clamp(0, 9);
   }
 
   @override
   void dispose() {
     _launchNameCtrl.dispose();
-    _seriesTitleCtrl.dispose();
     _eventTitleCtrl.dispose();
-    _progTitleCtrl.dispose();
     super.dispose();
+  }
+
+  void _openWizard({bool directToOtt = true, String genreId = ''}) {
+    widget.onOpenMovieWizard?.call(directToOtt: directToOtt, genreId: genreId);
   }
 
   @override
@@ -84,9 +76,7 @@ class _OttTabState extends State<OttTab> {
     final w = widget.controller.state!;
     final owned = w.platformsOwnedBy(w.playerCompanyId);
     final plat = widget.controller.activeOttPlatform;
-    if (plat == null) {
-      return _buildLaunchPlatform(context, w);
-    }
+    if (plat == null) return _buildLaunchPlatform(context, w);
 
     return Column(
       children: [
@@ -130,19 +120,46 @@ class _OttTabState extends State<OttTab> {
           Expanded(child: _buildStorefrontPreview(context, w, plat))
         else ...[
           SubTabRail(
-            labels: const ['Overview', 'Calendar', 'Library', 'Series', 'Rights', 'Plans', 'Regions'],
+            labels: const [
+              'Overview',
+              'Content Studio',
+              'Productions',
+              'Programming',
+              'Rights Market',
+              'Library',
+              'Analytics',
+              'Subscriptions',
+              'Global Markets',
+              'Finances',
+            ],
             selectedIndex: _sub,
             onSelected: (i) => setState(() => _sub = i),
           ),
           const SizedBox(height: 4),
           Expanded(
             child: switch (_sub) {
-              1 => _buildCalendar(context, w, plat),
-              2 => _buildLibrary(context, w, plat),
-              3 => _buildSeries(context, w, plat),
+              1 => OttContentStudioView(
+                  controller: widget.controller,
+                  platform: plat,
+                  onJumpSub: (i) => setState(() => _sub = i),
+                  onOpenMovieWizard: _openWizard,
+                ),
+              2 => OttProductionsView(
+                  controller: widget.controller,
+                  platform: plat,
+                  onScheduleTap: () => showSchedulePremiereSheet(
+                    context: context,
+                    controller: widget.controller,
+                    platform: plat,
+                  ),
+                ),
+              3 => _buildProgrammingCalendar(context, w, plat),
               4 => _buildRights(context, w, plat),
-              5 => _buildPlans(context, plat),
-              6 => _buildRegions(context, plat),
+              5 => _buildLibrary(context, w, plat),
+              6 => OttAnalyticsView(controller: widget.controller, platform: plat),
+              7 => _buildPlans(context, plat),
+              8 => _buildRegions(context, plat),
+              9 => OttFinancesView(platform: plat, world: w),
               _ => _buildOverview(context, w, plat),
             },
           ),
@@ -255,15 +272,11 @@ class _OttTabState extends State<OttTab> {
     );
   }
 
-  /// Mode B: Simulated Streaming Storefront displaying actual catalog!
+  /// Mode B: Simulated Streaming Storefront showing ONLY delivered rights-cleared catalog!
   Widget _buildStorefrontPreview(BuildContext context, WorldState w, OttPlatform p) {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
-    final activeIds = w.contracts
-        .where((ct) => ct.active && ct.licenseePlatformId == p.id)
-        .map((ct) => ct.titleId)
-        .toSet();
-    final catalog = activeIds.map(w.titleById).whereType<ContentTitle>().toList()
+    final catalog = RightsSystem.activeCatalogForPlatform(w, p.id)
       ..sort((a, b) => b.trendingScore.compareTo(a.trendingScore));
     final originals = catalog.where((x) => x.isOriginal).toList();
     final movies = catalog.where((x) => x.contentType == ContentType.movie).toList();
@@ -303,15 +316,22 @@ class _OttTabState extends State<OttTab> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text('${p.brandIdentity.replaceAll('_', ' ').toUpperCase()}', style: t.labelSmall?.copyWith(color: c.ottAccent)),
+                      Flexible(
+                        child: Text(
+                          p.brandIdentity.replaceAll('_', ' ').toUpperCase(),
+                          style: t.labelSmall?.copyWith(color: c.ottAccent),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ],
                   ),
                   const Spacer(),
-                  Text(hero?.title ?? 'Empty Storefront', style: t.headlineSmall?.copyWith(color: Colors.white)),
+                  Text(hero?.title ?? 'Empty Storefront', style: t.headlineSmall?.copyWith(color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
                   Text(
                     hero != null
                         ? '#1 Trending · ${SimMath.formatMillions(hero.totalViewsM)} views · Q${hero.quality.round()} · ${hero.language}'
-                        : 'License or greenlight content to fill your catalog.',
+                        : 'Produce, commission, or license delivered titles to fill your catalog.',
                     style: t.bodySmall?.copyWith(color: Colors.white70),
                   ),
                 ],
@@ -416,6 +436,8 @@ class _OttTabState extends State<OttTab> {
     final saleEst = SimMath.round2(
       (p.totalPaidSubscribersM * SimMath.clamp(p.currentArpuUsd * 9.5, 18.0, 120.0)).clamp(5.0, 18000.0),
     );
+    final fresh = ContentFreshnessEngine.computeFreshness(w, p);
+    final droughts = ProgrammingCalendarSystem.droughtMonthsAhead(w, p.id);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
@@ -431,7 +453,30 @@ class _OttTabState extends State<OttTab> {
             KpiTile(label: 'Paid Subs', value: SimMath.formatMillions(p.totalPaidSubscribersM), sub: 'Free ${SimMath.formatMillions(p.totalFreeUsersM)}', accent: c.ottAccent),
             KpiTile(label: 'Monthly Churn', value: '${(p.currentChurnRateMonthly * 100).toStringAsFixed(1)}%', sub: 'CAC \$${p.currentCacUsd.toStringAsFixed(1)} · LTV \$${p.currentLtvUsd.toStringAsFixed(0)}', accent: p.currentChurnRateMonthly > 0.08 ? c.bad : c.good),
             KpiTile(label: 'ARPU / Mo', value: '\$${p.currentArpuUsd.toStringAsFixed(2)}', sub: 'Ads ${SimMath.formatMoney(p.currentAdRevenueMonthlyM)}', accent: c.gold),
-            KpiTile(label: 'Op. Profit', value: SimMath.formatMoney(p.currentOperatingProfitMonthlyM), sub: 'ROI ${p.currentContentRoi.toStringAsFixed(2)}× · Tech L${p.techLevel}/10', accent: p.currentOperatingProfitMonthlyM >= 0 ? c.good : c.bad),
+            KpiTile(label: 'Op. Profit', value: SimMath.formatMoney(p.currentOperatingProfitMonthlyM), sub: 'Fresh ${(fresh.score * 100).round()}% · ${droughts.length} gap mo', accent: p.currentOperatingProfitMonthlyM >= 0 ? c.good : c.bad),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: ActionButton(
+                label: 'Content Studio',
+                icon: Icons.add_box_outlined,
+                color: c.ottAccent,
+                onPressed: () => setState(() => _sub = 1),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ActionButton(
+                label: 'Programming',
+                icon: Icons.calendar_month_rounded,
+                outlined: true,
+                color: c.gold,
+                onPressed: () => setState(() => _sub = 3),
+              ),
+            ),
           ],
         ),
         Align(
@@ -452,11 +497,11 @@ class _OttTabState extends State<OttTab> {
                 StatChip(label: 'DAU', value: SimMath.formatMillions(p.currentDauM)),
                 StatChip(label: 'Sub Rev', value: SimMath.formatMoney(p.currentSubRevenueMonthlyM)),
                 StatChip(label: 'Ad Impr', value: SimMath.formatMillions(p.currentAdImpressionsMonthlyM)),
-                StatChip(label: 'Watch Hrs', value: '${p.currentWatchHoursMonthlyM.toStringAsFixed(1)}M'),
+                StatChip(label: 'Watch Hrs/Mo', value: '${p.currentWatchHoursMonthlyM.toStringAsFixed(1)}M'),
                 StatChip(label: 'Completion', value: '${(p.currentCompletionRate * 100).round()}%'),
                 StatChip(label: 'Share', value: '${(p.globalMarketShare * 100).toStringAsFixed(1)}%'),
                 StatChip(label: 'Cash Burn', value: SimMath.formatMoney(p.currentCashBurnMonthlyM)),
-                StatChip(label: 'Freshness', value: '${(p.catalogFreshness * 100).round()}%'),
+                StatChip(label: 'Freshness', value: '${(fresh.score * 100).round()}%'),
                 StatChip(label: 'Satisfaction', value: '${(p.satisfaction * 100).round()}%'),
                 StatChip(label: 'Uptime', value: '${(p.reliability * 100).toStringAsFixed(1)}%'),
                 StatChip(label: 'Sharing', value: '${(p.householdSharingRate * 100).round()}%'),
@@ -485,7 +530,6 @@ class _OttTabState extends State<OttTab> {
           ),
           const SizedBox(height: 10),
         ],
-        // Debounced sliders — only persist onChangeEnd!
         PanelCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -521,7 +565,7 @@ class _OttTabState extends State<OttTab> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader('Live event / PPV broadcast'),
+              const SectionHeader('Quick live / sports PPV broadcast'),
               TextField(controller: _eventTitleCtrl, decoration: const InputDecoration(labelText: 'Event Title')),
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
@@ -538,11 +582,11 @@ class _OttTabState extends State<OttTab> {
                 onChanged: (v) => setState(() => _eventKind = v ?? 'sports'),
               ),
               const SizedBox(height: 6),
-              Text('Rights/Prod Fee: ${SimMath.formatMoney(_eventFee)} · PPV Price: \$${_eventPrice.toStringAsFixed(2)}', style: t.bodySmall),
+              Text('Rights Fee: ${SimMath.formatMoney(_eventFee)} · PPV Price: \$${_eventPrice.toStringAsFixed(2)}', style: t.bodySmall),
               Slider(min: 2, max: 60, value: _eventFee, onChanged: (v) => setState(() => _eventFee = SimMath.round1(v))),
               Slider(min: 4.99, max: 39.99, value: _eventPrice, onChanged: (v) => setState(() => _eventPrice = SimMath.round2(v))),
               ActionButton(
-                label: 'Air Live PPV Event',
+                label: 'Acquire & Air Broadcast Rights',
                 color: c.ottAccent,
                 onPressed: () {
                   final r = widget.controller.perform((st) => OttSystem.scheduleLiveEventPpv(
@@ -611,18 +655,67 @@ class _OttTabState extends State<OttTab> {
     );
   }
 
-  /// 12-Month OTT Programming Calendar (drought heatmap + scheduling!)
-  Widget _buildCalendar(BuildContext context, WorldState w, OttPlatform p) {
+  /// Rights-aware 12-Month Programming Calendar (§8): ZERO free-text fake title creation!
+  Widget _buildProgrammingCalendar(BuildContext context, WorldState w, OttPlatform p) {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
+    final today = w.calendar.dayIndex;
     final droughts = ProgrammingCalendarSystem.droughtMonthsAhead(w, p.id);
-    final slots = w.programmingSlots.where((s) => s.platformId == p.id && !s.launched).toList()
+    final fresh = ContentFreshnessEngine.computeFreshness(w, p);
+    final holidays = ProgrammingCalendarSystem.holidayOpportunitiesAhead(w);
+
+    final mySlots = w.programmingSlots.where((s) => s.platformId == p.id).toList()
       ..sort((a, b) => a.scheduledDay.compareTo(b.scheduledDay));
+    final confirmed = mySlots.where((s) => s.isConfirmed).toList();
+    final tentative = mySlots.where((s) => s.isTentative).toList();
+    final rivalDrops = w.programmingSlots
+        .where((s) => s.platformId != p.id && s.isActiveSchedule && s.scheduledDay >= today && s.scheduledDay <= today + 90)
+        .toList()
+      ..sort((a, b) => a.scheduledDay.compareTo(b.scheduledDay));
+    final expiring = w.contracts
+        .where((ct) => ct.active && ct.licenseePlatformId == p.id && ct.expiryDay > 0 && ct.expiryDay - today <= 60)
+        .toList();
+    final upcomingEps = <String>[];
+    for (final s in w.series.where((x) => x.targetPlatformId == p.id && x.status == 'active')) {
+      final sn = s.currentSeason;
+      if (sn == null) continue;
+      for (final ep in sn.episodes.where((e) => !e.released && e.delivered && e.airDay >= today && e.airDay <= today + 30)) {
+        upcomingEps.add('${ep.title} (${w.calendar.resolve(ep.airDay).shortLabel})');
+      }
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        SectionHeader('12-month drought heatmap', trailing: '${droughts.length} gap month(s)'),
+        PanelCard(
+          borderColor: c.ottAccent.withValues(alpha: 0.45),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Rights-aware release planner', style: t.titleMedium),
+              Text(
+                'Schedule real productions, commissions, licensed titles, or broadcast rights. Unfinished projects remain Tentative and do not eliminate content droughts.',
+                style: t.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ActionButton(
+                  label: 'Schedule Eligible Content',
+                  icon: Icons.event_available_rounded,
+                  color: c.ottAccent,
+                  onPressed: () => showSchedulePremiereSheet(
+                    context: context,
+                    controller: widget.controller,
+                    platform: p,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SectionHeader('12-month drought heatmap', trailing: '${droughts.length} gap mo · Fresh ${(fresh.score * 100).round()}%'),
         Wrap(
           spacing: 6,
           runSpacing: 6,
@@ -646,112 +739,134 @@ class _OttTabState extends State<OttTab> {
           ],
         ),
         const SizedBox(height: 12),
-        PanelCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionHeader('Schedule premiere slot'),
-              TextField(controller: _progTitleCtrl, decoration: const InputDecoration(labelText: 'Title')),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('pt_$_progType'),
-                      isExpanded: true,
-                      initialValue: _progType,
-                      decoration: const InputDecoration(labelText: 'Format'),
-                      items: const [
-                        DropdownMenuItem(value: 'original_movie', child: Text('Original Movie')),
-                        DropdownMenuItem(value: 'weekly_series', child: Text('Weekly Series')),
-                        DropdownMenuItem(value: 'binge_series', child: Text('Binge Drop')),
-                        DropdownMenuItem(value: 'holiday_special', child: Text('Holiday Special')),
-                        DropdownMenuItem(value: 'acquisition', child: Text('Exclusive Acq.')),
-                        DropdownMenuItem(value: 'documentary', child: Text('Docuseries')),
-                        DropdownMenuItem(value: 'regional', child: Text('Regional Drop')),
-                        DropdownMenuItem(value: 'sports_live', child: Text('Sports / Live')),
-                        DropdownMenuItem(value: 'franchise_launch', child: Text('Franchise Launch')),
-                      ],
-                      onChanged: (v) {
-                        final nt = v ?? 'original_movie';
-                        setState(() {
-                          _progType = nt;
-                          _progCost = ProgrammingCalendarSystem.slotSpecs[nt]?.baseCostM ?? 8.0;
-                        });
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('pg_$_progGenre'),
-                      isExpanded: true,
-                      initialValue: _progGenre,
-                      decoration: const InputDecoration(labelText: 'Genre'),
-                      items: [for (final g in ContentData.genres) DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))],
-                      onChanged: (v) => setState(() => _progGenre = v ?? 'drama'),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text('Air Date: ${w.calendar.resolve(w.calendar.dayIndex + _progDaysOut).shortLabel} (+${_progDaysOut}d)', style: t.bodySmall),
-              Slider(min: 1, max: 350, value: _progDaysOut.toDouble(), onChanged: (v) => setState(() => _progDaysOut = v.round())),
-              Text('Production / Acq Budget: ${SimMath.formatMoney(_progCost)}', style: t.bodySmall),
-              Slider(min: 2.0, max: 60.0, value: _progCost.clamp(2.0, 60.0), onChanged: (v) => setState(() => _progCost = SimMath.round1(v))),
-              SizedBox(
-                width: double.infinity,
-                child: ActionButton(
-                  label: 'Lock Programming Slot (${SimMath.formatMoney(_progCost)})',
-                  color: c.ottAccent,
-                  onPressed: () {
-                    final r = widget.controller.perform((st) => ProgrammingCalendarSystem.scheduleSlot(
-                          st,
-                          platformId: p.id,
-                          title: _progTitleCtrl.text,
-                          slotType: _progType,
-                          scheduledDay: st.calendar.dayIndex + _progDaysOut,
-                          genreId: _progGenre,
-                          customCostM: _progCost,
-                        ));
-                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        SectionHeader('Scheduled drops', trailing: '${slots.length}'),
-        if (slots.isEmpty)
-          const PanelCard(child: Text('No premieres scheduled yet. Fill gap months to curb churn!'))
+        SectionHeader('Confirmed premieres', trailing: '${confirmed.length}'),
+        if (confirmed.isEmpty)
+          const PanelCard(child: Text('Zero confirmed delivered premieres scheduled. Deliver content or license ready titles.'))
         else
-          for (final s in slots) ...[
+          for (final s in confirmed) _buildSlotCard(context, w, s, confirmed: true),
+        const SizedBox(height: 10),
+        SectionHeader('Tentative & postponed', trailing: '${tentative.length}'),
+        if (tentative.isEmpty)
+          const PanelCard(child: Text('No tentative releases waiting on delivery or rights.'))
+        else
+          for (final s in tentative) _buildSlotCard(context, w, s, confirmed: false),
+        if (upcomingEps.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SectionHeader('Delivered episodes airing soon', trailing: '${upcomingEps.length}'),
+          PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final e in upcomingEps.take(10))
+                  Padding(padding: const EdgeInsets.only(bottom: 3), child: Text('• $e', style: t.bodySmall)),
+              ],
+            ),
+          ),
+        ],
+        if (expiring.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SectionHeader('Licenses expiring within 60d', trailing: '${expiring.length}'),
+          for (final ct in expiring) ...[
             PanelCard(
+              borderColor: c.warn.withValues(alpha: 0.55),
               child: Row(
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(s.title, style: t.titleMedium),
-                        Text('${s.slotLabel} · ${w.calendar.resolve(s.scheduledDay).shortLabel} · Est +${SimMath.formatMillions(s.expectedLiftM)}', style: t.bodySmall),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      final r = widget.controller.perform((st) => ProgrammingCalendarSystem.cancelSlot(st, s.id));
-                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                    },
-                    child: const Text('Cancel'),
-                  ),
+                  Expanded(child: Text('${w.titleById(ct.titleId)?.title ?? 'Title'} · Exp ${w.calendar.resolve(ct.expiryDay).shortLabel}', style: t.bodySmall)),
+                  const LifecycleBadge(stage: ContentLifecycleStage.expiringSoon),
                 ],
               ),
             ),
             const SizedBox(height: 6),
           ],
+        ],
+        if (rivalDrops.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SectionHeader('Competitor premieres (next 90d)', trailing: '${rivalDrops.length}'),
+          for (final rs in rivalDrops.take(8)) ...[
+            PanelCard(
+              child: Text(
+                '${w.platformById(rs.platformId)?.name ?? 'Rival'}: "${rs.title}" · ${w.calendar.resolve(rs.scheduledDay).shortLabel}',
+                style: t.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 5),
+          ],
+        ],
+        if (holidays.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          const SectionHeader('Holiday programming windows'),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final h in holidays.take(6))
+                Chip(label: Text('${h.label} (${w.calendar.resolve(h.dayIndex).shortLabel})', style: const TextStyle(fontSize: 10.5))),
+            ],
+          ),
+        ],
       ],
+    );
+  }
+
+  Widget _buildSlotCard(BuildContext context, WorldState w, ProgrammingSlot s, {required bool confirmed}) {
+    final c = context.bow;
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PanelCard(
+        borderColor: confirmed ? c.good.withValues(alpha: 0.45) : (s.premiereStatus == PremiereStatus.postponed ? c.bad.withValues(alpha: 0.45) : c.warn.withValues(alpha: 0.45)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text(s.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 6),
+                LifecycleBadge(
+                  stage: confirmed
+                      ? ContentLifecycleStage.scheduled
+                      : (s.deliveryStatus == DeliveryStatus.awaitingDelivery
+                          ? ContentLifecycleStage.awaitingDelivery
+                          : (s.deliveryStatus == DeliveryStatus.inProduction
+                              ? ContentLifecycleStage.inProduction
+                              : ContentLifecycleStage.rightsPending)),
+                ),
+              ],
+            ),
+            Text(
+              '${s.sourceType.label} · ${w.calendar.resolve(s.scheduledDay).shortLabel} · ${s.premiereStatus.label} · Aw ${(s.marketingAwareness * 100).round()}%',
+              style: t.bodySmall,
+            ),
+            if (s.failureReason.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text('⚠ ${s.failureReason}', style: t.labelSmall?.copyWith(color: c.warn)),
+              ),
+            if (s.marketingWasteM > 0)
+              Text('Delay marketing waste: ${SimMath.formatMoney(s.marketingWasteM)}', style: t.labelSmall?.copyWith(color: c.bad)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ActionButton(
+                  label: 'Market Premiere',
+                  outlined: true,
+                  color: c.ottAccent,
+                  onPressed: () => showPremiereMarketingSheet(context: context, controller: widget.controller, slot: s),
+                ),
+                TextButton(
+                  onPressed: () {
+                    final r = widget.controller.perform((st) => ProgrammingCalendarSystem.cancelSlot(st, s.id));
+                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                  },
+                  child: Text('Cancel', style: TextStyle(color: c.bad)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -759,13 +874,14 @@ class _OttTabState extends State<OttTab> {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
     final q = _libSearch.trim().toLowerCase();
-    final activeContracts = w.contracts
-        .where((ct) => ct.active && ct.licenseePlatformId == p.id)
+    final contracts = w.contracts
+        .where((ct) => ct.licenseePlatformId == p.id)
         .where((ct) {
           final title = w.titleById(ct.titleId);
           return title != null && (q.isEmpty || title.title.toLowerCase().contains(q));
         })
-        .toList();
+        .toList()
+      ..sort((a, b) => (b.active ? 1 : 0).compareTo(a.active ? 1 : 0));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
@@ -775,28 +891,32 @@ class _OttTabState extends State<OttTab> {
           onChanged: (v) => setState(() => _libSearch = v),
         ),
         const SizedBox(height: 10),
-        SectionHeader('Active catalog', trailing: '${activeContracts.length} titles'),
-        for (final ct in activeContracts) ...[
+        SectionHeader('Catalog & license history', trailing: '${contracts.length} record(s)'),
+        for (final ct in contracts) ...[
           Builder(builder: (_) {
             final title = w.titleById(ct.titleId)!;
+            final stage = ContentLifecycleSystem.stageForTitle(w, title, platformId: p.id);
             final renewFee = SimMath.round2((title.catalogValueM * 0.35).clamp(0.5, 90.0));
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: PanelCard(
-                onTap: () => showTitleStorefrontSheet(context: context, world: w, title: title, contract: ct),
+                onTap: () => showTitlePerformanceSheet(context: context, world: w, titleId: title.id, platformId: p.id),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Expanded(child: Text(title.title, style: t.titleMedium)),
-                        Text(ct.expiryDay <= 0 ? 'PERMANENT' : 'Exp ${w.calendar.resolve(ct.expiryDay).shortLabel}', style: t.labelSmall?.copyWith(color: ct.expiryDay <= 0 ? c.good : c.gold)),
+                        Expanded(child: Text(title.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                        const SizedBox(width: 6),
+                        LifecycleBadge(stage: stage),
                       ],
                     ),
-                    Text('${ct.scope.label} · Q${title.quality.round()} · ${SimMath.formatMillions(title.totalViewsM)} views · Comp ${(title.completionRate * 100).round()}%', style: t.bodySmall),
+                    Text('${ct.scope.label} · Q${title.quality.round()} · ${SimMath.formatMillions(title.totalViewsM)} views · ${ct.expiryDay <= 0 ? 'Permanent' : 'Exp ${w.calendar.resolve(ct.expiryDay).shortLabel}'}', style: t.bodySmall),
                     if (ct.expiryDay > 0) ...[
                       const SizedBox(height: 6),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
                           ActionButton(
                             label: 'Renew (${SimMath.formatMoney(renewFee)})',
@@ -807,7 +927,6 @@ class _OttTabState extends State<OttTab> {
                               showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
                             },
                           ),
-                          const SizedBox(width: 8),
                           FilterChip(
                             label: const Text('Auto-Renew'),
                             selected: ct.autoRenew,
@@ -829,239 +948,7 @@ class _OttTabState extends State<OttTab> {
     );
   }
 
-  Widget _buildSeries(BuildContext context, WorldState w, OttPlatform p) {
-    final c = context.bow;
-    final t = Theme.of(context).textTheme;
-    final mySeries = w.series.where((s) => s.ownerCompanyId == w.playerCompanyId).toList();
-    final showrunners = w.talent
-        .where((x) => !x.retired && x.isAvailableOn(w.calendar.dayIndex) && (x.role == TalentRole.showrunner || x.role == TalentRole.writer))
-        .toList()
-      ..sort((a, b) => b.skill.compareTo(a.skill));
-    final safeSr = showrunners.any((x) => x.id == _seriesShowrunnerId) ? _seriesShowrunnerId : 0;
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
-      children: [
-        PanelCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SectionHeader('Order original series'),
-              TextField(controller: _seriesTitleCtrl, decoration: const InputDecoration(labelText: 'Series Title')),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      key: ValueKey('sg_$_seriesGenre'),
-                      isExpanded: true,
-                      initialValue: _seriesGenre,
-                      decoration: const InputDecoration(labelText: 'Genre'),
-                      items: [for (final g in ContentData.genres) DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))],
-                      onChanged: (v) => setState(() => _seriesGenre = v ?? 'thriller'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<SeriesFormat>(
-                      key: ValueKey('sf_$_seriesFormat'),
-                      isExpanded: true,
-                      initialValue: _seriesFormat,
-                      decoration: const InputDecoration(labelText: 'Format'),
-                      items: [for (final f in SeriesFormat.values) DropdownMenuItem(value: f, child: Text(f.label, overflow: TextOverflow.ellipsis))],
-                      onChanged: (v) => setState(() => _seriesFormat = v ?? SeriesFormat.multiSeason),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                key: ValueKey('sr_$safeSr'),
-                isExpanded: true,
-                initialValue: safeSr,
-                decoration: InputDecoration(labelText: 'Showrunner (${showrunners.length} available)'),
-                items: [
-                  const DropdownMenuItem(value: 0, child: Text('House Writers Room (No fee)')),
-                  for (final sr in showrunners)
-                    DropdownMenuItem(value: sr.id, child: Text('${sr.name} · S${sr.skill.round()} · ${SimMath.formatMoney(sr.salaryM)}', overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => setState(() => _seriesShowrunnerId = v ?? 0),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<SeriesReleaseStrategy>(
-                key: ValueKey('srs_$_releaseStrat'),
-                isExpanded: true,
-                initialValue: _releaseStrat,
-                decoration: const InputDecoration(labelText: 'Release Strategy'),
-                items: [for (final rs in SeriesReleaseStrategy.values) DropdownMenuItem(value: rs, child: Text(rs.label, overflow: TextOverflow.ellipsis))],
-                onChanged: (v) => setState(() => _releaseStrat = v ?? SeriesReleaseStrategy.weekly),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                key: ValueKey('sl_$_seriesLang'),
-                isExpanded: true,
-                initialValue: _seriesLang,
-                decoration: const InputDecoration(labelText: 'Language'),
-                items: const [
-                  DropdownMenuItem(value: 'English', child: Text('English')),
-                  DropdownMenuItem(value: 'Hindi', child: Text('Hindi')),
-                  DropdownMenuItem(value: 'Tamil', child: Text('Tamil')),
-                  DropdownMenuItem(value: 'Telugu', child: Text('Telugu')),
-                  DropdownMenuItem(value: 'Korean', child: Text('Korean')),
-                  DropdownMenuItem(value: 'Japanese', child: Text('Japanese')),
-                  DropdownMenuItem(value: 'Spanish', child: Text('Spanish')),
-                ],
-                onChanged: (v) => setState(() => _seriesLang = v ?? 'English'),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Season Cliffhanger (boosts S2 retention)'),
-                value: _seriesCliffhanger,
-                onChanged: (v) => setState(() => _seriesCliffhanger = v),
-              ),
-              Text('Episodes: $_episodes · Budget/Ep: ${SimMath.formatMoney(_epBudget)}', style: t.bodySmall),
-              Slider(min: 2, max: 16, divisions: 14, value: _episodes.toDouble(), onChanged: (v) => setState(() => _episodes = v.round())),
-              Slider(min: 0.5, max: 15.0, value: _epBudget, onChanged: (v) => setState(() => _epBudget = SimMath.round1(v))),
-              SizedBox(
-                width: double.infinity,
-                child: ActionButton(
-                  label: 'Greenlight Season 1 (${SimMath.formatMoney(_episodes * _epBudget * 0.25)} upfront)',
-                  color: c.ottAccent,
-                  onPressed: () {
-                    final r = widget.controller.perform((st) => SeriesSystem.greenlightSeries(
-                          st,
-                          companyId: st.playerCompanyId,
-                          title: _seriesTitleCtrl.text,
-                          genreId: _seriesGenre,
-                          format: _seriesFormat,
-                          episodeCount: _episodes,
-                          budgetPerEpisodeM: _epBudget,
-                          releaseStrategy: _releaseStrat,
-                          showrunnerId: safeSr,
-                          targetPlatformId: p.id,
-                          seasonCliffhanger: _seriesCliffhanger,
-                          language: _seriesLang,
-                        ));
-                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final s in mySeries) ...[
-          Builder(builder: (_) {
-            final sn = s.currentSeason;
-            final isCancelled = s.status == 'cancelled';
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: PanelCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SeriesArtworkCard(
-                      title: s.title,
-                      genreId: s.genreId,
-                      meta: '${s.format.label} · ${s.language} · ${s.status.toUpperCase()}',
-                      progress: sn == null ? null : (sn.episodes.where((e) => e.released).length / sn.episodeCount),
-                      width: double.infinity,
-                      height: 88,
-                      onTap: () => showSeriesDetailSheet(context: context, series: s),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        ActionButton(
-                          label: 'Episodes & Drop-off',
-                          outlined: true,
-                          color: c.ottAccent,
-                          onPressed: () => showSeriesDetailSheet(context: context, series: s),
-                        ),
-                        if (sn != null && sn.allEpisodesAired)
-                          ActionButton(
-                            label: isCancelled ? 'Revive S${sn.seasonNumber + 1}' : 'Renew S${sn.seasonNumber + 1}',
-                            color: c.ottAccent,
-                            onPressed: () {
-                              final r = widget.controller.perform((st) => SeriesSystem.renewSeries(st, s.id));
-                              showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                            },
-                          ),
-                        if (!isCancelled)
-                          ActionButton(
-                            label: 'Cancel',
-                            outlined: true,
-                            color: c.bad,
-                            onPressed: () {
-                              final r = widget.controller.perform((st) => SeriesSystem.cancelSeries(st, s.id));
-                              showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                            },
-                          ),
-                        if (s.avgQuality >= 68)
-                          ActionButton(
-                            label: 'Movie Spin-Off',
-                            outlined: true,
-                            color: c.gold,
-                            onPressed: () async {
-                              final titleCtrl = TextEditingController(text: '${s.title}: The Film');
-                              var sc = MovieScale.mid;
-                              var bud = 32.0;
-                              final ok = await showDialog<bool>(
-                                context: context,
-                                builder: (ctx) => StatefulBuilder(
-                                  builder: (ctx, setDlg) => AlertDialog(
-                                    title: Text('Spin-Off from ${s.title}'),
-                                    content: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Film Title')),
-                                        const SizedBox(height: 8),
-                                        DropdownButtonFormField<MovieScale>(
-                                          key: ValueKey('sp_$sc'),
-                                          isExpanded: true,
-                                          initialValue: sc,
-                                          items: [for (final x in MovieScale.values) DropdownMenuItem(value: x, child: Text(x.label))],
-                                          onChanged: (v) => setDlg(() => sc = v ?? MovieScale.mid),
-                                        ),
-                                        Text('Budget: ${SimMath.formatMoney(bud)}'),
-                                        Slider(min: 6, max: 180, value: bud, onChanged: (v) => setDlg(() => bud = SimMath.round1(v))),
-                                      ],
-                                    ),
-                                    actions: [
-                                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                                      ActionButton(label: 'Greenlight', onPressed: () => Navigator.pop(ctx, true)),
-                                    ],
-                                  ),
-                                ),
-                              );
-                              if (ok == true && context.mounted) {
-                                final r = widget.controller.perform((st) => WindowsSynergySystem.greenlightSeriesSpinoff(
-                                      st,
-                                      seriesId: s.id,
-                                      movieTitle: titleCtrl.text.trim(),
-                                      scale: sc,
-                                      budgetM: bud,
-                                    ));
-                                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                              }
-                              titleCtrl.dispose();
-                            },
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-      ],
-    );
-  }
-
-  /// Dynamic Rights Marketplace & Active Negotiations (ZERO hardcoded sellers!)
+  /// Expanded Rights Marketplace (§15): Pre-Buys, First-Look, Bundles, Output Deals, Auctions!
   Widget _buildRights(BuildContext context, WorldState w, OttPlatform p) {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
@@ -1076,6 +963,12 @@ class _OttTabState extends State<OttTab> {
       _outputBuyerPlatId = rivalPlats.first.id;
     }
 
+    final unreleasedMovies = w.movies
+        .where((m) =>
+            m.ownerCompanyId != w.playerCompanyId &&
+            (m.phase == ProductionPhase.preProduction || m.phase == ProductionPhase.shooting || m.phase == ProductionPhase.postProduction))
+        .toList();
+
     final q = _rightsSearch.trim().toLowerCase();
     final alreadyOnPlat = w.contracts
         .where((ct) => ct.active && ct.licenseePlatformId == p.id)
@@ -1083,6 +976,7 @@ class _OttTabState extends State<OttTab> {
         .toSet();
     final thirdPartyTitles = w.titles
         .where((ti) =>
+            ti.isDelivered &&
             ti.ownerCompanyId != w.playerCompanyId &&
             !alreadyOnPlat.contains(ti.id) &&
             (q.isEmpty || ti.title.toLowerCase().contains(q) || ti.genreId.contains(q)))
@@ -1138,7 +1032,49 @@ class _OttTabState extends State<OttTab> {
             const SizedBox(height: 8),
           ],
         ],
-        const SectionHeader('Dynamic bundles & output deals'),
+        if (unreleasedMovies.isNotEmpty) ...[
+          SectionHeader('Unreleased film pre-buy deals', trailing: '${unreleasedMovies.length} in prod'),
+          for (final mv in unreleasedMovies.take(6)) ...[
+            Builder(builder: (_) {
+              final fee = SimMath.round2((mv.budgetM * 0.42).clamp(2.0, 90.0));
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: PanelCard(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(mv.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text('${w.companyById(mv.ownerCompanyId)?.name ?? ''} · ${mv.phase.label} · ${ContentData.genre(mv.genreId).name}', style: t.bodySmall),
+                          ],
+                        ),
+                      ),
+                      ActionButton(
+                        label: 'Pre-Buy (${SimMath.formatMoney(fee)})',
+                        color: c.gold,
+                        onPressed: () {
+                          final r = widget.controller.perform((st) => RightsSystem.executePreBuyDeal(
+                                st,
+                                movieId: mv.id,
+                                licenseePlatformId: p.id,
+                                territories: const ['ALL'],
+                                durationDays: 730,
+                                preBuyFeeM: fee,
+                              ));
+                          showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+          const SizedBox(height: 8),
+        ],
+        const SectionHeader('Bundles, first-look & output deals'),
         PanelCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1148,23 +1084,43 @@ class _OttTabState extends State<OttTab> {
                   key: ValueKey('bsel_$_bundleSellerId'),
                   isExpanded: true,
                   initialValue: _bundleSellerId,
-                  decoration: const InputDecoration(labelText: 'Catalog Bundle Seller'),
+                  decoration: const InputDecoration(labelText: 'Partner Studio'),
                   items: [for (final s in sellers) DropdownMenuItem(value: s.id, child: Text(s.name, overflow: TextOverflow.ellipsis))],
                   onChanged: (v) => setState(() => _bundleSellerId = v ?? sellers.first.id),
                 ),
                 const SizedBox(height: 8),
-                ActionButton(
-                  label: 'Buy 5-Title Bundle (22% off)',
-                  color: c.gold,
-                  onPressed: () {
-                    final r = widget.controller.perform((st) => RightsSystem.licenseCatalogBundle(
-                          st,
-                          licenseePlatformId: p.id,
-                          sellerCompanyId: _bundleSellerId,
-                          maxTitles: 5,
-                        ));
-                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                  },
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionButton(
+                      label: '5-Title Bundle (22% off)',
+                      color: c.gold,
+                      onPressed: () {
+                        final r = widget.controller.perform((st) => RightsSystem.licenseCatalogBundle(
+                              st,
+                              licenseePlatformId: p.id,
+                              sellerCompanyId: _bundleSellerId,
+                              maxTitles: 5,
+                            ));
+                        showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                      },
+                    ),
+                    ActionButton(
+                      label: 'First-Look (\$3M)',
+                      outlined: true,
+                      color: c.ottAccent,
+                      onPressed: () {
+                        final r = widget.controller.perform((st) => RightsSystem.signFirstLookDeal(
+                              st,
+                              studioCompanyId: _bundleSellerId,
+                              platformId: p.id,
+                              annualRetainerM: 3.0,
+                            ));
+                        showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                      },
+                    ),
+                  ],
                 ),
               ],
               if (rivalPlats.isNotEmpty) ...[
@@ -1192,20 +1148,12 @@ class _OttTabState extends State<OttTab> {
                   },
                 ),
               ],
-              if (w.outputDeals.where((d) => d.active).isNotEmpty) ...[
-                const SizedBox(height: 8),
-                for (final d in w.outputDeals.where((d) => d.active))
-                  Text(
-                    'Active: ${w.platformById(d.platformId)?.name ?? 'Platform'} · ${d.titlesRemaining} titles left (${d.fixedMult.toStringAsFixed(2)}×)',
-                    style: t.labelSmall?.copyWith(color: c.good),
-                  ),
-              ],
             ],
           ),
         ),
         const SizedBox(height: 12),
         TextField(
-          decoration: const InputDecoration(hintText: 'Search licensable titles or genre…', prefixIcon: Icon(Icons.search, size: 18)),
+          decoration: const InputDecoration(hintText: 'Search delivered third-party rights…', prefixIcon: Icon(Icons.search, size: 18)),
           onChanged: (v) => setState(() => _rightsSearch = v),
         ),
         const SizedBox(height: 8),
@@ -1227,7 +1175,7 @@ class _OttTabState extends State<OttTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(title.title, style: t.titleMedium),
+                          Text(title.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
                           Text('${w.companyById(title.ownerCompanyId)?.name ?? ''} · Q${title.quality.round()} · ${title.language} · Dem ${title.audienceDemand.round()}', style: t.bodySmall),
                         ],
                       ),
@@ -1266,7 +1214,7 @@ class _OttTabState extends State<OttTab> {
                     widget.controller.perform((st) => OttSystem.configurePlan(st, platformId: p.id, planType: pl.type, active: v, monthlyPriceUsd: pl.monthlyPriceUsd));
                   },
                 ),
-                if (pl.active && !pl.type.isFree) ...[
+                if (pl.active && !pl.type.isFree)
                   Slider(
                     min: 1.99,
                     max: 39.99,
@@ -1277,7 +1225,6 @@ class _OttTabState extends State<OttTab> {
                     },
                     onChangeEnd: (v) => widget.controller.perform((st) => OttSystem.configurePlan(st, platformId: p.id, planType: pl.type, active: pl.active, monthlyPriceUsd: v)),
                   ),
-                ],
                 if (pl.active && pl.type.hasAds) ...[
                   Text('Ad load: ${pl.adLoadMinutesPerHour.toStringAsFixed(1)} min/hr', style: t.labelSmall),
                   Slider(

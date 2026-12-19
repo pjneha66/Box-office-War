@@ -7,16 +7,17 @@
 ///   data-driven executive memos, board targets, and release verdicts.
 library;
 
-import '../core/ledger.dart';
 import '../core/math_utils.dart';
 import '../core/result.dart';
 import '../data/content_data.dart';
+import '../models/content_lifecycle_models.dart';
 import '../models/enums.dart';
 import '../models/movie.dart';
 import '../models/ott.dart';
 import '../models/rights.dart';
 import '../models/v51_models.dart';
 import '../models/world_state.dart';
+import 'content_lifecycle_system.dart';
 import 'rights_system.dart';
 
 class RightsNegotiationSystem {
@@ -297,173 +298,790 @@ class RightsNegotiationSystem {
   }
 }
 
+/// Rights-aware OTT Release Planning Calendar (v51.1).
+///
+/// The calendar decides WHEN legitimate content releases — it NEVER creates
+/// `ContentTitle` records, fabricates ownership, charges fake auto-production
+/// fees, or grants predetermined subscriber rewards.
 class ProgrammingCalendarSystem {
   ProgrammingCalendarSystem._();
 
-  static const Map<String, ({double baseCostM, double freshnessBoost, double subLiftBase})> slotSpecs = {
-    'original_movie': (baseCostM: 14.0, freshnessBoost: 0.14, subLiftBase: 0.55),
-    'weekly_series': (baseCostM: 10.0, freshnessBoost: 0.16, subLiftBase: 0.65),
-    'binge_series': (baseCostM: 12.0, freshnessBoost: 0.15, subLiftBase: 0.72),
-    'holiday_special': (baseCostM: 6.5, freshnessBoost: 0.11, subLiftBase: 0.42),
-    'acquisition': (baseCostM: 8.5, freshnessBoost: 0.10, subLiftBase: 0.36),
-    'documentary': (baseCostM: 4.0, freshnessBoost: 0.08, subLiftBase: 0.25),
-    'regional': (baseCostM: 5.5, freshnessBoost: 0.10, subLiftBase: 0.38),
-    'sports_live': (baseCostM: 15.0, freshnessBoost: 0.13, subLiftBase: 0.85),
-    'franchise_launch': (baseCostM: 22.0, freshnessBoost: 0.20, subLiftBase: 1.15),
-  };
-
-  static SimResult<ProgrammingSlot> scheduleSlot(
+  static SimResult<ProgrammingSlot> scheduleMoviePremiere(
     WorldState state, {
     required int platformId,
-    required String title,
-    required String slotType,
+    required int movieId,
     required int scheduledDay,
-    required String genreId,
-    String language = 'English',
-    String marketFocus = 'ALL',
-    double? customCostM,
+    String releaseStrategy = 'direct_ott',
+    List<String> eligibleTerritories = const ['ALL'],
   }) {
     final plat = state.platformById(platformId);
-    if (plat == null || !plat.active) return const SimResult.failure('Platform unavailable.');
-    final comp = state.companyById(plat.ownerCompanyId)!;
-    final spec = slotSpecs[slotType] ?? slotSpecs['original_movie']!;
-    final cost = SimMath.round2((customCostM ?? spec.baseCostM).clamp(1.5, 120.0));
-    final cleanTitle = title.trim();
-    if (cleanTitle.length < 2) return const SimResult.failure('Enter a premiere title.');
+    final m = state.movieById(movieId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform is not operational.');
+    if (m == null || m.phase == ProductionPhase.cancelled) {
+      return const SimResult.failure('Selected movie does not exist or was cancelled.');
+    }
     if (scheduledDay < state.calendar.dayIndex) {
       return const SimResult.failure('Schedule on today or a future date.');
     }
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
-      return SimResult.failure('Scheduling requires ${SimMath.formatMoney(cost)}.');
+    if (state.programmingSlots.any((s) =>
+        s.isActiveSchedule &&
+        s.platformId == platformId &&
+        s.sourceType == ProgrammingSourceType.movie &&
+        s.productionId == m.id)) {
+      return const SimResult.failure('This movie is already scheduled on this platform.');
     }
-    final slotId = state.ids.next();
-    comp.ledger.spend(TxCategory.seriesProduction, cost, idempotencyKey: 'prog_$slotId');
+    // Check incompatible theatrical-exclusive window
+    if (m.phase == ProductionPhase.released &&
+        m.inTheaters &&
+        m.releaseStrategy == ReleaseStrategy.theatricalExclusive &&
+        scheduledDay < m.actualReleaseDay + m.theatricalWindowDays) {
+      return SimResult.failure(
+        'Movie is locked in an exclusive theatrical window until day ${m.actualReleaseDay + m.theatricalWindowDays}.',
+      );
+    }
 
-    // Fatigue penalty if >2 player drops land within 14 days
-    final nearSame = state.programmingSlots
-        .where((s) => s.platformId == platformId && (s.scheduledDay - scheduledDay).abs() <= 14)
-        .length;
-    final fatigueMult = nearSame >= 2 ? 0.68 : (nearSame == 1 ? 0.86 : 1.0);
-    final lift = SimMath.round4(spec.subLiftBase * (0.7 + cost / (spec.baseCostM * 3.0)) * fatigueMult);
+    final existingTitle = state.titles.where((t) => t.sourceMovieId == m.id).toList();
+    final titleId = existingTitle.isNotEmpty ? existingTitle.first.id : 0;
+    final activeCtr = titleId > 0
+        ? state.contracts.where((c) => c.active && c.titleId == titleId && c.licenseePlatformId == platformId).toList()
+        : <LicenseContract>[];
+    final isDelivered = m.postProduction.finalDelivered || m.phase == ProductionPhase.released;
+    final hasValidRight = activeCtr.isNotEmpty || (m.ownerCompanyId == plat.ownerCompanyId && m.releaseStrategy == ReleaseStrategy.directToOtt);
+
+    // Block exclusive conflict with another platform right at scheduling time
+    if (titleId > 0 &&
+        state.contracts.any((c) =>
+            c.active &&
+            c.titleId == titleId &&
+            c.licenseePlatformId != platformId &&
+            c.isExclusive &&
+            c.overlapsTerritories(eligibleTerritories) &&
+            c.overlapsTime(scheduledDay, scheduledDay + 1))) {
+      return const SimResult.failure('Another platform holds exclusive rights in those territories.');
+    }
+
+    final delivery = isDelivered
+        ? DeliveryStatus.delivered
+        : (m.phase == ProductionPhase.postProduction
+            ? DeliveryStatus.awaitingDelivery
+            : DeliveryStatus.inProduction);
+    final status = (isDelivered && hasValidRight && !m.inTheaters)
+        ? PremiereStatus.confirmed
+        : PremiereStatus.tentative;
 
     final slot = ProgrammingSlot(
-      id: slotId,
+      id: state.ids.next(),
       platformId: platformId,
-      title: cleanTitle,
-      slotType: slotType,
+      title: m.title,
+      slotType: m.genreId == 'documentary'
+          ? 'documentary'
+          : (m.genreId == 'animation' ? 'animation' : 'original_movie'),
       scheduledDay: scheduledDay,
-      genreId: genreId,
-      costM: cost,
-      expectedLiftM: lift,
-      language: language,
-      marketFocus: marketFocus,
+      genreId: m.genreId,
+      sourceType: ProgrammingSourceType.movie,
+      contentId: titleId,
+      productionId: m.id,
+      contractId: activeCtr.isEmpty ? 0 : activeCtr.first.id,
+      releaseStrategy: releaseStrategy,
+      eligibleTerritories: eligibleTerritories.isEmpty ? const ['ALL'] : List.of(eligibleTerritories),
+      deliveryStatus: delivery,
+      premiereStatus: status,
+      language: m.language,
+      failureReason: status == PremiereStatus.tentative
+          ? (!isDelivered ? 'Tentative: awaiting final movie delivery.' : 'Tentative: verify streaming rights / window.')
+          : '',
     );
     state.programmingSlots.add(slot);
     return SimResult.success(
       slot,
-      'Scheduled "$cleanTitle" (${slot.slotLabel})${nearSame >= 2 ? ' — warning: audience fatigue!' : '.'}',
+      'Scheduled "${m.title}" (${status.label}) for ${state.calendar.resolve(scheduledDay).shortLabel}.',
     );
   }
 
-  static SimResult<String> cancelSlot(WorldState state, int slotId) {
-    final idx = state.programmingSlots.indexWhere((s) => s.id == slotId && !s.launched);
-    if (idx < 0) return const SimResult.failure('Slot not found or already launched.');
-    final slot = state.programmingSlots.removeAt(idx);
-    final plat = state.platformById(slot.platformId);
-    final comp = plat != null ? state.companyById(plat.ownerCompanyId) : null;
-    if (comp != null && slot.costM > 0) {
-      comp.ledger.earn(TxCategory.otherOperating, SimMath.round2(slot.costM * 0.55), idempotencyKey: 'progcx_$slotId');
+  static SimResult<ProgrammingSlot> scheduleSeriesPremiere(
+    WorldState state, {
+    required int platformId,
+    required int seriesId,
+    required int scheduledDay,
+    String releaseStrategy = 'weekly',
+    List<String> eligibleTerritories = const ['ALL'],
+  }) {
+    final plat = state.platformById(platformId);
+    final s = state.seriesById(seriesId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform is not operational.');
+    if (s == null || s.status == 'cancelled') {
+      return const SimResult.failure('Selected series does not exist or was cancelled.');
     }
-    return SimResult.success(slot.title, 'Cancelled "${slot.title}" (55% cost refunded).');
+    if (scheduledDay < state.calendar.dayIndex) {
+      return const SimResult.failure('Schedule on today or a future date.');
+    }
+    if (state.programmingSlots.any((sl) =>
+        sl.isActiveSchedule &&
+        sl.platformId == platformId &&
+        sl.sourceType == ProgrammingSourceType.series &&
+        sl.productionId == s.id)) {
+      return const SimResult.failure('This series is already scheduled on this platform.');
+    }
+    final sn = s.currentSeason;
+    final delivered = sn != null &&
+        (sn.phase == ProductionPhase.ready || sn.phase == ProductionPhase.released) &&
+        sn.episodes.isNotEmpty &&
+        sn.episodes.every((e) => e.delivered);
+    final existingTitle = state.titles.where((t) => t.sourceSeriesId == s.id).toList();
+    final titleId = existingTitle.isNotEmpty ? existingTitle.first.id : 0;
+    final activeCtr = titleId > 0
+        ? state.contracts.where((c) => c.active && c.titleId == titleId && c.licenseePlatformId == platformId).toList()
+        : <LicenseContract>[];
+    final status = (delivered && (activeCtr.isNotEmpty || s.ownerCompanyId == plat.ownerCompanyId))
+        ? PremiereStatus.confirmed
+        : PremiereStatus.tentative;
+
+    final slot = ProgrammingSlot(
+      id: state.ids.next(),
+      platformId: platformId,
+      title: '${s.title} S${sn?.seasonNumber ?? 1}',
+      slotType: releaseStrategy == 'binge' ? 'binge_series' : 'weekly_series',
+      scheduledDay: scheduledDay,
+      genreId: s.genreId,
+      sourceType: ProgrammingSourceType.series,
+      contentId: titleId,
+      productionId: s.id,
+      contractId: activeCtr.isEmpty ? 0 : activeCtr.first.id,
+      releaseStrategy: releaseStrategy,
+      eligibleTerritories: eligibleTerritories.isEmpty ? const ['ALL'] : List.of(eligibleTerritories),
+      deliveryStatus: delivered ? DeliveryStatus.delivered : DeliveryStatus.inProduction,
+      premiereStatus: status,
+      language: s.language,
+      failureReason: status == PremiereStatus.tentative ? 'Tentative: awaiting episode production & delivery.' : '',
+    );
+    state.programmingSlots.add(slot);
+    return SimResult.success(
+      slot,
+      'Scheduled "${slot.title}" (${status.label}) for ${state.calendar.resolve(scheduledDay).shortLabel}.',
+    );
   }
 
-  /// Identifies empty calendar months over the next 12 months (content droughts!).
+  static SimResult<ProgrammingSlot> scheduleCommissionPremiere(
+    WorldState state, {
+    required int platformId,
+    required int commissionId,
+    required int scheduledDay,
+  }) {
+    final plat = state.platformById(platformId);
+    final cm = state.commissionById(commissionId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform is not operational.');
+    if (cm == null || cm.isCancelled) return const SimResult.failure('Commission missing or cancelled.');
+    if (cm.commissioningPlatformId != platformId) {
+      return const SimResult.failure('Commission belongs to a different platform.');
+    }
+    if (scheduledDay < state.calendar.dayIndex) {
+      return const SimResult.failure('Schedule on today or a future date.');
+    }
+    if (state.programmingSlots.any((sl) =>
+        sl.isActiveSchedule &&
+        sl.platformId == platformId &&
+        sl.sourceType == ProgrammingSourceType.commission &&
+        sl.productionId == cm.id)) {
+      return const SimResult.failure('Commission is already scheduled.');
+    }
+    final status = cm.isDelivered && cm.contentTitleId > 0
+        ? PremiereStatus.confirmed
+        : PremiereStatus.tentative;
+    final slot = ProgrammingSlot(
+      id: state.ids.next(),
+      platformId: platformId,
+      title: cm.title,
+      slotType: 'commission',
+      scheduledDay: scheduledDay,
+      genreId: cm.genreId,
+      sourceType: ProgrammingSourceType.commission,
+      contentId: cm.contentTitleId,
+      productionId: cm.id,
+      contractId: cm.licenseContractId,
+      releaseStrategy: cm.contentKind == 'series' ? 'weekly' : 'direct_ott',
+      eligibleTerritories: List.of(cm.territories),
+      deliveryStatus: cm.isDelivered ? DeliveryStatus.delivered : DeliveryStatus.inProduction,
+      premiereStatus: status,
+      language: cm.language,
+      failureReason: status == PremiereStatus.tentative ? 'Tentative: waiting for third-party producer delivery.' : '',
+    );
+    state.programmingSlots.add(slot);
+    return SimResult.success(slot, 'Scheduled commission "${cm.title}" (${status.label}).');
+  }
+
+  static SimResult<ProgrammingSlot> scheduleLicensedTitlePremiere(
+    WorldState state, {
+    required int platformId,
+    required int titleId,
+    required int scheduledDay,
+    List<String>? eligibleTerritories,
+  }) {
+    final plat = state.platformById(platformId);
+    final ct = state.titleById(titleId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform is not operational.');
+    if (ct == null) return const SimResult.failure('Content title not found in registry.');
+    if (scheduledDay < state.calendar.dayIndex) {
+      return const SimResult.failure('Schedule on today or a future date.');
+    }
+    final ctrs = state.contracts
+        .where((c) => c.active && c.titleId == titleId && c.licenseePlatformId == platformId)
+        .toList();
+    if (ctrs.isEmpty) {
+      return const SimResult.failure('No active license contract exists for this title on your platform.');
+    }
+    final lc = ctrs.first;
+    final terr = eligibleTerritories == null || eligibleTerritories.isEmpty
+        ? List.of(lc.territories)
+        : List.of(eligibleTerritories);
+    if (!lc.territories.contains('ALL') && terr.any((t) => !lc.territories.contains(t))) {
+      return const SimResult.failure('License does not cover all selected territories.');
+    }
+    if (lc.expiryDay > 0 && scheduledDay >= lc.expiryDay) {
+      return const SimResult.failure('Scheduled premiere date falls after license expiry.');
+    }
+    if (state.programmingSlots.any((sl) =>
+        sl.isActiveSchedule &&
+        sl.platformId == platformId &&
+        sl.contentId == titleId)) {
+      return const SimResult.failure('This licensed title is already scheduled.');
+    }
+    final readyNow = ct.isDelivered && lc.startDay <= scheduledDay;
+    final slot = ProgrammingSlot(
+      id: state.ids.next(),
+      platformId: platformId,
+      title: ct.title,
+      slotType: 'acquisition',
+      scheduledDay: scheduledDay,
+      genreId: ct.genreId,
+      sourceType: ProgrammingSourceType.licensed,
+      contentId: ct.id,
+      productionId: ct.sourceMovieId > 0 ? ct.sourceMovieId : ct.sourceSeriesId,
+      contractId: lc.id,
+      releaseStrategy: 'first_window',
+      eligibleTerritories: terr,
+      deliveryStatus: ct.isDelivered ? DeliveryStatus.delivered : DeliveryStatus.awaitingDelivery,
+      premiereStatus: readyNow ? PremiereStatus.confirmed : PremiereStatus.tentative,
+      language: ct.language,
+      failureReason: readyNow ? '' : 'Tentative: waiting for contract start or delivery.',
+    );
+    state.programmingSlots.add(slot);
+    return SimResult.success(slot, 'Scheduled licensed premiere "${ct.title}".');
+  }
+
+  static SimResult<ProgrammingSlot> scheduleBroadcastEventPremiere(
+    WorldState state, {
+    required int platformId,
+    required int broadcastEventId,
+    int? scheduledDay,
+  }) {
+    final plat = state.platformById(platformId);
+    final ev = state.broadcastEventById(broadcastEventId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform is not operational.');
+    if (ev == null || ev.aired) return const SimResult.failure('Broadcast right unavailable or already aired.');
+    if (ev.platformId != platformId) return const SimResult.failure('Broadcast right belongs to another platform.');
+    final day = scheduledDay ?? ev.eventDay;
+    if (day < state.calendar.dayIndex) return const SimResult.failure('Event date must be today or later.');
+    if (state.programmingSlots.any((sl) =>
+        sl.isActiveSchedule &&
+        sl.sourceType == ProgrammingSourceType.liveEvent &&
+        sl.productionId == ev.id)) {
+      return const SimResult.failure('Event is already scheduled.');
+    }
+    final slot = ProgrammingSlot(
+      id: state.ids.next(),
+      platformId: platformId,
+      title: ev.title,
+      slotType: 'sports_live',
+      scheduledDay: day,
+      genreId: ev.genreId,
+      sourceType: ProgrammingSourceType.liveEvent,
+      contentId: ev.contentTitleId,
+      productionId: ev.id,
+      contractId: ev.licenseContractId,
+      releaseStrategy: 'live_broadcast',
+      eligibleTerritories: List.of(ev.territories),
+      deliveryStatus: DeliveryStatus.delivered,
+      premiereStatus: PremiereStatus.confirmed,
+      language: plat.supportedLanguages.isEmpty ? 'English' : plat.supportedLanguages.first,
+    );
+    state.programmingSlots.add(slot);
+    return SimResult.success(slot, 'Scheduled broadcast "${ev.title}".');
+  }
+
+  static SimResult<ProgrammingSlot> rescheduleSlot(
+    WorldState state, {
+    required int slotId,
+    required int newScheduledDay,
+  }) {
+    final matches = state.programmingSlots.where((s) => s.id == slotId && s.isActiveSchedule).toList();
+    if (matches.isEmpty) return const SimResult.failure('Slot not found or already closed.');
+    if (newScheduledDay < state.calendar.dayIndex) {
+      return const SimResult.failure('Choose today or a future date.');
+    }
+    final slot = matches.first;
+    final pushedLater = newScheduledDay > slot.scheduledDay;
+    slot.scheduledDay = newScheduledDay;
+    if (pushedLater && slot.marketingSpendM > 0) {
+      PremiereMarketingSystem.applyDelayWaste(state, slot, 'Rescheduled premiere date pushed campaign momentum back.');
+    }
+    return SimResult.success(slot, 'Moved "${slot.title}" to ${state.calendar.resolve(newScheduledDay).shortLabel}.');
+  }
+
+  static SimResult<String> cancelSlot(WorldState state, int slotId) {
+    final matches = state.programmingSlots.where((s) => s.id == slotId && !s.launched).toList();
+    if (matches.isEmpty) return const SimResult.failure('Slot not found or already premiered.');
+    final slot = matches.first;
+    slot
+      ..premiereStatus = PremiereStatus.cancelled
+      ..failureReason = 'Cancelled by operator (zero subscriber growth).';
+    if (slot.marketingSpendM > 0) {
+      slot.marketingWasteM = SimMath.round2(slot.marketingWasteM + slot.marketingSpendM);
+    }
+    return SimResult.success(slot.title, 'Cancelled "${slot.title}" (no subscribers granted).');
+  }
+
+  /// Strict 9-point Premiere Validation Gate (§9).
+  static PremiereValidationResult validatePremiere(WorldState state, ProgrammingSlot slot) {
+    final today = state.calendar.dayIndex;
+    final blockers = <String>[];
+    var terminal = false;
+
+    // 9. Platform operational
+    final plat = state.platformById(slot.platformId);
+    final platOwner = plat != null ? state.companyById(plat.ownerCompanyId) : null;
+    if (plat == null || !plat.active || platOwner == null || !platOwner.isActive) {
+      return const PremiereValidationResult(
+        ok: false,
+        blockers: ['Platform is inactive or shut down.'],
+        recommendedAction: 'cancel',
+      );
+    }
+
+    if (slot.isLegacyPending && slot.contentId <= 0 && slot.productionId <= 0) {
+      return const PremiereValidationResult(
+        ok: false,
+        blockers: ['Migrated v51.0.0 placeholder has no linked production or licensed content.'],
+        recommendedAction: 'postpone',
+      );
+    }
+
+    // 1 & 2. Production completion & final delivery
+    if (slot.sourceType == ProgrammingSourceType.movie) {
+      final m = state.movieById(slot.productionId);
+      if (m == null) {
+        blockers.add('Linked movie production record is missing.');
+        terminal = true;
+      } else if (m.phase == ProductionPhase.cancelled) {
+        blockers.add('Movie production was cancelled.');
+        terminal = true;
+      } else if (m.phase != ProductionPhase.ready && m.phase != ProductionPhase.released) {
+        blockers.add('Movie is still in ${m.phase.label} (not complete).');
+      } else if (!m.postProduction.finalDelivered && m.phase != ProductionPhase.released) {
+        blockers.add('Movie has not passed final delivery.');
+      }
+      // 8. Incompatible theatrical window
+      if (m != null &&
+          m.inTheaters &&
+          m.releaseStrategy == ReleaseStrategy.theatricalExclusive &&
+          today < m.actualReleaseDay + m.theatricalWindowDays) {
+        blockers.add('Movie is inside an incompatible exclusive theatrical window.');
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.series) {
+      final s = state.seriesById(slot.productionId);
+      final sn = s?.currentSeason;
+      if (s == null || sn == null) {
+        blockers.add('Linked series production record is missing.');
+        terminal = true;
+      } else if (s.status == 'cancelled') {
+        blockers.add('Series was cancelled before premiere.');
+        terminal = true;
+      } else if (sn.phase != ProductionPhase.ready && sn.phase != ProductionPhase.released) {
+        blockers.add('Series season is still in ${sn.phase.label}.');
+      } else if (sn.episodes.isEmpty || !sn.episodes.every((e) => e.delivered)) {
+        blockers.add('Episodes have not completed production delivery.');
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.commission) {
+      final cm = state.commissionById(slot.productionId);
+      if (cm == null || cm.isCancelled) {
+        blockers.add('Commissioned project was cancelled or missing.');
+        terminal = true;
+      } else if (!cm.isDelivered) {
+        blockers.add('Third-party producer has not delivered final content yet.');
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.liveEvent) {
+      final ev = state.broadcastEventById(slot.productionId);
+      if (ev == null) {
+        blockers.add('Broadcast rights record missing.');
+        terminal = true;
+      } else if (ev.aired) {
+        blockers.add('Broadcast event already aired.');
+        terminal = true;
+      }
+    }
+
+    // Resolve ContentTitle if linked
+    ContentTitle? ct = slot.contentId > 0 ? state.titleById(slot.contentId) : null;
+    if (ct == null && slot.sourceType == ProgrammingSourceType.movie && slot.productionId > 0) {
+      final list = state.titles.where((t) => t.sourceMovieId == slot.productionId).toList();
+      if (list.isNotEmpty) ct = list.first;
+    } else if (ct == null && slot.sourceType == ProgrammingSourceType.series && slot.productionId > 0) {
+      final list = state.titles.where((t) => t.sourceSeriesId == slot.productionId).toList();
+      if (list.isNotEmpty) ct = list.first;
+    }
+
+    // 8b. Duplicate premiere check
+    if (slot.launched || (ct != null && ct.premiereExecuted && slot.sourceType != ProgrammingSourceType.series)) {
+      blockers.add('Content premiere has already executed.');
+      terminal = true;
+    }
+
+    // 3, 4, 5, 6, 7. Rights validity, territory coverage, exclusivity, start & expiry
+    if (ct != null) {
+      if (!ct.isDelivered) {
+        blockers.add('Content title is not marked delivered.');
+      }
+      final ownedDirect = ct.ownerCompanyId == plat.ownerCompanyId &&
+          (slot.sourceType == ProgrammingSourceType.movie || slot.sourceType == ProgrammingSourceType.series);
+      final platformContracts = state.contracts
+          .where((c) => c.titleId == ct!.id && c.licenseePlatformId == plat.id)
+          .toList();
+      LicenseContract? validCtr;
+      for (final c in platformContracts) {
+        if (c.active) {
+          validCtr = c;
+          break;
+        }
+      }
+      if (validCtr == null && !ownedDirect) {
+        final hadExpired = platformContracts.any((c) => !c.active || (c.expiryDay > 0 && c.expiryDay <= today));
+        blockers.add(hadExpired ? 'License contract has expired.' : 'No valid distribution rights held by platform.');
+        terminal = true;
+      } else if (validCtr != null) {
+        // 6. Contract start date
+        if (validCtr.startDay > today) {
+          blockers.add('License contract start date (${state.calendar.resolve(validCtr.startDay).shortLabel}) has not arrived.');
+        }
+        // 7. Contract expiry
+        if (validCtr.expiryDay > 0 && validCtr.expiryDay <= today) {
+          blockers.add('License contract expired on ${state.calendar.resolve(validCtr.expiryDay).shortLabel}.');
+          terminal = true;
+        }
+        // 4. Territories
+        if (!validCtr.territories.contains('ALL') &&
+            slot.eligibleTerritories.any((t) => !validCtr!.territories.contains(t))) {
+          blockers.add('Rights do not cover all selected territories.');
+          terminal = true;
+        }
+      }
+      // 5. Exclusivity conflict on other platform
+      final exclConflict = state.contracts.any((c) =>
+          c.active &&
+          c.titleId == ct!.id &&
+          c.licenseePlatformId != plat.id &&
+          c.isExclusive &&
+          c.overlapsTerritories(slot.eligibleTerritories) &&
+          c.overlapsTime(today, today + 1));
+      if (exclConflict) {
+        blockers.add('Exclusivity conflict: another platform holds exclusive rights in those territories.');
+        terminal = true;
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.licensed) {
+      blockers.add('Licensed content record missing.');
+      terminal = true;
+    }
+
+    if (blockers.isEmpty) {
+      return const PremiereValidationResult(ok: true, blockers: [], recommendedAction: 'proceed');
+    }
+    return PremiereValidationResult(
+      ok: false,
+      blockers: blockers,
+      recommendedAction: terminal ? 'cancel' : 'postpone',
+    );
+  }
+
+  /// Drought months over next 12 months: ONLY confirmed delivered premieres and
+  /// delivered airing episodes count! Unfinished tentative projects DO NOT!
   static List<int> droughtMonthsAhead(WorldState state, int platformId) {
     final today = state.calendar.dayIndex;
     final droughts = <int>[];
     for (var m = 0; m < 12; m++) {
       final start = today + m * 30;
       final end = start + 30;
-      final hasDrop = state.programmingSlots.any(
-            (s) => s.platformId == platformId && s.scheduledDay >= start && s.scheduledDay < end,
+      final hasConfirmed = state.programmingSlots.any(
+            (s) =>
+                s.platformId == platformId &&
+                s.isConfirmed &&
+                s.scheduledDay >= start &&
+                s.scheduledDay < end,
           ) ||
           state.series.any(
             (sr) =>
                 sr.targetPlatformId == platformId &&
                 sr.status == 'active' &&
                 sr.currentSeason != null &&
-                sr.currentSeason!.episodes.any((e) => !e.released && e.airDay >= start && e.airDay < end),
+                sr.currentSeason!.episodes.any(
+                  (e) => e.delivered && !e.released && e.airDay >= start && e.airDay < end,
+                ),
           );
-      if (!hasDrop) droughts.add(m + 1);
+      if (!hasConfirmed) droughts.add(m + 1);
     }
     return droughts;
+  }
+
+  static List<CalendarHolidayOpportunity> holidayOpportunitiesAhead(WorldState state) {
+    final today = state.calendar.dayIndex;
+    final out = <CalendarHolidayOpportunity>[];
+    for (var d = 0; d < 365; d += 7) {
+      final info = state.calendar.resolve(today + d);
+      if (info.month == 2 && info.dayOfMonth >= 8 && info.dayOfMonth <= 16) {
+        out.add(CalendarHolidayOpportunity(dayIndex: today + d, label: 'Valentine / Winter Window', demandBoost: 1.12));
+      } else if (info.month == 5 && info.dayOfMonth >= 20 && info.dayOfMonth <= 30) {
+        out.add(CalendarHolidayOpportunity(dayIndex: today + d, label: 'Early Summer Kickoff', demandBoost: 1.18));
+      } else if (info.month == 7 && info.dayOfMonth >= 1 && info.dayOfMonth <= 10) {
+        out.add(CalendarHolidayOpportunity(dayIndex: today + d, label: 'Mid-Summer Peak', demandBoost: 1.22));
+      } else if (info.month == 10 && info.dayOfMonth >= 20 && info.dayOfMonth <= 31) {
+        out.add(CalendarHolidayOpportunity(dayIndex: today + d, label: 'Festive / Halloween Surge', demandBoost: 1.20));
+      } else if (info.month == 12 && info.dayOfMonth >= 15 && info.dayOfMonth <= 28) {
+        out.add(CalendarHolidayOpportunity(dayIndex: today + d, label: 'Holiday Tentpole Window', demandBoost: 1.28));
+      }
+    }
+    return out;
   }
 
   static void tickDaily(WorldState state) {
     final today = state.calendar.dayIndex;
     for (final slot in state.programmingSlots) {
-      if (slot.launched || slot.scheduledDay > today) continue;
-      slot.launched = true;
-      final plat = state.platformById(slot.platformId);
-      if (plat == null || !plat.active) continue;
-      final spec = slotSpecs[slot.slotType] ?? slotSpecs['original_movie']!;
-      // Competing rival premieres within +-7 days shave off growth!
+      if (slot.launched || slot.premiereStatus == PremiereStatus.cancelled) continue;
+
+      // Keep delivery & confirmation status synced accurately before air date
+      _syncSlotStatus(state, slot);
+
+      if (slot.scheduledDay > today) continue;
+
+      // Run strict 9-point Premiere Validation Gate!
+      final check = validatePremiere(state, slot);
+      if (!check.ok) {
+        if (check.recommendedAction == 'cancel') {
+          slot
+            ..premiereStatus = PremiereStatus.cancelled
+            ..failureReason = check.reasonSummary;
+          if (slot.marketingSpendM > 0) {
+            slot.marketingWasteM = SimMath.round2(slot.marketingWasteM + slot.marketingSpendM);
+          }
+          final plat = state.platformById(slot.platformId);
+          if (plat != null && plat.ownerCompanyId == state.playerCompanyId) {
+            state.emitNews(
+              category: NewsCategory.productionDelay,
+              headline: 'Premiere cancelled: "${slot.title}"',
+              detail: check.reasonSummary,
+              sourceEntityType: 'ott',
+              sourceEntityId: '${plat.id}',
+              priority: 'important',
+            );
+          }
+        } else {
+          // Postpone by 7 days (or 14 for legacy placeholder) and apply delay marketing waste
+          slot
+            ..premiereStatus = PremiereStatus.postponed
+            ..scheduledDay = today + (slot.isLegacyPending ? 30 : 7)
+            ..failureReason = check.reasonSummary;
+          if (!slot.isLegacyPending) {
+            PremiereMarketingSystem.applyDelayWaste(state, slot, check.reasonSummary);
+          }
+          final plat = state.platformById(slot.platformId);
+          if (plat != null && plat.ownerCompanyId == state.playerCompanyId && !slot.isLegacyPending) {
+            state.emitNews(
+              category: NewsCategory.productionDelay,
+              headline: 'Premiere postponed: "${slot.title}"',
+              detail: '${check.reasonSummary} Moved to ${state.calendar.resolve(slot.scheduledDay).shortLabel}.',
+              sourceEntityType: 'ott',
+              sourceEntityId: '${plat.id}',
+              priority: 'important',
+            );
+          }
+        }
+        continue;
+      }
+
+      // VALIDATED! Execute premiere strictly using existing linked ContentTitle / BroadcastEventRight!
+      final plat = state.platformById(slot.platformId)!;
+      if (slot.sourceType == ProgrammingSourceType.liveEvent) {
+        final ev = state.broadcastEventById(slot.productionId)!;
+        final res = BroadcastRightsSystem.executeBroadcast(state, ev);
+        slot
+          ..launched = true
+          ..premiereStatus = PremiereStatus.premiered
+          ..deliveryStatus = DeliveryStatus.delivered
+          ..actualPremiereDay = today
+          ..lastImpactSubsM = res.subLiftM
+          ..lastImpactSummary = res.summary
+          ..failureReason = '';
+        if (plat.ownerCompanyId == state.playerCompanyId) {
+          state.emitNews(
+            category: NewsCategory.streamingMilestone,
+            headline: '${plat.name} airs "${ev.title}"',
+            detail: res.summary,
+            sourceEntityType: 'ott',
+            sourceEntityId: '${plat.id}',
+            priority: 'important',
+          );
+        }
+        continue;
+      }
+
+      // Look up EXISTING ContentTitle (NEVER create one inside the calendar!)
+      final ct = _resolveExistingTitle(state, slot);
+      if (ct == null) {
+        slot
+          ..premiereStatus = PremiereStatus.postponed
+          ..scheduledDay = today + 7
+          ..failureReason = 'Awaiting ContentTitle registration from production delivery.';
+        continue;
+      }
+
+      // Mark executed BEFORE calculating lift so duplicate execution is impossible
+      slot
+        ..launched = true
+        ..contentId = ct.id
+        ..premiereStatus = PremiereStatus.premiered
+        ..deliveryStatus = DeliveryStatus.delivered
+        ..actualPremiereDay = today
+        ..failureReason = '';
+      ct
+        ..premiereExecuted = true
+        ..premiereDayActual = today;
+
+      // Competing rival premieres within ±7 days
       final rivalClashes = state.programmingSlots
           .where((o) =>
               o.id != slot.id &&
               o.platformId != slot.platformId &&
-              (o.scheduledDay - today).abs() <= 7)
+              (o.launched ? o.actualPremiereDay : o.scheduledDay) >= today - 7 &&
+              (o.launched ? o.actualPremiereDay : o.scheduledDay) <= today + 7 &&
+              o.premiereStatus != PremiereStatus.cancelled)
           .length;
-      final clashMult = SimMath.clamp(1.0 - rivalClashes * 0.14, 0.55, 1.0);
-      final actualLift = SimMath.round4(slot.expectedLiftM * clashMult * state.rng.rangeDouble(0.82, 1.24));
-      plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + actualLift);
-      plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + spec.freshnessBoost * clashMult, 0.12, 1.0);
 
-      // Register title onto platform catalog!
-      final ct = ContentTitle(
-        id: state.ids.next(),
-        title: slot.title,
-        contentType: slot.slotType == 'documentary'
-            ? ContentType.documentary
-            : (slot.slotType == 'sports_live'
-                ? ContentType.liveEvent
-                : (slot.slotType.contains('series') ? ContentType.webSeries : ContentType.movie)),
-        ownerCompanyId: plat.ownerCompanyId,
-        productionCompanyId: plat.ownerCompanyId,
-        releaseDay: today,
-        genreId: slot.genreId,
-        language: slot.language,
-        availableTerritories: slot.marketFocus == 'ALL' ? const ['ALL'] : [slot.marketFocus],
-        quality: SimMath.round1(SimMath.clamp(58 + slot.costM * 1.4 + state.rng.gauss(stdDev: 6.5), 42, 95)),
-        audienceDemand: SimMath.round1(SimMath.clamp(54 + actualLift * 30, 35, 96)),
-        catalogValueM: SimMath.round2(slot.costM * 0.85),
-        isOriginal: slot.slotType != 'acquisition',
-        runtimeHours: slot.slotType.contains('series') ? 6.5 : 2.0,
+      final activeCtr = state.contracts
+          .where((c) => c.active && c.titleId == ct.id && c.licenseePlatformId == plat.id)
+          .toList();
+      final isExcl = activeCtr.isNotEmpty
+          ? activeCtr.first.isExclusive
+          : (ct.ownerCompanyId == plat.ownerCompanyId);
+
+      // Talent star power + franchise lift from real linked Movie/Series
+      var starSum = 0.0;
+      var franMult = 1.0;
+      var movieAwareness = slot.marketingAwareness;
+      if (ct.sourceMovieId > 0) {
+        final mv = state.movieById(ct.sourceMovieId);
+        if (mv != null) {
+          movieAwareness = movieAwareness > mv.marketing.awareness ? movieAwareness : mv.marketing.awareness;
+          for (final tid in mv.leadCastIds) {
+            starSum += state.talentById(tid)?.starPower ?? 0.0;
+          }
+          if (mv.franchiseId > 0) {
+            franMult = state.franchiseById(mv.franchiseId)?.boxOfficeMultiplier ?? 1.0;
+          }
+        }
+      } else if (ct.sourceSeriesId > 0) {
+        final sr = state.seriesById(ct.sourceSeriesId);
+        if (sr != null) {
+          for (final tid in sr.recurringCastIds) {
+            starSum += state.talentById(tid)?.starPower ?? 0.0;
+          }
+          if (sr.franchiseId > 0) {
+            franMult = state.franchiseById(sr.franchiseId)?.boxOfficeMultiplier ?? 1.0;
+          }
+        }
+      }
+
+      final impact = OttAudienceEngine.evaluatePremiereImpact(
+        state,
+        platform: plat,
+        title: ct,
+        eligibleTerritories: slot.eligibleTerritories,
+        isExclusive: isExcl,
+        marketingAwareness: movieAwareness,
+        marketingAnticipation: slot.marketingAnticipation,
+        talentStarPowerSum: starSum,
+        franchiseMultiplier: franMult,
+        rivalPremieresNearCount: rivalClashes,
       );
-      state.registerTitle(ct);
-      state.contracts.add(LicenseContract(
-        id: state.ids.next(),
-        titleId: ct.id,
-        licensorCompanyId: plat.ownerCompanyId,
-        licenseePlatformId: plat.id,
-        licenseeCompanyId: plat.ownerCompanyId,
-        scope: RightsScope.permanentOwnership,
-        territories: ct.availableTerritories,
-        startDay: today,
-        expiryDay: 0,
-        feeUpfrontM: 0,
-      ));
+
+      plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + impact.estimatedNewSubsM);
+      plat.lastMajorPremiereDay = today;
+      ct.estimatedSubsAcquiredM = SimMath.round4(ct.estimatedSubsAcquiredM + impact.estimatedNewSubsM);
+      slot
+        ..lastImpactSubsM = impact.estimatedNewSubsM
+        ..lastImpactSummary = impact.explanation;
+
       if (plat.ownerCompanyId == state.playerCompanyId) {
         state.emitNews(
           category: NewsCategory.streamingMilestone,
-          headline: '${plat.name} premieres "${slot.title}" (${slot.slotLabel})',
-          detail: 'Drove +${SimMath.formatMillions(actualLift)} estimated signups${rivalClashes > 0 ? ' (competed with $rivalClashes rival drop(s))' : ''}.',
+          headline: '${plat.name} premieres "${slot.title}"',
+          detail: impact.explanation,
           sourceEntityType: 'ott',
           sourceEntityId: '${plat.id}',
           priority: 'important',
         );
       }
     }
+  }
+
+  static void _syncSlotStatus(WorldState state, ProgrammingSlot slot) {
+    if (slot.isLegacyPending) return;
+    if (slot.sourceType == ProgrammingSourceType.movie) {
+      final m = state.movieById(slot.productionId);
+      if (m == null) return;
+      slot.deliveryStatus = m.postProduction.finalDelivered || m.phase == ProductionPhase.released
+          ? DeliveryStatus.delivered
+          : (m.phase == ProductionPhase.postProduction ? DeliveryStatus.awaitingDelivery : DeliveryStatus.inProduction);
+      if (slot.contentId <= 0) {
+        final ts = state.titles.where((t) => t.sourceMovieId == m.id).toList();
+        if (ts.isNotEmpty) slot.contentId = ts.first.id;
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.series) {
+      final s = state.seriesById(slot.productionId);
+      final sn = s?.currentSeason;
+      if (sn == null) return;
+      final done = sn.episodes.isNotEmpty && sn.episodes.every((e) => e.delivered);
+      slot.deliveryStatus = done ? DeliveryStatus.delivered : DeliveryStatus.inProduction;
+      if (slot.contentId <= 0 && s != null) {
+        final ts = state.titles.where((t) => t.sourceSeriesId == s.id).toList();
+        if (ts.isNotEmpty) slot.contentId = ts.first.id;
+      }
+    } else if (slot.sourceType == ProgrammingSourceType.commission) {
+      final cm = state.commissionById(slot.productionId);
+      if (cm == null) return;
+      if (cm.isDelivered) {
+        slot.deliveryStatus = DeliveryStatus.delivered;
+        if (cm.contentTitleId > 0) slot.contentId = cm.contentTitleId;
+        if (cm.licenseContractId > 0) slot.contractId = cm.licenseContractId;
+      }
+    }
+    if (slot.deliveryStatus == DeliveryStatus.delivered &&
+        slot.premiereStatus == PremiereStatus.tentative &&
+        validatePremiere(state, slot).ok) {
+      slot.premiereStatus = PremiereStatus.confirmed;
+      slot.failureReason = '';
+    }
+  }
+
+  static ContentTitle? _resolveExistingTitle(WorldState state, ProgrammingSlot slot) {
+    if (slot.contentId > 0) {
+      final ct = state.titleById(slot.contentId);
+      if (ct != null) return ct;
+    }
+    if (slot.sourceType == ProgrammingSourceType.movie && slot.productionId > 0) {
+      final list = state.titles.where((t) => t.sourceMovieId == slot.productionId).toList();
+      if (list.isNotEmpty) return list.first;
+    }
+    if (slot.sourceType == ProgrammingSourceType.series && slot.productionId > 0) {
+      final list = state.titles.where((t) => t.sourceSeriesId == slot.productionId).toList();
+      if (list.isNotEmpty) return list.first;
+    }
+    return null;
   }
 }
 

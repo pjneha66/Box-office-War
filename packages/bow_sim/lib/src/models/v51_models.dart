@@ -7,6 +7,7 @@
 library;
 
 import '../core/math_utils.dart';
+import 'content_lifecycle_models.dart';
 import 'enums.dart';
 
 class RightsNegotiation {
@@ -120,41 +121,102 @@ class ProgrammingSlot {
     required this.id,
     required this.platformId,
     required this.title,
-    required this.slotType, // original_movie, weekly_series, binge_series, holiday_special, acquisition, documentary, regional, sports_live, franchise_launch
+    required this.slotType,
     required this.scheduledDay,
     required this.genreId,
-    required this.costM,
+    this.sourceType = ProgrammingSourceType.movie,
+    this.contentId = 0,
+    this.productionId = 0,
+    this.contractId = 0,
+    this.releaseStrategy = 'direct_ott',
+    List<String>? eligibleTerritories,
+    this.deliveryStatus = DeliveryStatus.pending,
+    this.marketingStatus = 'none',
+    this.premiereStatus = PremiereStatus.tentative,
+    this.failureReason = '',
+    this.marketingAwareness = 0.0,
+    this.marketingAnticipation = 0.0,
+    this.marketingSpendM = 0.0,
+    this.marketingWasteM = 0.0,
+    Map<String, int>? marketingActionCounts,
+    this.costM = 0.0,
     this.linkedTitleId = 0,
-    this.expectedLiftM = 0.0,
     this.language = 'English',
     this.marketFocus = 'ALL',
     this.launched = false,
-  });
+    this.isLegacyPending = false,
+    this.legacyPaidCreditM = 0.0,
+    this.actualPremiereDay = 0,
+    this.lastImpactSubsM = 0.0,
+    this.lastImpactSummary = '',
+  })  : eligibleTerritories = List.of(
+            eligibleTerritories ?? (marketFocus == 'ALL' ? const ['ALL'] : [marketFocus])),
+        marketingActionCounts = Map.of(marketingActionCounts ?? const {});
 
   final int id;
   final int platformId;
-  final String title;
+  String title;
   final String slotType;
-  final int scheduledDay;
+  int scheduledDay;
   final String genreId;
+
+  // v51.1 rights-aware references (ZERO standalone content generation!)
+  final ProgrammingSourceType sourceType;
+  int contentId;
+  int productionId;
+  int contractId;
+  String releaseStrategy;
+  final List<String> eligibleTerritories;
+  DeliveryStatus deliveryStatus;
+  String marketingStatus;
+  PremiereStatus premiereStatus;
+  String failureReason;
+  double marketingAwareness;
+  double marketingAnticipation;
+  double marketingSpendM;
+  double marketingWasteM;
+  final Map<String, int> marketingActionCounts;
+
+  // Historical / migrated v51.0.0 compatibility fields (never grants subs!)
   final double costM;
   final int linkedTitleId;
-  final double expectedLiftM;
   final String language;
   final String marketFocus;
   bool launched;
+  bool isLegacyPending;
+  double legacyPaidCreditM;
+  int actualPremiereDay;
+  double lastImpactSubsM;
+  String lastImpactSummary;
+
+  bool get isConfirmed =>
+      !launched &&
+      !isLegacyPending &&
+      premiereStatus == PremiereStatus.confirmed &&
+      deliveryStatus == DeliveryStatus.delivered;
+
+  bool get isTentative =>
+      !launched &&
+      (premiereStatus == PremiereStatus.tentative ||
+          premiereStatus == PremiereStatus.postponed ||
+          isLegacyPending);
+
+  bool get isActiveSchedule =>
+      !launched && premiereStatus != PremiereStatus.cancelled;
 
   String get slotLabel => switch (slotType) {
         'original_movie' => 'Original Movie',
         'weekly_series' => 'Weekly Series',
         'binge_series' => 'Binge Drop',
         'holiday_special' => 'Holiday Special',
-        'acquisition' => 'Exclusive Acq.',
-        'documentary' => 'Docuseries',
+        'acquisition' => 'Licensed Title',
+        'documentary' => 'Documentary',
+        'animation' => 'Animation',
         'regional' => 'Regional Drop',
         'sports_live' => 'Sports / Live',
         'franchise_launch' => 'Franchise Launch',
-        _ => 'Premiere',
+        'commission' => 'Commissioned Original',
+        _ => sourceType.label,
       };
 
   Map<String, dynamic> toJson() => {
@@ -164,28 +226,85 @@ class ProgrammingSlot {
         'st': slotType,
         'd': scheduledDay,
         'g': genreId,
+        'srcT': sourceType.id,
+        'cid': contentId,
+        'pid': productionId,
+        'ctid': contractId,
+        'rstr': releaseStrategy,
+        'eterr': eligibleTerritories,
+        'delS': deliveryStatus.id,
+        'mktS': marketingStatus,
+        'prmS': premiereStatus.id,
+        'fail': failureReason,
+        'mAw': marketingAwareness,
+        'mAn': marketingAnticipation,
+        'mSp': marketingSpendM,
+        'mWs': marketingWasteM,
+        'mAc': marketingActionCounts,
         'c': costM,
         'lt': linkedTitleId,
-        'el': expectedLiftM,
         'lang': language,
         'mf': marketFocus,
         'ln': launched,
+        'leg': isLegacyPending,
+        'lcr': legacyPaidCreditM,
+        'apd': actualPremiereDay,
+        'lis': lastImpactSubsM,
+        'lim': lastImpactSummary,
       };
 
-  factory ProgrammingSlot.fromJson(Map<String, dynamic> j) => ProgrammingSlot(
-        id: j['id'] is num ? (j['id'] as num).toInt() : 0,
-        platformId: j['p'] is num ? (j['p'] as num).toInt() : 0,
-        title: j['t'] is String ? j['t'] as String : 'Scheduled Drop',
-        slotType: j['st'] is String ? j['st'] as String : 'original_movie',
-        scheduledDay: j['d'] is num ? (j['d'] as num).toInt() : 1,
-        genreId: j['g'] is String ? j['g'] as String : 'drama',
-        costM: j['c'] is num ? (j['c'] as num).toDouble() : 0,
-        linkedTitleId: j['lt'] is num ? (j['lt'] as num).toInt() : 0,
-        expectedLiftM: j['el'] is num ? (j['el'] as num).toDouble() : 0,
-        language: j['lang'] is String ? j['lang'] as String : 'English',
-        marketFocus: j['mf'] is String ? j['mf'] as String : 'ALL',
-        launched: j['ln'] == true,
-      );
+  factory ProgrammingSlot.fromJson(Map<String, dynamic> j) {
+    final actsRaw = j['mAc'] is Map ? j['mAc'] as Map<dynamic, dynamic> : const <dynamic, dynamic>{};
+    final legacyLaunched = j['ln'] == true;
+    final hasV511 = j.containsKey('srcT') || j.containsKey('prmS');
+    return ProgrammingSlot(
+      id: j['id'] is num ? (j['id'] as num).toInt() : 0,
+      platformId: j['p'] is num ? (j['p'] as num).toInt() : 0,
+      title: j['t'] is String ? j['t'] as String : 'Scheduled Drop',
+      slotType: j['st'] is String ? j['st'] as String : 'original_movie',
+      scheduledDay: j['d'] is num ? (j['d'] as num).toInt() : 1,
+      genreId: j['g'] is String ? j['g'] as String : 'drama',
+      sourceType: hasV511
+          ? ProgrammingSourceType.fromId(j['srcT'] is String ? j['srcT'] as String : 'movie')
+          : ((j['st'] is String && (j['st'] as String).contains('series'))
+              ? ProgrammingSourceType.series
+              : (j['st'] == 'sports_live'
+                  ? ProgrammingSourceType.liveEvent
+                  : (j['st'] == 'acquisition'
+                      ? ProgrammingSourceType.licensed
+                      : ProgrammingSourceType.movie))),
+      contentId: j['cid'] is num ? (j['cid'] as num).toInt() : (j['lt'] is num ? (j['lt'] as num).toInt() : 0),
+      productionId: j['pid'] is num ? (j['pid'] as num).toInt() : 0,
+      contractId: j['ctid'] is num ? (j['ctid'] as num).toInt() : 0,
+      releaseStrategy: j['rstr'] is String ? j['rstr'] as String : 'direct_ott',
+      eligibleTerritories: j['eterr'] is List
+          ? (j['eterr'] as List).whereType<String>().toList()
+          : (j['mf'] is String && j['mf'] != 'ALL' ? [j['mf'] as String] : const ['ALL']),
+      deliveryStatus: hasV511
+          ? DeliveryStatus.fromId(j['delS'] is String ? j['delS'] as String : 'pending')
+          : (legacyLaunched ? DeliveryStatus.delivered : DeliveryStatus.pending),
+      marketingStatus: j['mktS'] is String ? j['mktS'] as String : 'none',
+      premiereStatus: hasV511
+          ? PremiereStatus.fromId(j['prmS'] is String ? j['prmS'] as String : 'tentative')
+          : (legacyLaunched ? PremiereStatus.premiered : PremiereStatus.tentative),
+      failureReason: j['fail'] is String ? j['fail'] as String : '',
+      marketingAwareness: SimMath.clamp(j['mAw'] is num ? (j['mAw'] as num).toDouble() : 0, 0, 1),
+      marketingAnticipation: SimMath.clamp(j['mAn'] is num ? (j['mAn'] as num).toDouble() : 0, 0, 1),
+      marketingSpendM: j['mSp'] is num ? (j['mSp'] as num).toDouble() : 0,
+      marketingWasteM: j['mWs'] is num ? (j['mWs'] as num).toDouble() : 0,
+      marketingActionCounts: actsRaw.map((k, v) => MapEntry(k.toString(), v is num ? v.toInt() : 0)),
+      costM: j['c'] is num ? (j['c'] as num).toDouble() : 0,
+      linkedTitleId: j['lt'] is num ? (j['lt'] as num).toInt() : 0,
+      language: j['lang'] is String ? j['lang'] as String : 'English',
+      marketFocus: j['mf'] is String ? j['mf'] as String : 'ALL',
+      launched: legacyLaunched,
+      isLegacyPending: j['leg'] == true,
+      legacyPaidCreditM: j['lcr'] is num ? (j['lcr'] as num).toDouble() : 0,
+      actualPremiereDay: j['apd'] is num ? (j['apd'] as num).toInt() : 0,
+      lastImpactSubsM: j['lis'] is num ? (j['lis'] as num).toDouble() : 0,
+      lastImpactSummary: j['lim'] is String ? j['lim'] as String : '',
+    );
+  }
 }
 
 class IndustryRecords {
