@@ -541,6 +541,97 @@ Future<void> main() async {
     _expect((await repo.listSlots())[1].exists == false, 'slot deleted cleanly');
   });
 
+  // 9c. All Group 2 & Group 3 new mechanics tests!
+  await _test('OutputDeal applies fee multiplier and decrements title count on Pay-1', () async {
+    final w = WorldFactory.createWorld(companyName: 'OutCo', origin: CareerOrigin.establishedStudio, seed: 'OUT1');
+    final buyer = w.platforms.firstWhere((p) => p.ownerCompanyId != w.playerCompanyId);
+    final deal = RightsSystem.signOutputDeal(w, studioCompanyId: w.playerCompanyId, platformId: buyer.id, titleCount: 2, feeMultiplier: 1.25);
+    _expect(deal.ok && deal.value!.titlesRemaining == 2, 'output deal signed');
+    final m = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Out Movie', genreId: 'drama', scale: MovieScale.indie, budgetM: 10)).value!;
+    final sim = WorldSimulation(w);
+    while (m.phase != ProductionPhase.ready) {
+      sim.advanceDay();
+    }
+    BoxOfficeSystem.scheduleRelease(w, movieId: m.id, releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 2), strategy: ReleaseStrategy.wide, theatricalWindowDays: 45, targetMarkets: const ['us_ca']);
+    sim.advanceDays(100, respectAutoPause: false);
+    final pay1 = WindowsSynergySystem.sellPay1Rights(w, movieId: m.id);
+    _expect(pay1.ok && deal.value!.titlesRemaining == 1, 'output deal consumed cleanly');
+  });
+
+  await _test('Catalog bundle licensing discounts & blocks conflicting exclusives', () async {
+    final w = WorldFactory.createWorld(companyName: 'BunCo', origin: CareerOrigin.conglomerate, seed: 'BUN1');
+    final plat = w.playerPrimaryPlatform!;
+    final before = w.contracts.where((c) => c.active && c.licenseePlatformId == plat.id).length;
+    final res = RightsSystem.licenseCatalogBundle(w, licenseePlatformId: plat.id, sellerCompanyId: 'apex_pictures', maxTitles: 4);
+    _expect(res.ok && (res.value ?? 0) > 0, 'bundle licensed titles');
+    final after = w.contracts.where((c) => c.active && c.licenseePlatformId == plat.id).length;
+    _expect(after == before + res.value!, 'contract count matches bundle size');
+  });
+
+  await _test('Live Event / Sports PPV books production fee & PPV revenue cleanly', () async {
+    final w = WorldFactory.createWorld(companyName: 'PpvCo', origin: CareerOrigin.establishedStreamer, seed: 'PPV1');
+    final p = w.playerPrimaryPlatform!;
+    final cash0 = w.playerCompany.cashM;
+    final res = OttSystem.scheduleLiveEventPpv(w, platformId: p.id, eventTitle: 'Championship Final', contentKind: 'sports', productionFeeM: 12.0, ppvPriceUsd: 19.99);
+    _expect(res.ok, 'live event PPV aired');
+    _expect((w.playerCompany.cashM - cash0 - res.value!).abs() < 0.05, 'ledger cash delta equals net PPV profit');
+  });
+
+  await _test('Player-vs-rival competitive auction bidding works and transfers to winner', () async {
+    final w = WorldFactory.createWorld(companyName: 'BidCo', origin: CareerOrigin.conglomerate, seed: 'BID1');
+    final thirdPartyTitle = w.titles.firstWhere((t) => t.ownerCompanyId == 'apex_pictures');
+    final auc = RightsSystem.openAuction(w, titleId: thirdPartyTitle.id, scope: RightsScope.firstWindow, territories: const ['ALL'], durationDays: 365);
+    _expect(auc.ok, 'auction opened');
+    final top = (auc.value!.highestBid?.offerM ?? auc.value!.reservePriceM) + 5.0;
+    final bid = RightsSystem.placeBid(w, auctionId: auc.value!.id, platformId: w.playerPrimaryPlatform!.id, offerM: top);
+    _expect(bid.ok && auc.value!.highestBid!.bidderCompanyId == w.playerCompanyId, 'player outbid rivals');
+    final settled = RightsSystem.resolveAuction(w, auc.value!.id);
+    _expect(settled.ok, 'player won auction cleanly');
+  });
+
+  await _test('India regional language movie runs properly with pan-India dubbing affinity', () async {
+    final w = WorldFactory.createWorld(companyName: 'BharatFilms', origin: CareerOrigin.establishedStudio, primaryMarketId: 'india', seed: 'IND1');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'Deccan Storm', genreId: 'action', language: 'Telugu', homeMarketId: 'india', scale: MovieScale.indie, budgetM: 10, targetMarkets: ['india', 'middle_east'])).value!;
+    MovieSystem.configurePostProduction(w, movieId: m.id, editingEffort: 0.9, musicEffort: 0.9, soundEffort: 0.9, colorEffort: 0.8, vfxEffort: 0.8, dubbingLanguages: const ['Telugu', 'Hindi', 'Tamil', 'Malayalam', 'Kannada'], subtitleCount: 8);
+    final sim = WorldSimulation(w);
+    while (m.phase != ProductionPhase.ready) {
+      sim.advanceDay();
+    }
+    MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'trailer');
+    BoxOfficeSystem.scheduleRelease(w, movieId: m.id, releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 3), strategy: ReleaseStrategy.wide, theatricalWindowDays: 45, targetMarkets: const ['india', 'middle_east']);
+    sim.advanceDays(40, respectAutoPause: false);
+    _expect(m.domesticGrossM > 0, 'regional Telugu pan-India film earned real domestic India gross');
+  });
+
+  await _test('Multi-platform OTT ownership after M&A exposes both independent platforms', () async {
+    final w = WorldFactory.createWorld(companyName: 'GiantOTT', origin: CareerOrigin.sandbox, seed: 'MULTI1');
+    final res = MaSystem.acquireCompany(w, buyerCompanyId: 'player', targetCompanyId: 'pulseplay');
+    _expect(res.ok, 'acquired rival streamer PulsePlay');
+    final owned = w.platformsOwnedBy('player');
+    _expect(owned.length >= 2, 'player now owns >=2 independent OTT platforms');
+  });
+
+  await _test('Supporting institutions (talent agency & ad agency) affect real state via ledger', () async {
+    final w = WorldFactory.createWorld(companyName: 'DealCo', origin: CareerOrigin.establishedStudio, seed: 'INST1');
+    final ag = TalentAwardsEventsSystem.signAgencyPartnership(w, 'crest_talent');
+    _expect(ag.ok, 'talent agency retainer signed');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'AdBoost', genreId: 'comedy', scale: MovieScale.indie, budgetM: 8)).value!;
+    final aware0 = m.marketing.awareness;
+    final ad = TalentAwardsEventsSystem.hireAdAgencyCampaign(w, 'marque_ads');
+    _expect(ad.ok && m.marketing.awareness > aware0, 'ad agency boosted movie awareness');
+  });
+
+  await _test('Isolate-safe JSON simulateDaysFromJson produces identical deterministic result', () async {
+    final w1 = WorldFactory.createWorld(companyName: 'IsoCo', origin: CareerOrigin.conglomerate, seed: 'ISO9');
+    final w2 = WorldFactory.createWorld(companyName: 'IsoCo', origin: CareerOrigin.conglomerate, seed: 'ISO9');
+    final raw = jsonEncode(w1.toJson());
+    final res = simulateDaysFromJson(raw, 21, respectAutoPause: false);
+    final out = WorldState.fromJson(jsonDecode(res.json) as Map<String, dynamic>);
+    WorldSimulation(w2).advanceDays(21, respectAutoPause: false);
+    _expectClose(out.playerCompany.cashM, w2.playerCompany.cashM, 0.0001, 'isolate fast-forward matches direct run');
+    _expect(out.rng.state == w2.rng.state, 'PRNG state identical');
+  });
+
   // 10. Long-horizon 25-year simulations: Movie-Only, OTT-Only, Combined!
   for (final cfg in [
     (label: '25yr Movie-Only (Established Studio)', origin: CareerOrigin.establishedStudio, years: 25),

@@ -1,8 +1,11 @@
 /// Reactive Flutter controller wrapping the pure Dart `bow_sim` engine.
-/// Owns lifecycle, autosave, slots, migrations, auto-play, and native cues.
+/// Owns lifecycle, autosave, slots, migrations, auto-play, Isolate fast-forward,
+/// multi-platform OTT selection, and Kotlin native edge cues.
 library;
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:isolate';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/foundation.dart';
 import '../services/game_io.dart';
@@ -15,13 +18,32 @@ class GameController extends ChangeNotifier {
   bool ready = false;
   bool autoPlay = false;
   bool advancing = false;
+  int activeOttPlatformId = 0;
   String lastMigrationNotice = '';
+  Map<String, dynamic> vaultHealth = const {};
   List<SlotSummary> slots = const [];
+  final ValueNotifier<String?> shortcut = ValueNotifier<String?>(null);
   Timer? _autoTimer;
 
   bool get hasGame => state != null && sim != null;
   bool get isDarkTheme => (state?.themeMode ?? 'dark') != 'light';
   bool get reducedMotion => state?.reducedMotion ?? false;
+
+  OttPlatform? get activeOttPlatform {
+    final w = state;
+    if (w == null) return null;
+    final owned = w.platformsOwnedBy(w.playerCompanyId);
+    if (owned.isEmpty) return null;
+    for (final p in owned) {
+      if (p.id == activeOttPlatformId) return p;
+    }
+    return owned.first;
+  }
+
+  void selectOttPlatform(int platformId) {
+    activeOttPlatformId = platformId;
+    notifyListeners();
+  }
 
   Future<void> init() async {
     final dir = await GameIO.baseDir();
@@ -30,14 +52,42 @@ class GameController extends ChangeNotifier {
     if (loaded != null) {
       state = loaded.state;
       sim = WorldSimulation(loaded.state);
+      activeOttPlatformId = loaded.state.playerPrimaryPlatform?.id ?? 0;
       if (loaded.sourceEdition != 'v50') {
         lastMigrationNotice = loaded.notes.join('\n');
         await repo!.saveAutosave(loaded.state);
       }
     }
     slots = await repo!.listSlots();
+    vaultHealth = await GameIO.vaultHealth();
+    _syncAmbient();
     ready = true;
     notifyListeners();
+  }
+
+  Future<void> consumeShortcut() async {
+    if (!hasGame) return;
+    final code = await GameIO.takeShortcut();
+    if (code != null && code.isNotEmpty) shortcut.value = code;
+  }
+
+  Future<void> refreshVaultHealth() async {
+    vaultHealth = await GameIO.vaultHealth();
+    notifyListeners();
+  }
+
+  void _syncAmbient() {
+    final w = state;
+    if (w == null || !w.soundEnabled) {
+      GameIO.ambient(false, 'frontpage');
+    } else {
+      GameIO.ambient(true, w.themeMode == 'light' ? 'emerald' : 'frontpage');
+    }
+  }
+
+  void _cue(String kind) {
+    final w = state;
+    if (w != null && w.soundEnabled) GameIO.tone(kind);
   }
 
   Future<void> startNewCareer({
@@ -48,6 +98,9 @@ class GameController extends ChangeNotifier {
     required String primaryMarketId,
     required String seed,
     String ottName = '',
+    double? customCashM,
+    double? customDebtM,
+    double? customRep,
   }) async {
     stopAuto();
     final w = WorldFactory.createWorld(
@@ -58,11 +111,17 @@ class GameController extends ChangeNotifier {
       primaryMarketId: primaryMarketId,
       seed: seed,
       ottPlatformName: ottName,
+      customCashM: customCashM,
+      customDebtM: customDebtM,
+      customRep: customRep,
     );
     state = w;
     sim = WorldSimulation(w);
+    activeOttPlatformId = w.playerPrimaryPlatform?.id ?? 0;
     lastMigrationNotice = '';
     await _persist();
+    _syncAmbient();
+    _cue('greenlight');
     if (w.hapticsEnabled) GameIO.haptic('success');
     notifyListeners();
   }
@@ -73,25 +132,52 @@ class GameController extends ChangeNotifier {
     if (w == null) return const SimResult.failure('No active career.');
     final res = action(w);
     if (res.ok) {
+      _cue('tap');
       if (w.hapticsEnabled) GameIO.haptic('tap');
+      activeOttPlatformId = activeOttPlatform?.id ?? w.playerPrimaryPlatform?.id ?? 0;
       _persist();
     } else {
+      _cue('error');
       if (w.hapticsEnabled) GameIO.haptic('error');
     }
     notifyListeners();
     return res;
   }
 
+  /// Advances [days]; offloads multi-week runs (>=14 days) to a background
+  /// Dart Isolate so the Flutter UI remains smooth at 60fps.
   Future<AdvanceReport?> advanceDays(int days) async {
     final s = sim;
     final w = state;
     if (s == null || w == null || advancing || w.gameOver) return null;
     advancing = true;
     notifyListeners();
-    final report = s.advanceDays(days, respectAutoPause: w.autoPauseOnDecisions);
+
+    AdvanceReport report;
+    if (days >= 14) {
+      final rawJson = jsonEncode(w.toJson());
+      final pause = w.autoPauseOnDecisions;
+      final out = await Isolate.run(
+        () => simulateDaysFromJson(rawJson, days, respectAutoPause: pause),
+      );
+      final updated = WorldState.fromJson(jsonDecode(out.json) as Map<String, dynamic>);
+      state = updated;
+      sim = WorldSimulation(updated);
+      report = AdvanceReport(
+        daysAdvanced: out.daysAdvanced,
+        pausedForDecision: out.pausedForDecision,
+        gameOver: out.gameOver,
+        newNewsCount: out.newNewsCount,
+      );
+    } else {
+      report = s.advanceDays(days, respectAutoPause: w.autoPauseOnDecisions);
+    }
+
     advancing = false;
+    final cur = state!;
     if (report.pausedForDecision || report.gameOver) stopAuto();
-    if (w.hapticsEnabled) GameIO.haptic(report.pausedForDecision ? 'warning' : 'advance');
+    _cue('advance');
+    if (cur.hapticsEnabled) GameIO.haptic(report.pausedForDecision ? 'warning' : 'advance');
     await _persist();
     notifyListeners();
     return report;
@@ -122,7 +208,12 @@ class GameController extends ChangeNotifier {
     if (state == null || repo == null) return;
     await repo!.saveToSlot(slot, state!);
     await repo!.saveAutosave(state!);
+    try {
+      await GameIO.channel.invokeMethod<bool>('backupSave', SaveRepository.slotKey(slot));
+      await GameIO.channel.invokeMethod<bool>('backupSave', SaveRepository.autosaveKey);
+    } catch (_) {}
     slots = await repo!.listSlots();
+    vaultHealth = await GameIO.vaultHealth();
     notifyListeners();
   }
 
@@ -133,8 +224,10 @@ class GameController extends ChangeNotifier {
     stopAuto();
     state = loaded.state;
     sim = WorldSimulation(loaded.state);
+    activeOttPlatformId = loaded.state.playerPrimaryPlatform?.id ?? 0;
     lastMigrationNotice = loaded.notes.join('\n');
     await _persist();
+    _syncAmbient();
     notifyListeners();
     return '';
   }
@@ -143,6 +236,7 @@ class GameController extends ChangeNotifier {
     if (repo == null) return;
     await repo!.deleteSlot(slot);
     slots = await repo!.listSlots();
+    vaultHealth = await GameIO.vaultHealth();
     notifyListeners();
   }
 
@@ -161,8 +255,10 @@ class GameController extends ChangeNotifier {
       stopAuto();
       state = report.state;
       sim = WorldSimulation(report.state);
+      activeOttPlatformId = report.state.playerPrimaryPlatform?.id ?? 0;
       lastMigrationNotice = 'Imported ${report.sourceEdition} (v${report.sourceVersion}):\n${report.notes.join('\n')}';
       await _persist();
+      _syncAmbient();
       notifyListeners();
       return '';
     } catch (e) {
@@ -174,6 +270,7 @@ class GameController extends ChangeNotifier {
     final w = state;
     if (w == null) return;
     w.themeMode = w.themeMode == 'dark' ? 'light' : 'dark';
+    _syncAmbient();
     _persist();
     notifyListeners();
   }
@@ -182,6 +279,23 @@ class GameController extends ChangeNotifier {
     final w = state;
     if (w == null) return;
     w.reducedMotion = !w.reducedMotion;
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleSound() {
+    final w = state;
+    if (w == null) return;
+    w.soundEnabled = !w.soundEnabled;
+    _syncAmbient();
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleHaptics() {
+    final w = state;
+    if (w == null) return;
+    w.hapticsEnabled = !w.hapticsEnabled;
     _persist();
     notifyListeners();
   }
@@ -198,7 +312,9 @@ class GameController extends ChangeNotifier {
     stopAuto();
     state = null;
     sim = null;
+    activeOttPlatformId = 0;
     repo?.backend.deleteKey(SaveRepository.autosaveKey);
+    GameIO.ambient(false, 'frontpage');
     notifyListeners();
   }
 
@@ -214,7 +330,6 @@ class GameController extends ChangeNotifier {
     final w = state;
     if (w == null || repo == null) return;
     await repo!.saveAutosave(w);
-    // Keep Kotlin NativeVault SHA-256 backup mirrored!
     try {
       await GameIO.channel.invokeMethod<bool>('backupSave', SaveRepository.autosaveKey);
     } catch (_) {}
@@ -226,8 +341,8 @@ class GameController extends ChangeNotifier {
       'cash': pc.cashM,
       'rep': pc.reputation.round(),
       'running': w.movies.where((m) => m.ownerCompanyId == pc.id && m.inTheaters).length,
-      'next': w.playerPrimaryPlatform != null
-          ? '${w.playerPrimaryPlatform!.name}: ${SimMath.formatMillions(w.playerPrimaryPlatform!.totalPaidSubscribersM)} subs'
+      'next': activeOttPlatform != null
+          ? '${activeOttPlatform!.name}: ${SimMath.formatMillions(activeOttPlatform!.totalPaidSubscribersM)} subs'
           : 'Build your slate',
       'cashLabel': SimMath.formatMoney(pc.cashM),
     });
@@ -236,6 +351,7 @@ class GameController extends ChangeNotifier {
   @override
   void dispose() {
     _autoTimer?.cancel();
+    shortcut.dispose();
     super.dispose();
   }
 }

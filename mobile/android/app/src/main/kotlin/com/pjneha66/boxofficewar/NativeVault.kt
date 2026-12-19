@@ -120,7 +120,9 @@ object NativeVault {
         val names = ArrayList<String>()
         try {
             val liveDir = savesDir(context)
-            val files = liveDir.listFiles { file -> file.isFile && file.name.endsWith(".json") } ?: emptyArray()
+            val files = liveDir.listFiles { file ->
+                file.isFile && file.name.endsWith(".json") && !file.name.startsWith("backup_")
+            } ?: emptyArray()
             for (file in files) {
                 saves++
                 liveBytes += file.length()

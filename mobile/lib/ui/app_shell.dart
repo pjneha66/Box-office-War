@@ -22,10 +22,45 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _tab = 0;
 
   GameController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    c.shortcut.addListener(_handleShortcut);
+    WidgetsBinding.instance.addPostFrameCallback((_) => c.consumeShortcut());
+  }
+
+  @override
+  void dispose() {
+    c.shortcut.removeListener(_handleShortcut);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) c.consumeShortcut();
+  }
+
+  void _handleShortcut() {
+    final code = c.shortcut.value;
+    if (code == null || !mounted) return;
+    c.shortcut.value = null;
+    setState(() {
+      _tab = switch (code) {
+        'create' => 1,
+        'ott' => 2,
+        'market' => 3,
+        'studio' || 'treasury' || 'settings' => 4,
+        _ => 0,
+      };
+    });
+  }
 
   Future<void> _step(int days) async {
     final report = await c.advanceDays(days);

@@ -6,6 +6,7 @@
 /// deterministic results with zero duplicate payments.
 library;
 
+import 'dart:convert';
 import '../core/math_utils.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
@@ -212,4 +213,21 @@ class MovieSystemWeekly {
   static void tick(WorldState state) {
     MovieSystem.tickWeekly(state);
   }
+}
+
+/// Top-level Isolate-safe entry point for fast-forwarding large day counts off
+/// the Flutter UI thread (`Isolate.run(() => simulateDaysFromJson(...))`).
+({String json, int daysAdvanced, bool pausedForDecision, bool gameOver, int newNewsCount})
+    simulateDaysFromJson(String stateJson, int days, {bool respectAutoPause = true}) {
+  final raw = jsonDecode(stateJson) as Map<String, dynamic>;
+  final state = WorldState.fromJson(raw);
+  final sim = WorldSimulation(state);
+  final rep = sim.advanceDays(days, respectAutoPause: respectAutoPause);
+  return (
+    json: jsonEncode(state.toJson()),
+    daysAdvanced: rep.daysAdvanced,
+    pausedForDecision: rep.pausedForDecision,
+    gameOver: rep.gameOver,
+    newNewsCount: rep.newNewsCount,
+  );
 }

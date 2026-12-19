@@ -5,7 +5,11 @@ on:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
+    tags: ['v50*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   bow_sim:
@@ -45,6 +49,46 @@ jobs:
       - name: Flutter widget & integration tests
         working-directory: mobile
         run: flutter test
-      - name: Build Android release APK (unsigned verification or signed via secrets)
+      - name: Decode release keystore (if configured)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            mkdir -p mobile/android/signing
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > mobile/android/signing/boxofficewar.keystore
+            printf 'storeFile=signing/boxofficewar.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD" \
+              > mobile/android/key.properties
+            chmod 600 mobile/android/signing/boxofficewar.keystore mobile/android/key.properties
+            echo "Release signing configured."
+          else
+            echo "No signing secrets provided; building debug-signed verification APK."
+          fi
+      - name: Build Android release APK
         working-directory: mobile
         run: flutter build apk --release
+      - name: Stage APK artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist/BoxOfficeWar-v50.0.0.apk
+          ls -lh dist/BoxOfficeWar-v50.0.0.apk
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BoxOfficeWar-v50-apk
+          path: dist/BoxOfficeWar-v50.0.0.apk
+          retention-days: 30
+      - name: Publish GitHub Release on v50* tag
+        if: startsWith(github.ref, 'refs/tags/v50')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/BoxOfficeWar-v50.0.0.apk \
+            --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v50)" \
+            --notes "Pure Dart simulation (bow_sim) + responsive Flutter UI + Kotlin NativeVault + GLSL backdrops. Fully offline."

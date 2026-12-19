@@ -203,7 +203,7 @@ class ActionButton extends StatelessWidget {
   }
 }
 
-class MiniLineChart extends StatelessWidget {
+class MiniLineChart extends StatefulWidget {
   const MiniLineChart({
     super.key,
     required this.values,
@@ -218,31 +218,85 @@ class MiniLineChart extends StatelessWidget {
   final String label;
 
   @override
+  State<MiniLineChart> createState() => _MiniLineChartState();
+}
+
+class _MiniLineChartState extends State<MiniLineChart> {
+  int? _hoverIdx;
+
+  void _updateHover(Offset local, double width) {
+    if (widget.values.length < 2 || width <= 0) return;
+    final frac = (local.dx / width).clamp(0.0, 1.0);
+    setState(() => _hoverIdx = (frac * (widget.values.length - 1)).round());
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.bow;
+    final idx = _hoverIdx;
+    final hasSel = idx != null && idx >= 0 && idx < widget.values.length;
     return Container(
-      height: height,
+      height: widget.height,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: c.surfaceAlt,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: c.line, width: 0.7),
       ),
-      child: values.length < 2
-          ? Center(child: Text(label.isEmpty ? 'Advance time to generate chart data' : label, style: Theme.of(context).textTheme.bodySmall))
-          : CustomPaint(
-              size: Size.infinite,
-              painter: _LinePainter(values: values, color: color, gridColor: c.line),
+      child: widget.values.length < 2
+          ? Center(
+              child: Text(
+                widget.label.isEmpty ? 'Advance time to generate chart data' : widget.label,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          : LayoutBuilder(
+              builder: (_, box) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => _updateHover(d.localPosition, box.maxWidth),
+                onHorizontalDragUpdate: (d) => _updateHover(d.localPosition, box.maxWidth),
+                child: Stack(
+                  children: [
+                    CustomPaint(
+                      size: Size.infinite,
+                      painter: _LinePainter(
+                        values: widget.values,
+                        color: widget.color,
+                        gridColor: c.line,
+                        selectedIndex: _hoverIdx,
+                      ),
+                    ),
+                    if (hasSel)
+                      Positioned(
+                        right: 2,
+                        top: 0,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: c.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: widget.color, width: 0.8),
+                          ),
+                          child: Text(
+                            '#${idx + 1}: ${widget.values[idx].toStringAsFixed(2)}',
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.text),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
     );
   }
 }
 
 class _LinePainter extends CustomPainter {
-  _LinePainter({required this.values, required this.color, required this.gridColor});
+  _LinePainter({required this.values, required this.color, required this.gridColor, this.selectedIndex});
   final List<double> values;
   final Color color;
   final Color gridColor;
+  final int? selectedIndex;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -256,6 +310,7 @@ class _LinePainter extends CustomPainter {
     canvas.drawLine(Offset(0, size.height * 0.5), Offset(size.width, size.height * 0.5), gridPaint);
 
     final path = Path();
+    Offset? selPt;
     for (var i = 0; i < values.length; i++) {
       final x = i / (values.length - 1) * size.width;
       final norm = (values[i] - minV) / span;
@@ -265,6 +320,7 @@ class _LinePainter extends CustomPainter {
       } else {
         path.lineTo(x, y);
       }
+      if (selectedIndex == i) selPt = Offset(x, y);
     }
     final stroke = Paint()
       ..color = color
@@ -273,11 +329,14 @@ class _LinePainter extends CustomPainter {
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     canvas.drawPath(path, stroke);
+    if (selPt != null) {
+      canvas.drawCircle(selPt, 4.5, Paint()..color = color);
+    }
   }
 
   @override
   bool shouldRepaint(covariant _LinePainter old) =>
-      old.values != values || old.color != color;
+      old.values != values || old.color != color || old.selectedIndex != selectedIndex;
 }
 
 class SectionHeader extends StatelessWidget {

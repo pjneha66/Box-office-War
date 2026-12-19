@@ -31,7 +31,7 @@ class _CompanyTabState extends State<CompanyTab> {
       children: [
         const SizedBox(height: 6),
         SubTabRail(
-          labels: const ['Finance', 'Expansions', 'Awards', 'Saves', 'Settings'],
+          labels: const ['Finance', 'Expansions', 'Awards', 'Saves', 'Guide', 'Settings'],
           selectedIndex: _sub,
           onSelected: (i) => setState(() => _sub = i),
         ),
@@ -41,7 +41,8 @@ class _CompanyTabState extends State<CompanyTab> {
             1 => _buildExpansions(context, w),
             2 => _buildAwards(context, w),
             3 => _buildSaves(context, w),
-            4 => _buildSettings(context, w),
+            4 => _buildFieldGuide(context),
+            5 => _buildSettings(context, w),
             _ => _buildFinance(context, w),
           },
         ),
@@ -288,9 +289,33 @@ class _CompanyTabState extends State<CompanyTab> {
 
   Widget _buildSaves(BuildContext context, WorldState w) {
     final t = Theme.of(context).textTheme;
+    final vh = widget.controller.vaultHealth;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
+        if (vh.isNotEmpty) ...[
+          PanelCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('NATIVE VAULT (SHA-256)', style: t.labelSmall),
+                      Text('Saves: ${vh['saves'] ?? 0} · Backups: ${vh['backups'] ?? 0} · Corrupt: ${vh['corrupt'] ?? 0}', style: t.bodySmall),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Refresh vault health',
+                  onPressed: widget.controller.refreshVaultHealth,
+                  icon: const Icon(Icons.refresh),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -418,6 +443,29 @@ class _CompanyTabState extends State<CompanyTab> {
     );
   }
 
+  Widget _buildFieldGuide(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+      children: [
+        const SectionHeader('Simulation rules & field guide'),
+        for (final g in ContentData.fieldGuideEntries) ...[
+          PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(g.title, style: t.titleMedium),
+                const SizedBox(height: 4),
+                Text(g.body, style: t.bodySmall),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
   Widget _buildSettings(BuildContext context, WorldState w) {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
@@ -429,6 +477,16 @@ class _CompanyTabState extends State<CompanyTab> {
                 title: const Text('Dark Theme'),
                 value: widget.controller.isDarkTheme,
                 onChanged: (_) => widget.controller.toggleTheme(),
+              ),
+              SwitchListTile(
+                title: const Text('Sound & Ambient Score'),
+                value: w.soundEnabled,
+                onChanged: (_) => widget.controller.toggleSound(),
+              ),
+              SwitchListTile(
+                title: const Text('Haptic Feedback'),
+                value: w.hapticsEnabled,
+                onChanged: (_) => widget.controller.toggleHaptics(),
               ),
               SwitchListTile(
                 title: const Text('Reduced Motion (disables animated GLSL)'),

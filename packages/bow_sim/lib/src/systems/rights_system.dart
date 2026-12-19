@@ -347,6 +347,107 @@ class RightsSystem {
     return ids.map(state.titleById).whereType<ContentTitle>().toList();
   }
 
+  /// Signs a multi-picture Pay-1 output deal between a studio and an OTT platform.
+  static SimResult<OutputDeal> signOutputDeal(
+    WorldState state, {
+    required String studioCompanyId,
+    required int platformId,
+    int titleCount = 4,
+    double feeMultiplier = 1.15,
+    int durationDays = 1095,
+  }) {
+    final studio = state.companyById(studioCompanyId);
+    final plat = state.platformById(platformId);
+    if (studio == null || plat == null || !plat.active) {
+      return const SimResult.failure('Studio or platform unavailable.');
+    }
+    final deal = OutputDeal(
+      id: state.ids.next(),
+      studioCompanyId: studio.id,
+      platformId: plat.id,
+      titlesRemaining: titleCount.clamp(1, 12),
+      fixedMult: SimMath.clamp(feeMultiplier, 0.9, 1.5),
+      expiryDay: state.calendar.dayIndex + durationDays.clamp(365, 2190),
+    );
+    state.outputDeals.add(deal);
+    return SimResult.success(deal, 'Signed ${deal.titlesRemaining}-title output deal with ${plat.name} (${deal.fixedMult.toStringAsFixed(2)}× Pay-1).');
+  }
+
+  /// Consumes one slot of an active OutputDeal for a movie's Pay-1 settlement.
+  static OutputDeal? activeOutputDealFor(WorldState state, String studioCompanyId) {
+    final today = state.calendar.dayIndex;
+    for (final d in state.outputDeals) {
+      if (d.active &&
+          d.studioCompanyId == studioCompanyId &&
+          d.titlesRemaining > 0 &&
+          d.expiryDay >= today) {
+        return d;
+      }
+    }
+    return null;
+  }
+
+  /// Licenses a discounted multi-title catalog package in a single transaction,
+  /// skipping only titles with conflicting exclusive rights.
+  static SimResult<int> licenseCatalogBundle(
+    WorldState state, {
+    required int licenseePlatformId,
+    required String sellerCompanyId,
+    int maxTitles = 6,
+    int durationDays = 365,
+    double discount = 0.22,
+  }) {
+    final plat = state.platformById(licenseePlatformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    final candidates = state.titles
+        .where((t) =>
+            t.ownerCompanyId == sellerCompanyId &&
+            !hasExclusivityConflict(
+              state: state,
+              titleId: t.id,
+              scope: RightsScope.nonExclusive,
+              territories: const ['ALL'],
+              startDay: state.calendar.dayIndex,
+              expiryDay: state.calendar.dayIndex + durationDays,
+            ))
+        .take(maxTitles.clamp(2, 12))
+        .toList();
+    if (candidates.isEmpty) {
+      return const SimResult.failure('No eligible titles available from that catalog.');
+    }
+    var signedCount = 0;
+    var totalPaid = 0.0;
+    for (final t in candidates) {
+      final rawFee = fairRightsValueM(
+        titleValueM: t.catalogValueM,
+        audienceDemand: t.audienceDemand,
+        scope: RightsScope.nonExclusive,
+        durationDays: durationDays,
+      );
+      final discounted = SimMath.round2(rawFee * (1.0 - discount.clamp(0.0, 0.45)));
+      final res = executeLicense(
+        state: state,
+        titleId: t.id,
+        licenseePlatformId: plat.id,
+        scope: RightsScope.nonExclusive,
+        territories: const ['ALL'],
+        durationDays: durationDays,
+        feeUpfrontM: discounted,
+      );
+      if (res.ok) {
+        signedCount++;
+        totalPaid += discounted;
+      }
+    }
+    if (signedCount == 0) {
+      return const SimResult.failure('Insufficient funds or rights conflict.');
+    }
+    return SimResult.success(
+      signedCount,
+      'Licensed $signedCount-title bundle for ${SimMath.formatMoney(totalPaid)} (${(discount * 100).round()}% off).',
+    );
+  }
+
   static double fairRightsValueM({
     required double titleValueM,
     required double audienceDemand,

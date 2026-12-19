@@ -36,6 +36,56 @@ class TalentAwardsEventsSystem {
     return SimResult.success(t.name, 'Signed ${t.name} to a $projectsCount-project contract.');
   }
 
+  /// Partners with a talent agency (e.g., Crestline) for packaging & fee discounts.
+  static SimResult<String> signAgencyPartnership(WorldState state, String agencyCompanyId) {
+    final agency = state.companyById(agencyCompanyId);
+    final player = state.playerCompany;
+    if (agency == null || agency.kind != CompanyKind.agency) {
+      return const SimResult.failure('Select a valid talent agency.');
+    }
+    const fee = 6.0;
+    if (!state.sandboxMode && player.cashM < fee) {
+      return const SimResult.failure('Agency packaging retainer requires \$6.0M.');
+    }
+    player.ledger.spend(TxCategory.talentFee, fee, idempotencyKey: 'ag_deal_${agency.id}_y${state.calendar.year}');
+    agency.ledger.earn(TxCategory.otherOperating, fee, idempotencyKey: 'ag_rev_${agency.id}_y${state.calendar.year}');
+    // Boost player standing with agency roster
+    for (final t in state.talent.where((x) => !x.retired && x.agencyId == agency.id)) {
+      t.salaryM = SimMath.round2((t.salaryM * 0.94).clamp(0.2, 60.0));
+    }
+    return SimResult.success(agency.name, 'Partnered with ${agency.name}: roster quote rates reduced 6%.');
+  }
+
+  /// Hires an advertising agency (e.g., Marquee Global Ads) to boost active movie awareness.
+  static SimResult<String> hireAdAgencyCampaign(WorldState state, String adAgencyId) {
+    final adCo = state.companyById(adAgencyId);
+    final player = state.playerCompany;
+    if (adCo == null || adCo.kind != CompanyKind.adAgency) {
+      return const SimResult.failure('Select a valid advertising agency.');
+    }
+    const fee = 8.0;
+    if (!state.sandboxMode && player.cashM < fee) {
+      return const SimResult.failure('Global ad retainer requires \$8.0M.');
+    }
+    final active = state.movies
+        .where((m) =>
+            m.ownerCompanyId == player.id &&
+            m.phase != ProductionPhase.released &&
+            m.phase != ProductionPhase.cancelled)
+        .toList();
+    if (active.isEmpty) {
+      return const SimResult.failure('Greenlight a movie first so the agency has titles to promote.');
+    }
+    player.ledger.spend(TxCategory.marketing, fee);
+    adCo.ledger.earn(TxCategory.otherOperating, fee);
+    for (final m in active) {
+      m.marketing.awareness = SimMath.clamp(m.marketing.awareness + 0.14, 0, 0.98);
+      m.marketing.reach = SimMath.clamp(m.marketing.reach + 0.16, 0, 0.98);
+      m.marketing.interest = SimMath.clamp(m.marketing.interest + 0.08, 0, 0.98);
+    }
+    return SimResult.success(adCo.name, '${adCo.name} boosted awareness across ${active.length} active movie(s).');
+  }
+
   static void tickWeeklyTalentRecovery(WorldState state) {
     final today = state.calendar.dayIndex;
     for (final t in state.talent) {

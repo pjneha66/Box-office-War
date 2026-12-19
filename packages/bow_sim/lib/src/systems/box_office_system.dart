@@ -289,9 +289,27 @@ class BoxOfficeSystem {
         if (!run.active || run.screens <= 0) return;
         final mDef = MarketsData.byId(marketId);
         final isHome = marketId == m.homeMarketId;
-        final langFit = (mDef.languages.contains(m.language))
-            ? 1.0
-            : (m.postProduction.dubbingLanguages.length >= 3 ? 0.80 : 0.56);
+        double langFit;
+        if (marketId == 'india') {
+          final regional = MarketsData.indiaLanguageById(m.language);
+          if (regional != null) {
+            // Pan-India dubbed release captures multiple language belts!
+            final dubMatchCount = m.postProduction.dubbingLanguages
+                .where((l) => MarketsData.indiaLanguageById(l) != null)
+                .length;
+            langFit = SimMath.clamp(
+              0.72 + regional.shareOfMarket * 0.65 + dubMatchCount * 0.08,
+              0.68,
+              1.18,
+            );
+          } else {
+            langFit = m.postProduction.dubbingLanguages.contains('Hindi') ? 0.86 : 0.58;
+          }
+        } else {
+          langFit = (mDef.languages.contains(m.language))
+              ? 1.0
+              : (m.postProduction.dubbingLanguages.length >= 3 ? 0.80 : 0.56);
+        }
 
         // Real per-market competition weighted by rivals' remaining holdover freshness
         final marketRivalWeights = <double>[];

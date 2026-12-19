@@ -362,6 +362,34 @@ class ContentData {
 
   static const List<String> ageRatings = ['G', 'PG', 'PG-13', 'R', 'NC-17'];
 
+  /// Accurate rules & formulas reference shown in the in-game Field Guide.
+  static const List<({String title, String body})> fieldGuideEntries = [
+    (
+      title: 'Box Office Split (Gross ≠ Profit)',
+      body: 'Worldwide gross is divided between exhibitors (theaters keep ~46–75% depending on market) and studio rentals. China pays ~25% on foreign films; US/CA pays ~54% blended (sliding scale +4% wk 1, −4% wk 5+). International presales pay cash upfront but give foreign rentals to the buyer.',
+    ),
+    (
+      title: 'Seat Capacity & Screen Dynamics',
+      body: 'Daily box office = Screens × Shows × Seats × Ticket Price × Occupancy (capped at 98%). Exhibitors honor a 2-week booking floor before slashing weak wide releases; high occupancy (>42%) automatically expands screens.',
+    ),
+    (
+      title: 'Release Windows & Pay-1 Trade-Off',
+      body: 'Exclusive theatrical windows protect box-office legs and maximize Pay-1 licensing bids. Day-and-date boosts instant streaming signups while hurting holdover legs and increasing piracy. Each movie settles Pay-1 exactly once: sell for cash OR retain exclusively on your own OTT platform.',
+    ),
+    (
+      title: 'OTT Finite Markets & Unit Economics',
+      body: 'Each of the 12 global markets has a finite pool of addressable households. Growth depends on catalog appeal, originals, freshness, pricing vs local affordability, localization, uptime, and rivals. Realistic margins after content replenishment, billing, CDN, and marketing average ~14–24%.',
+    ),
+    (
+      title: 'ARPU, Churn, CAC & LTV',
+      body: 'ARPU = (Subscription + Ad Revenue) / Total Active Users. Ad impressions model ~50% sell-through fill rate and regional CPMs (\$2.90 Africa to \$24 US/CA). LTV = (ARPU × 0.55) / Monthly Churn. Healthy monthly churn sits between 2.5% and 6.5%.',
+    ),
+    (
+      title: 'Accounting, Debt & Insolvency',
+      body: 'All money flows through one ledger with idempotency keys preventing duplicate payments. Operating net excludes financing (loans, bonds, IPOs, buybacks, dividends). Interest is paid in cash — never added onto principal. Stay below 125% of your credit limit for 10 weeks to avoid bankruptcy.',
+    ),
+  ];
+
   static const Map<String, double> ratingOpenMult = {
     'G': 0.96,
     'PG': 1.04,

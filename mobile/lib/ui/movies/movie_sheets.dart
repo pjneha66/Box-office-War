@@ -135,6 +135,31 @@ Future<void> showCrewPickerSheet({
                     ),
                 ],
               ),
+              if (selection.leadCastIds.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                const SectionHeader('Backend profit participation (leads)'),
+                for (final lid in selection.leadCastIds)
+                  Builder(builder: (_) {
+                    final actor = world.talentById(lid);
+                    if (actor == null) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${actor.name}: ${(actor.profitShareRate * 100).toStringAsFixed(1)}% of net profit', style: t.bodySmall),
+                        Slider(
+                          min: 0.0,
+                          max: 0.12,
+                          divisions: 12,
+                          value: actor.profitShareRate.clamp(0.0, 0.12),
+                          onChanged: (v) {
+                            setModal(() => actor.profitShareRate = SimMath.round4(v));
+                            onChanged();
+                          },
+                        ),
+                      ],
+                    );
+                  }),
+              ],
               const SizedBox(height: 12),
               const SectionHeader('Supporting actors (max 4)'),
               Wrap(

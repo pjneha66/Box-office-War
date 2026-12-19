@@ -25,6 +25,9 @@ class _StartScreenState extends State<StartScreen> {
   DifficultyLevel _difficulty = DifficultyLevel.normal;
   String _marketId = 'us_ca';
   int _startYear = 2025;
+  double _customCash = 1200;
+  double _customDebt = 0;
+  double _customRep = 55;
 
   @override
   void dispose() {
@@ -218,6 +221,15 @@ class _StartScreenState extends State<StartScreen> {
                                 controller: _seedCtrl,
                                 decoration: const InputDecoration(labelText: 'Deterministic World Seed'),
                               ),
+                              if (_origin == CareerOrigin.sandbox) ...[
+                                const SizedBox(height: 10),
+                                Text('Custom Sandbox Cash: ${SimMath.formatMoney(_customCash)}', style: t.bodySmall),
+                                Slider(min: 50, max: 3000, value: _customCash, onChanged: (v) => setState(() => _customCash = SimMath.round1(v))),
+                                Text('Custom Sandbox Debt: ${SimMath.formatMoney(_customDebt)}', style: t.bodySmall),
+                                Slider(min: 0, max: 500, value: _customDebt, onChanged: (v) => setState(() => _customDebt = SimMath.round1(v))),
+                                Text('Custom Sandbox Reputation: ${_customRep.round()}', style: t.bodySmall),
+                                Slider(min: 10, max: 95, value: _customRep, onChanged: (v) => setState(() => _customRep = v)),
+                              ],
                               const SizedBox(height: 12),
                               Text('Objective: ${def.objectiveTitle} — ${def.objectiveDesc}', style: t.bodySmall),
                             ],
@@ -235,6 +247,9 @@ class _StartScreenState extends State<StartScreen> {
                             primaryMarketId: _marketId,
                             seed: _seedCtrl.text,
                             ottName: _ottCtrl.text,
+                            customCashM: _origin == CareerOrigin.sandbox ? _customCash : null,
+                            customDebtM: _origin == CareerOrigin.sandbox ? _customDebt : null,
+                            customRep: _origin == CareerOrigin.sandbox ? _customRep : null,
                           ),
                         ),
                         const SizedBox(height: 10),

@@ -192,18 +192,60 @@ class _MarketTabState extends State<MarketTab> {
                     Text('Cash ${SimMath.formatMoney(r.cashM)} · Debt ${SimMath.formatMoney(r.totalDebtM)} · BO Share ${(r.marketShareBo * 100).toStringAsFixed(1)}%', style: t.bodySmall),
                     if (plats.isNotEmpty)
                       Text('OTT: ${plats.first.name} (${SimMath.formatMillions(plats.first.totalPaidSubscribersM)} paid subs)', style: t.bodySmall?.copyWith(color: c.ottAccent)),
-                    if (r.isActive && r.kind != CompanyKind.bank) ...[
+                    if (r.isActive && r.kind == CompanyKind.agency) ...[
                       const SizedBox(height: 8),
                       ActionButton(
-                        label: 'Acquire (${SimMath.formatMoney(q.offerPriceM)})',
+                        label: 'Agency Retainer (\$6M, -6% fees)',
                         outlined: true,
+                        color: c.ottAccent,
                         onPressed: () {
-                          final res = widget.controller.perform((st) => MaSystem.acquireCompany(
-                                st,
-                                buyerCompanyId: st.playerCompanyId,
-                                targetCompanyId: r.id,
-                              ));
+                          final res = widget.controller.perform((st) => TalentAwardsEventsSystem.signAgencyPartnership(st, r.id));
                           showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);
+                        },
+                      ),
+                    ] else if (r.isActive && r.kind == CompanyKind.adAgency) ...[
+                      const SizedBox(height: 8),
+                      ActionButton(
+                        label: 'Hire Ad Campaign (\$8M)',
+                        outlined: true,
+                        color: c.ottAccent,
+                        onPressed: () {
+                          final res = widget.controller.perform((st) => TalentAwardsEventsSystem.hireAdAgencyCampaign(st, r.id));
+                          showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);
+                        },
+                      ),
+                    ] else if (r.isActive && r.kind != CompanyKind.bank) ...[
+                      const SizedBox(height: 8),
+                      ActionButton(
+                        label: 'Review M&A (${SimMath.formatMoney(q.offerPriceM)})',
+                        outlined: true,
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: Text('Acquire ${r.name}?'),
+                              content: Text(
+                                'Enterprise Value: ${SimMath.formatMoney(q.enterpriseValueM)}\n'
+                                'Assumed Debt: ${SimMath.formatMoney(q.debtAssumedM)}\n'
+                                'Offer Price: ${SimMath.formatMoney(q.offerPriceM)}\n'
+                                'Integration Cost: ${SimMath.formatMoney(q.integrationCostM)}\n'
+                                'Antitrust Approval Odds: ${(q.regulatoryApprovalOdds * 100).round()}%\n\n'
+                                'Existing third-party licensing contracts will be honored.',
+                              ),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                ActionButton(label: 'Submit Offer', onPressed: () => Navigator.pop(ctx, true)),
+                              ],
+                            ),
+                          );
+                          if (confirmed == true && context.mounted) {
+                            final res = widget.controller.perform((st) => MaSystem.acquireCompany(
+                                  st,
+                                  buyerCompanyId: st.playerCompanyId,
+                                  targetCompanyId: r.id,
+                                ));
+                            showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);
+                          }
                         },
                       ),
                     ],

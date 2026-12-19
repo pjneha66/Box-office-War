@@ -54,6 +54,30 @@ class HomeTab extends StatelessWidget {
           ),
           const SizedBox(height: 10),
         ],
+        if (w.calendar.dayIndex <= 60) ...[
+          Builder(builder: (_) {
+            final hasMovie = w.movies.any((m) => m.ownerCompanyId == pc.id);
+            final hasSeries = w.series.any((s) => s.ownerCompanyId == pc.id);
+            final hasMonth = pc.ledger.monthlyHistory.isNotEmpty;
+            if (hasMovie && hasSeries && hasMonth) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: PanelCard(
+                borderColor: c.gold,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('QUICK START CHECKLIST', style: t.labelMedium?.copyWith(color: c.gold)),
+                    const SizedBox(height: 6),
+                    Text('${hasMovie ? '✓' : '○'} Greenlight your first Movie (Movies tab)', style: t.bodySmall),
+                    Text('${hasSeries || plat == null ? '✓' : '○'} Order an Original Series or Launch OTT (OTT tab)', style: t.bodySmall),
+                    Text('${hasMonth ? '✓' : '○'} Advance +1M to review your first Movie vs OTT P&L', style: t.bodySmall),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
         // Executive KPI Grid (Dual Movie + OTT balance!)
         GridView.count(
           crossAxisCount: 2,

@@ -102,11 +102,20 @@ class WindowsSynergySystem {
         .where((p) => p.active && p.ownerCompanyId != comp.id)
         .toList()
       ..sort((a, b) => b.totalPaidSubscribersM.compareTo(a.totalPaidSubscribersM));
-    final buyerPlat = buyers.isEmpty ? null : buyers.first;
+    final outDeal = RightsSystem.activeOutputDealFor(state, comp.id);
+    final dealPlat = outDeal != null ? state.platformById(outDeal.platformId) : null;
+    final buyerPlat = (dealPlat != null && dealPlat.active)
+        ? dealPlat
+        : (buyers.isEmpty ? null : buyers.first);
+    final outMult = outDeal != null ? outDeal.fixedMult : 1.0;
     final fee = SimMath.round2(
-      ((m.worldwideGrossM * 0.085) + (m.budgetM * 0.16) * (0.65 + m.qualityOverall / 120.0))
-          .clamp(0.6, 120.0),
-    );
+      ((m.worldwideGrossM * 0.085) + (m.budgetM * 0.16) * (0.65 + m.qualityOverall / 120.0)) *
+          outMult,
+    ).clamp(0.6, 150.0).toDouble();
+    if (outDeal != null) {
+      outDeal.titlesRemaining--;
+      if (outDeal.titlesRemaining <= 0) outDeal.active = false;
+    }
     if (buyerPlat != null) {
       final res = RightsSystem.executeLicense(
         state: state,

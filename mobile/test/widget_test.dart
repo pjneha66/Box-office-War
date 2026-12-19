@@ -2,12 +2,52 @@ import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:box_office_war_native/app.dart';
+import 'package:box_office_war_native/services/game_controller.dart';
+import 'package:box_office_war_native/ui/app_shell.dart';
+import 'package:box_office_war_native/ui/theme/app_theme.dart';
 
 void main() {
   testWidgets('App launches StartScreen cleanly', (WidgetTester tester) async {
     await tester.pumpWidget(const BoxOfficeApp());
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(MaterialApp), findsOneWidget);
+  });
+
+  testWidgets('All 5 tabs render cleanly on 360px phone and 900px tablet', (WidgetTester tester) async {
+    final c = GameController();
+    await c.startNewCareer(
+      companyName: 'Test Studio',
+      origin: CareerOrigin.conglomerate,
+      difficulty: DifficultyLevel.normal,
+      startYear: 2025,
+      primaryMarketId: 'us_ca',
+      seed: 'UI50',
+    );
+
+    // Phone portrait (360x800)
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: AppShell(controller: c)));
+    await tester.pumpAndSettle();
+
+    for (final label in ['Movies', 'OTT', 'Market', 'Company', 'Home']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    // Light theme toggle
+    c.toggleTheme();
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.light), home: AppShell(controller: c)));
+    await tester.pumpAndSettle();
+
+    // Tablet / landscape (900x700) switches to NavigationRail
+    tester.view.physicalSize = const Size(900, 700);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    c.dispose();
   });
 
   test('bow_sim package links and executes deterministically', () {

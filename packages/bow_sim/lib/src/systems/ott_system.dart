@@ -234,6 +234,59 @@ class OttSystem {
     return SimResult.success(salePrice, 'Sold ${plat.name} for ${SimMath.formatMoney(salePrice)}.');
   }
 
+  /// Hosts a live PPV / special event (sports broadcast, concert, awards special,
+  /// stand-up special) on an owned OTT platform with finite PPV buy conversion.
+  static SimResult<double> scheduleLiveEventPpv(
+    WorldState state, {
+    required int platformId,
+    required String eventTitle,
+    required String contentKind, // sports, concert, standup, awards
+    required double productionFeeM,
+    required double ppvPriceUsd,
+  }) {
+    final plat = state.platformById(platformId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform not active.');
+    final comp = state.companyById(plat.ownerCompanyId)!;
+    final fee = SimMath.round2(productionFeeM.clamp(1.0, 120.0));
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < fee) {
+      return SimResult.failure('Event rights/production require ${SimMath.formatMoney(fee)}.');
+    }
+    comp.ledger.spend(
+      TxCategory.ottContentLicenseIn,
+      fee,
+      idempotencyKey: 'ppv_fee_${plat.id}_${state.calendar.dayIndex}_$eventTitle',
+    );
+    final baseUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.35;
+    final buyRate = switch (contentKind) {
+      'sports' => 0.11,
+      'concert' => 0.085,
+      'standup' => 0.055,
+      _ => 0.065,
+    };
+    final buysM = SimMath.round4(
+      (baseUsersM * buyRate * (14.0 / ppvPriceUsd.clamp(4.0, 49.0)) * state.rng.rangeDouble(0.82, 1.18))
+          .clamp(0.02, 18.0),
+    );
+    final grossRevM = SimMath.round2(buysM * ppvPriceUsd.clamp(4.0, 49.0));
+    comp.ledger.earn(
+      TxCategory.ottPpvTvod,
+      grossRevM,
+      idempotencyKey: 'ppv_rev_${plat.id}_${state.calendar.dayIndex}_$eventTitle',
+    );
+    final subLiftM = SimMath.round4((buysM * 0.22).clamp(0.02, 1.6));
+    plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLiftM);
+    plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.08, 0, 1);
+
+    state.emitNews(
+      category: NewsCategory.streamingMilestone,
+      headline: '${plat.name} airs live event "$eventTitle"',
+      detail: 'PPV revenue ${SimMath.formatMoney(grossRevM)} vs ${SimMath.formatMoney(fee)} cost (+${SimMath.formatMillions(subLiftM)} signup wave).',
+      sourceEntityType: 'ott',
+      sourceEntityId: '${plat.id}',
+    );
+    return SimResult.success(SimMath.round2(grossRevM - fee), 'Net event profit: ${SimMath.formatMoney(grossRevM - fee)} (${SimMath.formatMoney(grossRevM)} PPV).');
+  }
+
   /// Daily engagement & chart viewership attribution for every active platform.
   static void tickDaily(WorldState state) {
     final dayWeight = state.calendar.current.dailyStreamingWeight;

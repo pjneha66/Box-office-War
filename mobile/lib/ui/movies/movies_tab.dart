@@ -22,8 +22,12 @@ class _MoviesTabState extends State<MoviesTab> {
   int _sub = 0; // 0=Slate, 1=Develop, 2=Marketing, 3=Box Office, 4=Franchises
   final _titleCtrl = TextEditingController(text: 'Midnight Signal');
   String _genreId = 'thriller';
+  String _subgenre = '';
   String _themeId = 'conspiracy';
   String _language = 'English';
+  String _targetAudience = 'four_quadrant';
+  String _storyStructure = 'three_act';
+  String _productionMethod = 'practical_hybrid';
   OriginSourceType _source = OriginSourceType.originalStory;
   MovieScale _scale = MovieScale.mid;
   double _budget = 42;
@@ -32,6 +36,8 @@ class _MoviesTabState extends State<MoviesTab> {
   bool _insured = true;
   String _rating = 'PG-13';
   int _franchiseId = 0;
+  int _scriptOpportunityId = 0;
+  double _scriptQuality = 65;
   int _selectedMovieId = 0;
   final CrewSelection _crewSelection = CrewSelection();
 
@@ -246,18 +252,24 @@ class _MoviesTabState extends State<MoviesTab> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _genreId,
                       decoration: const InputDecoration(labelText: 'Genre'),
-                      items: [for (final g in ContentData.genres) DropdownMenuItem(value: g.id, child: Text(g.name))],
-                      onChanged: (v) => setState(() => _genreId = v ?? 'drama'),
+                      items: [for (final g in ContentData.genres) DropdownMenuItem(value: g.id, child: Text(g.name, overflow: TextOverflow.ellipsis))],
+                      onChanged: (v) => setState(() {
+                        _genreId = v ?? 'drama';
+                        final subs = ContentData.genre(_genreId).subgenres;
+                        if (!subs.contains(_subgenre)) _subgenre = subs.first;
+                      }),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButtonFormField<MovieScale>(
+                      isExpanded: true,
                       value: _scale,
                       decoration: const InputDecoration(labelText: 'Scale'),
-                      items: [for (final s in MovieScale.values) DropdownMenuItem(value: s, child: Text(s.label))],
+                      items: [for (final s in MovieScale.values) DropdownMenuItem(value: s, child: Text(s.label, overflow: TextOverflow.ellipsis))],
                       onChanged: (v) {
                         if (v == null) return;
                         setState(() {
@@ -281,15 +293,17 @@ class _MoviesTabState extends State<MoviesTab> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _locationId,
                       decoration: const InputDecoration(labelText: 'Filming Location'),
-                      items: [for (final l in ContentData.locations) DropdownMenuItem(value: l.id, child: Text('${l.name} (${(l.taxRebateRate * 100).round()}%)'))],
+                      items: [for (final l in ContentData.locations) DropdownMenuItem(value: l.id, child: Text('${l.name} (${(l.taxRebateRate * 100).round()}%)', overflow: TextOverflow.ellipsis))],
                       onChanged: (v) => setState(() => _locationId = v ?? 'atlanta'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _rating,
                       decoration: const InputDecoration(labelText: 'Rating'),
                       items: [for (final r in ContentData.ageRatings) DropdownMenuItem(value: r, child: Text(r))],
@@ -345,6 +359,75 @@ class _MoviesTabState extends State<MoviesTab> {
                 items: [for (final th in ContentData.themes) DropdownMenuItem(value: th.id, child: Text(th.name))],
                 onChanged: (v) => setState(() => _themeId = v ?? 'conspiracy'),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      value: ContentData.genre(_genreId).subgenres.contains(_subgenre)
+                          ? _subgenre
+                          : ContentData.genre(_genreId).subgenres.first,
+                      decoration: const InputDecoration(labelText: 'Subgenre'),
+                      items: [
+                        for (final sg in ContentData.genre(_genreId).subgenres)
+                          DropdownMenuItem(value: sg, child: Text(sg, overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() => _subgenre = v ?? ''),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      value: _productionMethod,
+                      decoration: const InputDecoration(labelText: 'Production Method'),
+                      items: const [
+                        DropdownMenuItem(value: 'practical_hybrid', child: Text('Practical Hybrid', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'practical', child: Text('Practical (+Action/Drama)', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'cgi_heavy', child: Text('CGI Heavy', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'virtual_stage', child: Text('Virtual LED Stage', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() => _productionMethod = v ?? 'practical_hybrid'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      value: _targetAudience,
+                      decoration: const InputDecoration(labelText: 'Audience'),
+                      items: const [
+                        DropdownMenuItem(value: 'four_quadrant', child: Text('Four-Quadrant', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'young_adult', child: Text('Young Adult', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'family', child: Text('Family', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'adult_prestige', child: Text('Adult Prestige', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'regional', child: Text('Regional Mass', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() => _targetAudience = v ?? 'four_quadrant'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      isExpanded: true,
+                      value: _storyStructure,
+                      decoration: const InputDecoration(labelText: 'Story Structure'),
+                      items: const [
+                        DropdownMenuItem(value: 'three_act', child: Text('Three-Act', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'ensemble', child: Text('Ensemble', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'nonlinear', child: Text('Nonlinear', overflow: TextOverflow.ellipsis)),
+                        DropdownMenuItem(value: 'anthology', child: Text('Anthology', overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (v) => setState(() => _storyStructure = v ?? 'three_act'),
+                    ),
+                  ),
+                ],
+              ),
               if (w.franchises.any((f) => f.ownerCompanyId == w.playerCompanyId)) ...[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
@@ -398,9 +481,17 @@ class _MoviesTabState extends State<MoviesTab> {
                           spec: MovieCreationSpec(
                             title: _titleCtrl.text,
                             genreId: _genreId,
+                            subgenre: _subgenre.isNotEmpty
+                                ? _subgenre
+                                : ContentData.genre(_genreId).subgenres.first,
                             themeId: _themeId,
                             language: _language,
+                            targetAudience: _targetAudience,
+                            storyStructure: _storyStructure,
+                            productionMethod: _productionMethod,
                             originSource: _source,
+                            scriptQuality: _scriptQuality,
+                            scriptOpportunityId: _scriptOpportunityId,
                             franchiseId: _franchiseId,
                             scale: _scale,
                             budgetM: _budget,
@@ -414,7 +505,13 @@ class _MoviesTabState extends State<MoviesTab> {
                           ),
                         ));
                     showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);
-                    if (res.ok) setState(() => _sub = 0);
+                    if (res.ok) {
+                      setState(() {
+                        _scriptOpportunityId = 0;
+                        _scriptQuality = 65;
+                        _sub = 0;
+                      });
+                    }
                   },
                 ),
               ),
@@ -437,10 +534,23 @@ class _MoviesTabState extends State<MoviesTab> {
                   ),
                 ),
                 ActionButton(
-                  label: opp.ownedByPlayer ? 'Owned' : SimMath.formatMoney(opp.rightsCostM),
+                  label: opp.ownedByPlayer ? 'Use Script' : SimMath.formatMoney(opp.rightsCostM),
                   color: opp.ownedByPlayer ? c.good : c.accent,
                   onPressed: opp.ownedByPlayer
-                      ? null
+                      ? () {
+                          setState(() {
+                            _titleCtrl.text = opp.title;
+                            _genreId = opp.genreId;
+                            _subgenre = opp.subgenre;
+                            _themeId = opp.themeId.isNotEmpty ? opp.themeId : _themeId;
+                            _source = opp.sourceType;
+                            _scale = opp.scale;
+                            _budget = ContentData.scaleDef(opp.scale).defaultBudget;
+                            _scriptQuality = opp.scriptQuality;
+                            _scriptOpportunityId = opp.id;
+                          });
+                          showFeedback(context, 'Loaded "${opp.title}" into Greenlight form above.');
+                        }
                       : () {
                           final r = widget.controller.perform((st) => MovieSystem.optionScript(st, opp.id));
                           showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);

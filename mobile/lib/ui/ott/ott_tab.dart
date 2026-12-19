@@ -24,7 +24,10 @@ class _OttTabState extends State<OttTab> {
   int _sub = 0; // 0=Overview, 1=Library, 2=Series, 3=Rights, 4=Plans, 5=Regions
   final _launchNameCtrl = TextEditingController(text: 'Horizon+');
   final _seriesTitleCtrl = TextEditingController(text: 'Harbor of Echoes');
+  final _eventTitleCtrl = TextEditingController(text: 'Global Championship Night');
   String _seriesGenre = 'thriller';
+  String _seriesLang = 'English';
+  bool _seriesCliffhanger = true;
   SeriesFormat _seriesFormat = SeriesFormat.multiSeason;
   SeriesReleaseStrategy _releaseStrat = SeriesReleaseStrategy.weekly;
   int _episodes = 8;
@@ -34,19 +37,38 @@ class _OttTabState extends State<OttTab> {
   void dispose() {
     _launchNameCtrl.dispose();
     _seriesTitleCtrl.dispose();
+    _eventTitleCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final w = widget.controller.state!;
-    final plat = w.playerPrimaryPlatform;
+    final owned = w.platformsOwnedBy(w.playerCompanyId);
+    final plat = widget.controller.activeOttPlatform;
     if (plat == null) {
       return _buildLaunchPlatform(context, w);
     }
 
     return Column(
       children: [
+        if (owned.length > 1) ...[
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: owned.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (_, i) => ChoiceChip(
+                label: Text(owned[i].name),
+                selected: owned[i].id == plat.id,
+                onSelected: (_) => widget.controller.selectOttPlatform(owned[i].id),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 6),
         SubTabRail(
           labels: const ['Overview', 'Library', 'Series', 'Rights', 'Plans', 'Regions'],
@@ -165,6 +187,77 @@ class _OttTabState extends State<OttTab> {
                     padding: const EdgeInsets.only(bottom: 4),
                     child: Text('• $r', style: t.bodyMedium),
                   ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        PanelCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader('Global operating budgets'),
+              Text('Monthly Marketing: ${SimMath.formatMoney(p.monthlyMarketingBudgetM)}', style: t.bodySmall),
+              Slider(
+                min: 0.5,
+                max: 40.0,
+                value: p.monthlyMarketingBudgetM.clamp(0.5, 40.0),
+                onChanged: (v) => widget.controller.perform((st) => OttSystem.setPlatformBudgets(st, platformId: p.id, monthlyMarketingM: v)),
+              ),
+              Text('Monthly Tech & CDN: ${SimMath.formatMoney(p.monthlyTechInvestmentM)}', style: t.bodySmall),
+              Slider(
+                min: 0.2,
+                max: 25.0,
+                value: p.monthlyTechInvestmentM.clamp(0.2, 25.0),
+                onChanged: (v) => widget.controller.perform((st) => OttSystem.setPlatformBudgets(st, platformId: p.id, monthlyTechM: v)),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        PanelCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader('Live event / sports PPV broadcast'),
+              TextField(controller: _eventTitleCtrl, decoration: const InputDecoration(labelText: 'Event Name')),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionButton(
+                    label: 'Air Sports PPV (\$12M)',
+                    color: c.ottAccent,
+                    onPressed: () {
+                      final r = widget.controller.perform((st) => OttSystem.scheduleLiveEventPpv(
+                            st,
+                            platformId: p.id,
+                            eventTitle: _eventTitleCtrl.text,
+                            contentKind: 'sports',
+                            productionFeeM: 12.0,
+                            ppvPriceUsd: 19.99,
+                          ));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    },
+                  ),
+                  ActionButton(
+                    label: 'Air Concert Special (\$6M)',
+                    outlined: true,
+                    color: c.ottAccent,
+                    onPressed: () {
+                      final r = widget.controller.perform((st) => OttSystem.scheduleLiveEventPpv(
+                            st,
+                            platformId: p.id,
+                            eventTitle: _eventTitleCtrl.text,
+                            contentKind: 'concert',
+                            productionFeeM: 6.0,
+                            ppvPriceUsd: 12.99,
+                          ));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    },
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -310,6 +403,28 @@ class _OttTabState extends State<OttTab> {
                 items: [for (final rs in SeriesReleaseStrategy.values) DropdownMenuItem(value: rs, child: Text(rs.label))],
                 onChanged: (v) => setState(() => _releaseStrat = v ?? SeriesReleaseStrategy.weekly),
               ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                isExpanded: true,
+                value: _seriesLang,
+                decoration: const InputDecoration(labelText: 'Language'),
+                items: const [
+                  DropdownMenuItem(value: 'English', child: Text('English')),
+                  DropdownMenuItem(value: 'Hindi', child: Text('Hindi')),
+                  DropdownMenuItem(value: 'Tamil', child: Text('Tamil')),
+                  DropdownMenuItem(value: 'Telugu', child: Text('Telugu')),
+                  DropdownMenuItem(value: 'Korean', child: Text('Korean')),
+                  DropdownMenuItem(value: 'Japanese', child: Text('Japanese')),
+                  DropdownMenuItem(value: 'Spanish', child: Text('Spanish')),
+                ],
+                onChanged: (v) => setState(() => _seriesLang = v ?? 'English'),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Season Cliffhanger (boosts S2 retention)'),
+                value: _seriesCliffhanger,
+                onChanged: (v) => setState(() => _seriesCliffhanger = v),
+              ),
               const SizedBox(height: 6),
               Text('Episodes: $_episodes · Budget/Ep: ${SimMath.formatMoney(_epBudget)}', style: t.bodySmall),
               Slider(min: 2, max: 16, divisions: 14, value: _episodes.toDouble(), onChanged: (v) => setState(() => _episodes = v.round())),
@@ -331,6 +446,8 @@ class _OttTabState extends State<OttTab> {
                           releaseStrategy: _releaseStrat,
                           showrunnerId: sr.isEmpty ? 0 : sr.first.id,
                           targetPlatformId: p.id,
+                          seasonCliffhanger: _seriesCliffhanger,
+                          language: _seriesLang,
                         ));
                     showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
                   },
@@ -428,6 +545,42 @@ class _OttTabState extends State<OttTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
+        const SectionHeader('Bundles & multi-picture output deals'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ActionButton(
+              label: 'Buy 5-Title Apex Bundle (22% off)',
+              color: c.gold,
+              onPressed: () {
+                final r = widget.controller.perform((st) => RightsSystem.licenseCatalogBundle(
+                      st,
+                      licenseePlatformId: p.id,
+                      sellerCompanyId: 'apex_pictures',
+                      maxTitles: 5,
+                    ));
+                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+              },
+            ),
+            if (w.platforms.any((x) => x.ownerCompanyId != w.playerCompanyId && x.active))
+              ActionButton(
+                label: 'Sign 4-Pic Output Deal',
+                outlined: true,
+                color: c.ottAccent,
+                onPressed: () {
+                  final buyer = w.platforms.firstWhere((x) => x.ownerCompanyId != w.playerCompanyId && x.active);
+                  final r = widget.controller.perform((st) => RightsSystem.signOutputDeal(
+                        st,
+                        studioCompanyId: st.playerCompanyId,
+                        platformId: buyer.id,
+                      ));
+                  showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
         const SectionHeader('License third-party content'),
         for (final title in thirdPartyTitles) ...[
           Builder(builder: (_) {

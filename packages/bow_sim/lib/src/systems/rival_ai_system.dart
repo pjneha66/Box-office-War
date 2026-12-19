@@ -5,11 +5,14 @@ library;
 
 import '../core/math_utils.dart';
 import '../data/content_data.dart';
+import '../data/markets_data.dart';
 import '../data/name_pools.dart';
 import '../models/company.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
 import 'box_office_system.dart';
+import 'finance_system.dart';
+import 'ma_system.dart';
 import 'marketing_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
@@ -117,7 +120,37 @@ class RivalAiSystem {
         }
       }
 
-      // 4. Pivot strategy & executive leadership when distressed!
+      // 4. Autonomous financing when low on cash, or international OTT expansion when flush!
+      if (comp.cashM < 25 && comp.totalDebtM < comp.creditLimitM * 0.7) {
+        FinanceSystem.takeLoan(state, companyId: comp.id, amountM: 35);
+      }
+      if (ownedPlats.isNotEmpty && comp.cashM > 140 && state.rng.chance(0.03)) {
+        final plat = ownedPlats.first;
+        final unlaunched = MarketsData.markets
+            .where((m) => !(plat.territories[m.id]?.launched ?? false))
+            .toList();
+        if (unlaunched.isNotEmpty) {
+          final pick = state.rng.pick(unlaunched);
+          OttSystem.launchMarket(
+            state,
+            platformId: plat.id,
+            marketId: pick.id,
+            priceIndex: pick.affordabilityIndex,
+          );
+        }
+      }
+
+      // 5. Autonomous rival-vs-rival M&A of distressed smaller studios
+      if (comp.cashM > 320 && state.rng.chance(0.015)) {
+        final targets = state.companies
+            .where((x) => !x.isPlayer && x.id != comp.id && x.isActive && x.weeksInDistress >= 4 && x.kind != CompanyKind.bank)
+            .toList();
+        if (targets.isNotEmpty) {
+          MaSystem.acquireCompany(state, buyerCompanyId: comp.id, targetCompanyId: targets.first.id);
+        }
+      }
+
+      // 6. Pivot strategy & executive leadership when distressed!
       if (comp.weeksInDistress >= 3 && state.rng.chance(0.25)) {
         comp.leadershipName = '${state.rng.pick(NamePools.firstNames)} ${state.rng.pick(NamePools.lastNames)}';
         comp.leadershipTenureYears = 0;
