@@ -294,8 +294,15 @@ class _OttTabState extends State<OttTab> {
                     children: [
                       CompanyLogoMark(name: p.name, id: 'plat_${p.id}', isStreamer: true, size: 30),
                       const SizedBox(width: 8),
-                      Text(p.name.toUpperCase(), style: t.labelMedium?.copyWith(color: Colors.white)),
-                      const Spacer(),
+                      Expanded(
+                        child: Text(
+                          p.name.toUpperCase(),
+                          style: t.labelMedium?.copyWith(color: Colors.white),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Text('${p.brandIdentity.replaceAll('_', ' ').toUpperCase()}', style: t.labelSmall?.copyWith(color: c.ottAccent)),
                     ],
                   ),

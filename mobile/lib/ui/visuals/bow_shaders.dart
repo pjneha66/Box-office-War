@@ -74,7 +74,6 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
       vsync: this,
       duration: const Duration(seconds: 60),
     );
-    if (!widget.reducedMotion) _ticker.repeat();
     _loadProgram();
   }
 
@@ -83,7 +82,7 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
     super.didUpdateWidget(old);
     if (old.kind != widget.kind) _loadProgram();
     if (old.reducedMotion != widget.reducedMotion) {
-      if (widget.reducedMotion) {
+      if (widget.reducedMotion || _program == null) {
         _ticker.stop();
       } else {
         _ticker.repeat();
@@ -93,7 +92,13 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
 
   Future<void> _loadProgram() async {
     final p = await _ShaderCache.load(widget.kind);
-    if (mounted) setState(() => _program = p);
+    if (!mounted) return;
+    setState(() => _program = p);
+    if (p != null && !widget.reducedMotion) {
+      _ticker.repeat();
+    } else {
+      _ticker.stop();
+    }
   }
 
   @override

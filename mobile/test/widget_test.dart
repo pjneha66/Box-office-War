@@ -31,21 +31,25 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: AppShell(controller: c)));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     for (final label in ['Movies', 'OTT', 'Market', 'Company', 'Home']) {
       await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
     }
 
     // Light theme toggle
     c.toggleTheme();
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.light), home: AppShell(controller: c)));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
 
     // Tablet / landscape (900x700) switches to NavigationRail
     tester.view.physicalSize = const Size(900, 700);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(NavigationRail), findsOneWidget);
     c.dispose();
   });

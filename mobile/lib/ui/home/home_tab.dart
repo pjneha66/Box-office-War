@@ -97,8 +97,15 @@ class _HomeTabState extends State<HomeTab> {
                 children: [
                   Row(
                     children: [
-                      Text('CEO OFFICE · ${tier.trackLabel.toUpperCase()}', style: t.labelSmall?.copyWith(color: c.gold)),
-                      const Spacer(),
+                      Expanded(
+                        child: Text(
+                          'CEO OFFICE · ${tier.trackLabel.toUpperCase()}',
+                          style: t.labelSmall?.copyWith(color: c.gold),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Text('REP ${pc.reputation.round()}/100', style: t.labelSmall?.copyWith(color: c.text)),
                     ],
                   ),
@@ -481,11 +488,15 @@ class _HomeTabState extends State<HomeTab> {
                 children: [
                   Row(
                     children: [
-                      Text(
-                        n.category.label.toUpperCase(),
-                        style: t.labelSmall?.copyWith(color: n.priority == 'important' ? c.gold : c.accent),
+                      Expanded(
+                        child: Text(
+                          n.category.label.toUpperCase(),
+                          style: t.labelSmall?.copyWith(color: n.priority == 'important' ? c.gold : c.accent),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Text(w.calendar.resolve(n.dayIndex).shortLabel, style: t.labelSmall),
                     ],
                   ),
