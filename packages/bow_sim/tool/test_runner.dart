@@ -442,6 +442,105 @@ Future<void> main() async {
     _assertWorldClean(report.state, 'WebV48Migration');
   });
 
+  // 9b. Additional unit & regression coverage for all 7 origins, aging, renewals, finance & custom DB
+  await _test('All 7 career origins initialize cleanly and pass validator', () async {
+    for (final origin in CareerOrigin.values) {
+      final w = WorldFactory.createWorld(
+        companyName: 'Origin ${origin.id}',
+        origin: origin,
+        seed: 'ORG-${origin.id}',
+      );
+      _assertWorldClean(w, origin.label);
+      if (ContentData.originDef(origin).startsWithOtt) {
+        _expect(w.playerPrimaryPlatform != null, '${origin.id} starts with OTT platform');
+      }
+    }
+  });
+
+  await _test('Talent ages EXACTLY +1 per year (no v48.4 double-aging bug)', () async {
+    final w = WorldFactory.createWorld(companyName: 'AgeCo', seed: 'AGE1');
+    final sample = w.talent.first;
+    final age0 = sample.age;
+    final sim = WorldSimulation(w);
+    sim.advanceDays(365, respectAutoPause: false);
+    _expect(sample.age == age0 + 1, 'talent aged exactly +1 (got ${sample.age - age0})');
+  });
+
+  await _test('OTT configureMarket and RightsSystem renewContract mutate state via ledger', () async {
+    final w = WorldFactory.createWorld(companyName: 'CfgCo', origin: CareerOrigin.conglomerate, seed: 'CFG1');
+    final p = w.playerPrimaryPlatform!;
+    final cfgRes = OttSystem.configureMarket(
+      w,
+      platformId: p.id,
+      marketId: 'us_ca',
+      priceIndex: 1.05,
+      monthlyMarketingM: 5.0,
+      localizationBoostCostM: 2.0,
+    );
+    _expect(cfgRes.ok && cfgRes.value!.marketingBudgetMonthlyM == 5.0, 'market config updated');
+    final renewable = w.contracts.firstWhere((c) => c.licenseePlatformId == p.id && c.expiryDay > 0);
+    final oldExpiry = renewable.expiryDay;
+    final renRes = RightsSystem.renewContract(w, contractId: renewable.id, extraDays: 365);
+    _expect(renRes.ok && renewable.expiryDay == oldExpiry + 365, 'contract renewed cleanly');
+  });
+
+  await _test('FinanceSystem bonds, IPO, buyback, dividend & private equity keep ledger clean', () async {
+    final w = WorldFactory.createWorld(companyName: 'FinCo', origin: CareerOrigin.conglomerate, seed: 'FIN1');
+    final pc = w.playerCompany;
+    _expect(FinanceSystem.issueBond(w, companyId: pc.id, faceValueM: 50).ok, 'bond issued');
+    _expect(pc.totalBondsM == 50, 'bond tracked in totalBondsM & totalDebtM');
+    _expect(FinanceSystem.raisePrivateInvestorRound(w, pc.id, 30).ok, 'private equity round ok');
+    _expect(FinanceSystem.executeIpo(w, companyId: pc.id).ok && pc.equity.isPublic, 'IPO succeeded');
+    _expect(FinanceSystem.buybackShares(w, pc.id, 10).ok, 'buyback succeeded');
+    _expect(FinanceSystem.payDividend(w, pc.id, 5).ok, 'dividend succeeded');
+    _assertWorldClean(w, 'FinanceInstruments');
+  });
+
+  await _test('BoxOfficeRules expands hits and contracts flops after 2-week exhibitor floor', () async {
+    final hold = BoxOfficeRules.adjustScreens(
+      currentScreens: 3000,
+      marketMaxScreens: 42000,
+      avgOccupancy: 0.04,
+      daysOut: 3,
+      strategy: ReleaseStrategy.wide,
+    );
+    _expect(hold == 3000, 'opening week honored minimum booking');
+    final expanded = BoxOfficeRules.adjustScreens(
+      currentScreens: 2000,
+      marketMaxScreens: 42000,
+      avgOccupancy: 0.48,
+      daysOut: 21,
+      strategy: ReleaseStrategy.wide,
+    );
+    final slashed = BoxOfficeRules.adjustScreens(
+      currentScreens: 2000,
+      marketMaxScreens: 42000,
+      avgOccupancy: 0.04,
+      daysOut: 21,
+      strategy: ReleaseStrategy.wide,
+    );
+    _expect(expanded > 2000, 'hit expanded screens');
+    _expect(slashed < 1000, 'flop contracted screens');
+  });
+
+  await _test('SaveRepository supports multi-slot save/list/load/delete and custom DB import', () async {
+    final w = WorldFactory.createWorld(companyName: 'SlotCo', origin: CareerOrigin.indieOttStartup, seed: 'SLT1');
+    w.importCustomDatabase({
+      'companies': ['Custom Indie Lab'],
+      'talentNames': ['Asha Kapoor'],
+      'movieTitles': ['Echoes of Pune'],
+    });
+    _expect(w.customDatabase['talentNames']!.contains('Asha Kapoor'), 'custom DB stored');
+    final repo = SaveRepository(InMemorySaveStorage());
+    _expect(await repo.saveToSlot(2, w), 'saved slot 2');
+    final list = await repo.listSlots();
+    _expect(list[1].exists && list[1].companyName == 'SlotCo', 'slot summary matches');
+    final loaded = await repo.loadSlot(2);
+    _expect(loaded != null && loaded.state.customDatabase['movieTitles']!.contains('Echoes of Pune'), 'slot loaded with custom DB');
+    await repo.deleteSlot(2);
+    _expect((await repo.listSlots())[1].exists == false, 'slot deleted cleanly');
+  });
+
   // 10. Long-horizon 25-year simulations: Movie-Only, OTT-Only, Combined!
   for (final cfg in [
     (label: '25yr Movie-Only (Established Studio)', origin: CareerOrigin.establishedStudio, years: 25),

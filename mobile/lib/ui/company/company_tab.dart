@@ -22,6 +22,7 @@ class CompanyTab extends StatefulWidget {
 
 class _CompanyTabState extends State<CompanyTab> {
   int _sub = 0; // 0=Finance, 1=Expansions, 2=Awards, 3=Saves, 4=Settings
+  String _statementPeriod = 'monthly'; // weekly, monthly, quarterly, annual
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +106,14 @@ class _CompanyTabState extends State<CompanyTab> {
                 showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
               },
             ),
+            ActionButton(
+              label: 'Investor Equity (\$40M)',
+              outlined: true,
+              onPressed: () {
+                final r = widget.controller.perform((st) => FinanceSystem.raisePrivateInvestorRound(st, pc.id, 40));
+                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+              },
+            ),
             if (!pc.equity.isPublic)
               ActionButton(
                 label: 'Execute IPO',
@@ -135,8 +144,19 @@ class _CompanyTabState extends State<CompanyTab> {
           ],
         ),
         const SizedBox(height: 12),
-        const SectionHeader('Recent monthly division P&L'),
-        for (final snap in pc.ledger.monthlyHistory.reversed.take(6)) ...[
+        const SectionHeader('Financial statements (Movie vs OTT vs Corporate)'),
+        SubTabRail(
+          labels: const ['Weekly', 'Monthly', 'Quarterly', 'Annual'],
+          selectedIndex: switch (_statementPeriod) { 'weekly' => 0, 'quarterly' => 2, 'annual' => 3, _ => 1 },
+          onSelected: (i) => setState(() => _statementPeriod = const ['weekly', 'monthly', 'quarterly', 'annual'][i]),
+        ),
+        const SizedBox(height: 8),
+        for (final snap in switch (_statementPeriod) {
+          'weekly' => pc.ledger.weeklyHistory.reversed.take(8),
+          'quarterly' => pc.ledger.quarterlyHistory.reversed.take(8),
+          'annual' => pc.ledger.annualHistory.reversed.take(8),
+          _ => pc.ledger.monthlyHistory.reversed.take(8),
+        }) ...[
           PanelCard(
             child: Row(
               children: [
@@ -145,11 +165,17 @@ class _CompanyTabState extends State<CompanyTab> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(snap.periodLabel, style: t.titleMedium),
-                      Text('Movies ${SimMath.formatMoney(snap.movieOperatingNet)} · OTT ${SimMath.formatMoney(snap.ottOperatingNet)}', style: t.bodySmall),
+                      Text(
+                        'Movies ${SimMath.formatMoney(snap.movieOperatingNet)} · OTT ${SimMath.formatMoney(snap.ottOperatingNet)} · Corp ${SimMath.formatMoney(snap.corporateOperatingNet)}',
+                        style: t.bodySmall,
+                      ),
                     ],
                   ),
                 ),
-                Text(SimMath.formatMoney(snap.operatingProfit), style: t.titleMedium?.copyWith(color: snap.operatingProfit >= 0 ? c.good : c.bad)),
+                Text(
+                  SimMath.formatMoney(snap.operatingProfit),
+                  style: t.titleMedium?.copyWith(color: snap.operatingProfit >= 0 ? c.good : c.bad),
+                ),
               ],
             ),
           ),
@@ -376,6 +402,11 @@ class _CompanyTabState extends State<CompanyTab> {
                       final err = await widget.controller.loadSlot(s.slot);
                       if (context.mounted && err.isNotEmpty) showFeedback(context, err, error: true);
                     },
+                  ),
+                  IconButton(
+                    tooltip: 'Delete slot',
+                    onPressed: () => widget.controller.deleteSlot(s.slot),
+                    icon: const Icon(Icons.delete_outline),
                   ),
                 ],
               ],

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'ott_sheets.dart';
 
 class OttTab extends StatefulWidget {
   const OttTab({super.key, required this.controller});
@@ -241,7 +242,20 @@ class _OttTabState extends State<OttTab> {
                           ],
                         ),
                       ),
-                      Text(SimMath.formatMillions(title.totalViewsM), style: t.labelMedium),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(SimMath.formatMillions(title.totalViewsM), style: t.labelMedium),
+                          if (ct.expiryDay > 0)
+                            TextButton(
+                              onPressed: () {
+                                final r = widget.controller.perform((st) => RightsSystem.renewContract(st, contractId: ct.id));
+                                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                              },
+                              child: const Text('Renew'),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -351,6 +365,12 @@ class _OttTabState extends State<OttTab> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
+                        ActionButton(
+                          label: 'Episodes',
+                          outlined: true,
+                          color: c.ottAccent,
+                          onPressed: () => showSeriesDetailSheet(context: context, series: s),
+                        ),
                         if (sn != null && sn.allEpisodesAired)
                           ActionButton(
                             label: 'Renew S${sn.seasonNumber + 1}',
@@ -434,18 +454,12 @@ class _OttTabState extends State<OttTab> {
                     ActionButton(
                       label: 'License ${SimMath.formatMoney(fair)}',
                       color: c.ottAccent,
-                      onPressed: () {
-                        final r = widget.controller.perform((st) => RightsSystem.executeLicense(
-                              state: st,
-                              titleId: title.id,
-                              licenseePlatformId: p.id,
-                              scope: RightsScope.nonExclusive,
-                              territories: const ['ALL'],
-                              durationDays: 365,
-                              feeUpfrontM: fair,
-                            ));
-                        showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                      },
+                      onPressed: () => showLicenseDealSheet(
+                        context: context,
+                        controller: widget.controller,
+                        platform: p,
+                        title: title,
+                      ),
                     ),
                   ],
                 ),
@@ -488,6 +502,23 @@ class _OttTabState extends State<OttTab> {
                   '${plan.maxQuality.label} · ${plan.maxStreams} streams · ${SimMath.formatMillions(plan.subscribersM)} subs',
                   style: t.bodySmall,
                 ),
+                if (plan.type.hasAds && plan.active) ...[
+                  Text('Ad Load: ${plan.adLoadMinutesPerHour.toStringAsFixed(0)} min/hr', style: t.bodySmall),
+                  Slider(
+                    min: 1.0,
+                    max: 12.0,
+                    divisions: 11,
+                    value: plan.adLoadMinutesPerHour.clamp(1.0, 12.0),
+                    onChanged: (v) => widget.controller.perform((st) => OttSystem.configurePlan(
+                          st,
+                          platformId: p.id,
+                          planType: plan.type,
+                          active: true,
+                          monthlyPriceUsd: plan.monthlyPriceUsd,
+                          adLoadMinutesPerHour: v,
+                        )),
+                  ),
+                ],
                 if (!plan.type.isFree && plan.active) ...[
                   Row(
                     children: [
@@ -564,7 +595,18 @@ class _OttTabState extends State<OttTab> {
                         },
                       )
                     else
-                      Text('LIVE', style: t.labelSmall?.copyWith(color: c.good)),
+                      ActionButton(
+                        label: 'Tune',
+                        outlined: true,
+                        color: c.good,
+                        onPressed: () => showMarketTuningSheet(
+                          context: context,
+                          controller: widget.controller,
+                          platform: p,
+                          market: m,
+                          territory: st!,
+                        ),
+                      ),
                   ],
                 ),
               ),

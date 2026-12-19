@@ -137,6 +137,52 @@ class OttSystem {
     return SimResult.success(plat, '${plat.name} expanded into ${MarketsData.byId(marketId).name}.');
   }
 
+  /// Updates regional price index, monthly marketing budget, and optional localization boost.
+  static SimResult<OttTerritoryState> configureMarket(
+    WorldState state, {
+    required int platformId,
+    required String marketId,
+    double? priceIndex,
+    double? monthlyMarketingM,
+    double localizationBoostCostM = 0.0,
+  }) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    final t = plat.territories[marketId];
+    if (t == null || !t.launched) return const SimResult.failure('Market not launched.');
+    final comp = state.companyById(plat.ownerCompanyId)!;
+    if (localizationBoostCostM > 0) {
+      if (comp.isPlayer && !state.sandboxMode && comp.cashM < localizationBoostCostM) {
+        return SimResult.failure('Localization requires ${SimMath.formatMoney(localizationBoostCostM)}.');
+      }
+      comp.ledger.spend(TxCategory.ottMarketing, localizationBoostCostM);
+      t.localizationScore = SimMath.clamp(t.localizationScore + 0.14, 0.1, 1.0);
+    }
+    if (priceIndex != null) t.priceIndex = SimMath.clamp(priceIndex, 0.18, 1.8);
+    if (monthlyMarketingM != null) {
+      t.marketingBudgetMonthlyM = SimMath.round2(SimMath.clamp(monthlyMarketingM, 0.0, 40.0));
+    }
+    return SimResult.success(t, 'Updated ${MarketsData.byId(marketId).shortName} settings.');
+  }
+
+  /// Updates platform-wide monthly tech & marketing investment budgets.
+  static SimResult<OttPlatform> setPlatformBudgets(
+    WorldState state, {
+    required int platformId,
+    double? monthlyMarketingM,
+    double? monthlyTechM,
+  }) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    if (monthlyMarketingM != null) {
+      plat.monthlyMarketingBudgetM = SimMath.round2(SimMath.clamp(monthlyMarketingM, 0.2, 80.0));
+    }
+    if (monthlyTechM != null) {
+      plat.monthlyTechInvestmentM = SimMath.round2(SimMath.clamp(monthlyTechM, 0.2, 40.0));
+    }
+    return SimResult.success(plat, 'Updated platform operating budgets.');
+  }
+
   /// Upgrades streaming tech (recommendation AI, compression, CDN reliability).
   static SimResult<OttPlatform> upgradeTech(WorldState state, int platformId) {
     final plat = state.platformById(platformId);

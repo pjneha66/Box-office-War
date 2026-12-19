@@ -124,6 +124,38 @@ class RightsSystem {
     );
   }
 
+  /// Explicitly renews an existing non-permanent contract for +365 days.
+  static SimResult<LicenseContract> renewContract(
+    WorldState state, {
+    required int contractId,
+    int extraDays = 365,
+  }) {
+    final matches = state.contracts.where((c) => c.id == contractId).toList();
+    if (matches.isEmpty) return const SimResult.failure('Contract not found.');
+    final c = matches.first;
+    if (c.expiryDay <= 0) return const SimResult.failure('Permanent ownership never expires.');
+    final buyer = state.companyById(c.licenseeCompanyId);
+    final seller = state.companyById(c.licensorCompanyId);
+    final title = state.titleById(c.titleId);
+    if (buyer == null || seller == null || title == null) {
+      return const SimResult.failure('Invalid contract parties.');
+    }
+    final isInternal = buyer.id == seller.id;
+    final fee = isInternal ? 0.0 : SimMath.round2((title.catalogValueM * 0.35).clamp(0.5, 90.0));
+    if (!isInternal && buyer.isPlayer && !state.sandboxMode && buyer.cashM < fee) {
+      return SimResult.failure('Renewal requires ${SimMath.formatMoney(fee)}.');
+    }
+    if (!isInternal && fee > 0) {
+      buyer.ledger.spend(TxCategory.ottContentLicenseIn, fee, idempotencyKey: 'ren_m_${c.id}_${c.renewalCount + 1}');
+      seller.ledger.earn(TxCategory.catalogLicensingOut, fee, idempotencyKey: 'ren_ms_${c.id}_${c.renewalCount + 1}');
+    }
+    final baseDay = c.expiryDay > state.calendar.dayIndex ? c.expiryDay : state.calendar.dayIndex;
+    c.expiryDay = baseDay + extraDays.clamp(90, 1095);
+    c.active = true;
+    c.renewalCount++;
+    return SimResult.success(c, 'Renewed "${title.title}" (+$extraDays days).');
+  }
+
   /// Opens a competitive auction where rival streaming platforms bid for rights.
   static SimResult<RightsAuction> openAuction(
     WorldState state, {

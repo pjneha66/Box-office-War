@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'movie_sheets.dart';
 
 class MoviesTab extends StatefulWidget {
   const MoviesTab({super.key, required this.controller});
@@ -21,13 +22,18 @@ class _MoviesTabState extends State<MoviesTab> {
   int _sub = 0; // 0=Slate, 1=Develop, 2=Marketing, 3=Box Office, 4=Franchises
   final _titleCtrl = TextEditingController(text: 'Midnight Signal');
   String _genreId = 'thriller';
+  String _themeId = 'conspiracy';
+  String _language = 'English';
+  OriginSourceType _source = OriginSourceType.originalStory;
   MovieScale _scale = MovieScale.mid;
   double _budget = 42;
   String _locationId = 'atlanta';
   String _cameraId = 'digital_4k';
   bool _insured = true;
   String _rating = 'PG-13';
+  int _franchiseId = 0;
   int _selectedMovieId = 0;
+  final CrewSelection _crewSelection = CrewSelection();
 
   @override
   void dispose() {
@@ -84,6 +90,7 @@ class _MoviesTabState extends State<MoviesTab> {
         else
           for (final m in mine) ...[
             PanelCard(
+              onTap: () => showBoxOfficeReportSheet(context: context, movie: m),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -104,6 +111,15 @@ class _MoviesTabState extends State<MoviesTab> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
+                        ActionButton(
+                          label: 'Post & Cuts',
+                          outlined: true,
+                          onPressed: () => showPostProductionSheet(
+                            context: context,
+                            controller: widget.controller,
+                            movie: m,
+                          ),
+                        ),
                         if (!m.postProduction.testScreened)
                           ActionButton(
                             label: 'Test Screen (\$0.85M)',
@@ -125,37 +141,47 @@ class _MoviesTabState extends State<MoviesTab> {
                           ),
                         if (m.phase == ProductionPhase.ready)
                           ActionButton(
-                            label: 'Wide Theatrical',
-                            onPressed: () {
-                              final fri = w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 10);
-                              final r = widget.controller.perform((st) => BoxOfficeSystem.scheduleRelease(
-                                    st,
-                                    movieId: m.id,
-                                    releaseDay: fri,
-                                    strategy: ReleaseStrategy.wide,
-                                    theatricalWindowDays: 45,
-                                    targetMarkets: const ['us_ca', 'uk', 'europe', 'india', 'latam'],
-                                    plfEnabled: m.scale == MovieScale.tentpole || m.scale == MovieScale.event,
-                                  ));
-                              showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                            },
+                            label: 'Schedule Release',
+                            onPressed: () => showReleaseNegotiatorSheet(
+                              context: context,
+                              controller: widget.controller,
+                              world: w,
+                              movie: m,
+                            ),
                           ),
-                        if (m.phase == ProductionPhase.ready && w.playerPrimaryPlatform != null)
+                      ],
+                    ),
+                  ],
+                  if (m.phase == ProductionPhase.released) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ActionButton(
+                          label: 'Full Report',
+                          outlined: true,
+                          onPressed: () => showBoxOfficeReportSheet(context: context, movie: m),
+                        ),
+                        if (!m.awardsCampaignActive)
                           ActionButton(
-                            label: 'Direct-to-OTT',
-                            color: c.ottAccent,
+                            label: 'FYC Awards (\$4M)',
+                            outlined: true,
+                            color: c.gold,
                             onPressed: () {
-                              final r = widget.controller.perform((st) => BoxOfficeSystem.scheduleRelease(
-                                    st,
-                                    movieId: m.id,
-                                    releaseDay: w.calendar.dayIndex + 3,
-                                    strategy: ReleaseStrategy.directToOtt,
-                                    theatricalWindowDays: 0,
-                                    targetMarkets: const ['us_ca'],
-                                  ));
+                              final r = widget.controller.perform((st) => TalentAwardsEventsSystem.launchAwardsCampaign(st, m.id, 4.0));
                               showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
                             },
                           ),
+                        ActionButton(
+                          label: 'Submit Festival',
+                          outlined: true,
+                          color: c.ottAccent,
+                          onPressed: () {
+                            final r = widget.controller.perform((st) => TalentAwardsEventsSystem.submitToFestival(st, movieId: m.id, festivalId: WorldSeedData.festivals.first.id));
+                            showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                          },
+                        ),
                       ],
                     ),
                   ],
@@ -279,6 +305,74 @@ class _MoviesTabState extends State<MoviesTab> {
                 items: [for (final cf in ContentData.cameraFormats) DropdownMenuItem(value: cf.id, child: Text('${cf.name} (+${SimMath.formatMoney(cf.costM)})'))],
                 onChanged: (v) => setState(() => _cameraId = v ?? 'digital_4k'),
               ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<OriginSourceType>(
+                      value: _source,
+                      decoration: const InputDecoration(labelText: 'Source'),
+                      items: [for (final s in OriginSourceType.values) DropdownMenuItem(value: s, child: Text(s.label))],
+                      onChanged: (v) => setState(() => _source = v ?? OriginSourceType.originalStory),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      value: _language,
+                      decoration: const InputDecoration(labelText: 'Language'),
+                      items: const [
+                        DropdownMenuItem(value: 'English', child: Text('English')),
+                        DropdownMenuItem(value: 'Hindi', child: Text('Hindi')),
+                        DropdownMenuItem(value: 'Marathi', child: Text('Marathi')),
+                        DropdownMenuItem(value: 'Tamil', child: Text('Tamil')),
+                        DropdownMenuItem(value: 'Telugu', child: Text('Telugu')),
+                        DropdownMenuItem(value: 'Malayalam', child: Text('Malayalam')),
+                        DropdownMenuItem(value: 'Kannada', child: Text('Kannada')),
+                        DropdownMenuItem(value: 'Korean', child: Text('Korean')),
+                        DropdownMenuItem(value: 'Japanese', child: Text('Japanese')),
+                        DropdownMenuItem(value: 'Spanish', child: Text('Spanish')),
+                      ],
+                      onChanged: (v) => setState(() => _language = v ?? 'English'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _themeId,
+                decoration: const InputDecoration(labelText: 'Story Theme'),
+                items: [for (final th in ContentData.themes) DropdownMenuItem(value: th.id, child: Text(th.name))],
+                onChanged: (v) => setState(() => _themeId = v ?? 'conspiracy'),
+              ),
+              if (w.franchises.any((f) => f.ownerCompanyId == w.playerCompanyId)) ...[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: w.franchises.any((f) => f.id == _franchiseId) ? _franchiseId : 0,
+                  decoration: const InputDecoration(labelText: 'Attach Franchise (Optional)'),
+                  items: [
+                    const DropdownMenuItem(value: 0, child: Text('Standalone')),
+                    for (final f in w.franchises.where((x) => x.ownerCompanyId == w.playerCompanyId))
+                      DropdownMenuItem(value: f.id, child: Text(f.name)),
+                  ],
+                  onChanged: (v) => setState(() => _franchiseId = v ?? 0),
+                ),
+              ],
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: ActionButton(
+                  label: 'Pick Crew & Cast (${_crewSelection.totalAttached} attached)',
+                  outlined: true,
+                  icon: Icons.groups_outlined,
+                  onPressed: () => showCrewPickerSheet(
+                    context: context,
+                    world: w,
+                    selection: _crewSelection,
+                    onChanged: () => setState(() {}),
+                  ),
+                ),
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Production Insurance (+2.2% budget)'),
@@ -292,20 +386,31 @@ class _MoviesTabState extends State<MoviesTab> {
                   label: 'Greenlight Movie',
                   icon: Icons.movie_creation_outlined,
                   onPressed: () {
+                    final fallbackCrew = _crewSelection.crewIds.isNotEmpty
+                        ? _crewSelection.crewIds
+                        : (dirs.isEmpty ? const <String, int>{} : {'director': dirs.first.id});
+                    final fallbackLeads = _crewSelection.leadCastIds.isNotEmpty
+                        ? _crewSelection.leadCastIds
+                        : (leads.isEmpty ? const <int>[] : [leads.first.id]);
                     final res = widget.controller.perform((st) => MovieSystem.greenlightMovie(
                           st,
                           companyId: st.playerCompanyId,
                           spec: MovieCreationSpec(
                             title: _titleCtrl.text,
                             genreId: _genreId,
+                            themeId: _themeId,
+                            language: _language,
+                            originSource: _source,
+                            franchiseId: _franchiseId,
                             scale: _scale,
                             budgetM: _budget,
                             locationId: _locationId,
                             cameraFormatId: _cameraId,
                             ageRating: _rating,
                             insured: _insured,
-                            crewIds: dirs.isEmpty ? const {} : {'director': dirs.first.id},
-                            leadCastIds: leads.isEmpty ? const [] : [leads.first.id],
+                            crewIds: fallbackCrew,
+                            leadCastIds: fallbackLeads,
+                            supportingCastIds: _crewSelection.supportingCastIds,
                           ),
                         ));
                     showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);

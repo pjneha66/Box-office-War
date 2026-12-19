@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import 'market_sheets.dart';
 
 class MarketTab extends StatefulWidget {
   const MarketTab({super.key, required this.controller});
@@ -20,6 +21,7 @@ class MarketTab extends StatefulWidget {
 class _MarketTabState extends State<MarketTab> {
   int _sub = 0; // 0=BO Charts, 1=OTT Charts, 2=Rivals & M&A, 3=Talent, 4=Auctions
   String _ottChartType = 'trending';
+  String _ottRegionFilter = '';
 
   @override
   Widget build(BuildContext context) {
@@ -87,23 +89,46 @@ class _MarketTabState extends State<MarketTab> {
   Widget _buildOttCharts(BuildContext context, WorldState w) {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
-    final entries = ChartsSystem.streamingChart(w, chartType: _ottChartType);
+    final entries = ChartsSystem.streamingChart(
+      w,
+      chartType: _ottChartType,
+      territoryMarketId: _ottRegionFilter.isEmpty ? null : _ottRegionFilter,
+    );
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        DropdownButtonFormField<String>(
-          value: _ottChartType,
-          decoration: const InputDecoration(labelText: 'Streaming Chart'),
-          items: const [
-            DropdownMenuItem(value: 'trending', child: Text('Trending Now')),
-            DropdownMenuItem(value: 'movies', child: Text('Global Top 10 Movies')),
-            DropdownMenuItem(value: 'series', child: Text('Global Top 10 Series')),
-            DropdownMenuItem(value: 'most_watched', child: Text('Most Watched (Hours)')),
-            DropdownMenuItem(value: 'completion', child: Text('Highest Completion Rate')),
-            DropdownMenuItem(value: 'original', child: Text('Most Popular Originals')),
-            DropdownMenuItem(value: 'licensed', child: Text('Most Valuable Licensed')),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: _ottChartType,
+                decoration: const InputDecoration(labelText: 'Streaming Chart'),
+                items: const [
+                  DropdownMenuItem(value: 'trending', child: Text('Trending Now')),
+                  DropdownMenuItem(value: 'movies', child: Text('Top 10 Movies')),
+                  DropdownMenuItem(value: 'series', child: Text('Top 10 Series')),
+                  DropdownMenuItem(value: 'most_watched', child: Text('Most Watched')),
+                  DropdownMenuItem(value: 'completion', child: Text('Completion %')),
+                  DropdownMenuItem(value: 'original', child: Text('Originals')),
+                  DropdownMenuItem(value: 'licensed', child: Text('Licensed')),
+                ],
+                onChanged: (v) => setState(() => _ottChartType = v ?? 'trending'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: _ottRegionFilter,
+                decoration: const InputDecoration(labelText: 'Region'),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('Global')),
+                  for (final m in MarketsData.markets)
+                    DropdownMenuItem(value: m.id, child: Text(m.shortName)),
+                ],
+                onChanged: (v) => setState(() => _ottRegionFilter = v ?? ''),
+              ),
+            ),
           ],
-          onChanged: (v) => setState(() => _ottChartType = v ?? 'trending'),
         ),
         const SizedBox(height: 10),
         for (final e in entries) ...[
@@ -204,6 +229,12 @@ class _MarketTabState extends State<MarketTab> {
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: PanelCard(
+            onTap: () => showTalentProfileSheet(
+              context: context,
+              controller: widget.controller,
+              world: w,
+              person: person,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -271,12 +302,14 @@ class _MarketTabState extends State<MarketTab> {
                     ),
                   ),
                   ActionButton(
-                    label: 'Accept High Bid',
+                    label: 'Bids & Action',
                     color: c.gold,
-                    onPressed: () {
-                      final r = widget.controller.perform((st) => RightsSystem.resolveAuction(st, a.id));
-                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                    },
+                    onPressed: () => showAuctionDetailSheet(
+                      context: context,
+                      controller: widget.controller,
+                      world: w,
+                      auction: a,
+                    ),
                   ),
                 ],
               ),
