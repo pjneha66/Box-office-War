@@ -20,6 +20,9 @@ jobs:
       - uses: dart-lang/setup-dart@v1
         with:
           sdk: stable
+      - name: Resolve Dart package metadata
+        working-directory: packages/bow_sim
+        run: dart pub get
       - name: Analyze pure Dart engine
         working-directory: packages/bow_sim
         run: dart analyze --fatal-infos
