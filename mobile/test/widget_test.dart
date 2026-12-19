@@ -13,7 +13,7 @@ void main() {
     expect(find.byType(MaterialApp), findsOneWidget);
   });
 
-  testWidgets('All 5 tabs render cleanly on 360px phone and 900px tablet', (WidgetTester tester) async {
+  testWidgets('All 5 tabs render cleanly across 320/360/390/412 portraits and 900x700 tablet', (WidgetTester tester) async {
     final c = GameController();
     await c.startNewCareer(
       companyName: 'Test Studio',
@@ -21,35 +21,37 @@ void main() {
       difficulty: DifficultyLevel.normal,
       startYear: 2025,
       primaryMarketId: 'us_ca',
-      seed: 'UI50',
+      seed: 'UI52',
     );
 
-    // Phone portrait (360x800)
-    tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: AppShell(controller: c)));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 250));
-
-    for (final label in ['Movies', 'OTT', 'Market', 'Company', 'Home']) {
-      await tester.tap(find.text(label));
+    // Check every required Android portrait resolution (§38)
+    for (final sz in const [Size(320, 640), Size(360, 800), Size(390, 844), Size(412, 915)]) {
+      tester.view.physicalSize = sz;
+      await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: AppShell(controller: c)));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump(const Duration(milliseconds: 180));
+      for (final label in ['Movies', 'OTT', 'Market', 'Company', 'Home']) {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+      }
     }
 
-    // Exercise redesigned v51.1 OTT Console sub-tabs + Storefront at 360px
+    // Exercise redesigned OTT Console sub-tabs + Storefront at 360px
+    tester.view.physicalSize = const Size(360, 800);
     await tester.tap(find.text('OTT'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 150));
     for (final sub in ['Content Studio', 'Productions', 'Programming', 'Library', 'Analytics', 'Finances']) {
       final f = find.text(sub);
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     }
     await tester.tap(find.text('Storefront'));
@@ -60,12 +62,12 @@ void main() {
     c.toggleTheme();
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.light), home: AppShell(controller: c)));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 150));
 
     // Tablet / landscape (900x700) switches to NavigationRail
     tester.view.physicalSize = const Size(900, 700);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 150));
     expect(find.byType(NavigationRail), findsOneWidget);
     c.dispose();
   });

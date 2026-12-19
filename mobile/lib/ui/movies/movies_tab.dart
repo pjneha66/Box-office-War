@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
+import '../v52_sheets.dart';
 import 'movie_sheets.dart';
 
 class MoviesTab extends StatefulWidget {
@@ -777,6 +778,36 @@ class _MoviesTabState extends State<MoviesTab> {
           decoration: const InputDecoration(labelText: 'Select Film'),
           items: [for (final m in candidates) DropdownMenuItem(value: m.id, child: Text('${m.title} (${m.phase.label})', overflow: TextOverflow.ellipsis))],
           onChanged: (v) => setState(() => _selectedMovieId = v ?? selected.id),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: ActionButton(
+                label: 'Campaign Builder & 18 Stages',
+                icon: Icons.campaign_rounded,
+                color: c.gold,
+                onPressed: () => showMovieCampaignBuilderSheet(
+                  context: context,
+                  controller: widget.controller,
+                  movie: selected,
+                ),
+              ),
+            ),
+            if (w.releaseResults.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              ActionButton(
+                label: 'Release Report',
+                outlined: true,
+                color: c.accent,
+                onPressed: () => showReleaseDayResultSheet(
+                  context: context,
+                  result: w.releaseResults.first,
+                  reducedMotion: widget.controller.reducedMotion,
+                ),
+              ),
+            ],
+          ],
         ),
         const SizedBox(height: 10),
         PanelCard(

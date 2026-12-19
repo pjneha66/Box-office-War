@@ -12,6 +12,7 @@ import '../core/math_utils.dart';
 import '../core/result.dart';
 import '../models/enums.dart';
 import '../models/finance.dart';
+import '../models/v52_models.dart';
 import '../models/world_state.dart';
 import 'rules_finance.dart';
 
@@ -195,12 +196,14 @@ class FinanceSystem {
       comp.ledger.spend(TxCategory.overhead, oh, idempotencyKey: 'oh_${comp.id}_w$wIdx');
 
       // 1b. Realistic back-catalog residual & syndication annuity from owned library
-      // (keeps classic movie studios viable during quiet theatrical quarters!)
+      // (recalibrated in v52: no effortless runaway wealth on 25–50yr runs!)
       final libVal = state.titles
           .where((t) => t.ownerCompanyId == comp.id)
           .fold(0.0, (s, t) => s + t.catalogValueM);
       if (libVal > 0.5) {
-        final annuity = SimMath.round2((libVal * 0.0028).clamp(0.05, 8.5));
+        final annuity = SimMath.round2(
+          (libVal * 0.00095 / state.difficulty.costMult).clamp(0.04, 3.2),
+        );
         comp.ledger.earn(TxCategory.syndication, annuity, idempotencyKey: 'lib_${comp.id}_w$wIdx');
       }
 
@@ -375,5 +378,115 @@ class FinanceSystem {
       out.add(cash);
     }
     return out;
+  }
+
+  /// Structured 12-week or 12-month financial forecast separating firm
+  /// contractual commitments from uncertain theatrical/OTT revenue ranges and
+  /// downside stress cash reserves (Phase 6).
+  static StructuredFinancialForecast structuredForecast(
+    WorldState state,
+    String companyId, {
+    required bool monthly, // false = 12 weeks, true = 12 months
+  }) {
+    final comp = state.companyById(companyId);
+    if (comp == null) {
+      return const StructuredFinancialForecast(
+        horizonLabel: 'N/A',
+        points: [],
+        totalFirmCommitmentsM: 0,
+        totalDebtDueM: 0,
+        downsideMinCashM: 0,
+        warningSummary: 'Company not found.',
+      );
+    }
+    final mult = monthly ? 4.33 : 1.0;
+    final ohPer = SimMath.round2(comp.weeklyOverheadM * state.difficulty.costMult * mult);
+    final debtIntPer = SimMath.round2(
+      (comp.loans.fold(0.0, (s, l) => s + l.balanceM * l.annualRate / 52.0) +
+              comp.bonds.where((b) => !b.redeemed).fold(0.0, (s, b) => s + b.weeklyCouponM)) *
+          mult,
+    );
+    final openCommM = state.commissions
+        .where((cm) => cm.commissioningCompanyId == companyId && !cm.isDelivered && !cm.isCancelled)
+        .fold(0.0, (s, cm) => s + (cm.totalBudgetM - cm.paidSoFarM));
+    final licPer = SimMath.round2(openCommM / (monthly ? 6.0 : 12.0));
+    final mktPer = SimMath.round2(
+      state.platformsOwnedBy(companyId).fold(0.0, (s, p) => s + p.monthlyMarketingBudgetM) / (monthly ? 1.0 : 4.33),
+    );
+    final ottBase = state.platformsOwnedBy(companyId).fold(
+      0.0,
+      (s, p) => s + p.currentSubRevenueMonthlyM + p.currentAdRevenueMonthlyM,
+    ) / (monthly ? 1.0 : 4.33);
+    final ottCostBase = state.platformsOwnedBy(companyId).fold(
+      0.0,
+      (s, p) => s + (p.currentSubRevenueMonthlyM + p.currentAdRevenueMonthlyM - p.currentOperatingProfitMonthlyM),
+    ) / (monthly ? 1.0 : 4.33);
+    final prodPer = state.movies
+        .where((m) =>
+            m.ownerCompanyId == companyId &&
+            (m.phase == ProductionPhase.preProduction ||
+                m.phase == ProductionPhase.shooting ||
+                m.phase == ProductionPhase.postProduction))
+        .fold(0.0, (s, m) {
+          final w = (m.shootWeeks + m.postWeeks).clamp(4, 30);
+          return s + (m.budgetBaselineM / w) * mult;
+        });
+    final thRun = state.movies
+        .where((m) => m.ownerCompanyId == companyId && m.inTheaters)
+        .fold(0.0, (s, m) => s + (m.studioRentalsTotalM > 0 ? m.studioRentalsTotalM * 0.16 : m.budgetM * 0.10)) *
+        (monthly ? 2.1 : 1.0);
+
+    var cashBase = comp.cashM;
+    var cashDown = comp.cashM;
+    var totalFirm = 0.0;
+    var totalDebt = 0.0;
+    var minDown = cashDown;
+    final pts = <ForecastPeriodPoint>[];
+
+    for (var i = 1; i <= 12; i++) {
+      final decay = SimMath.powSafe(monthly ? 0.58 : 0.78, i - 1);
+      final prodThis = i <= (monthly ? 4 : 8) ? prodPer : 0.0;
+      final firm = SimMath.round2(ohPer + debtIntPer + prodThis + licPer + mktPer + (ottCostBase * 0.65));
+      final thLow = SimMath.round2(thRun * decay * 0.55);
+      final thHigh = SimMath.round2(thRun * decay * 1.45);
+      final ottLow = SimMath.round2(ottBase * 0.80);
+      final ottHigh = SimMath.round2(ottBase * 1.22);
+
+      final midRev = (thLow + thHigh) * 0.5 + (ottLow + ottHigh) * 0.5;
+      cashBase = SimMath.round2(cashBase + midRev - firm);
+      cashDown = SimMath.round2(cashDown + thLow + ottLow - firm * 1.08);
+      if (cashDown < minDown) minDown = cashDown;
+      totalFirm += firm;
+      totalDebt += debtIntPer;
+
+      pts.add(ForecastPeriodPoint(
+        label: monthly ? 'M+$i' : 'W+$i',
+        cashBaseM: cashBase,
+        cashDownsideM: cashDown,
+        firmCommitmentsM: firm,
+        debtRepaymentsM: debtIntPer,
+        licensingObligationsM: licPer,
+        marketingObligationsM: mktPer,
+        theatricalLowM: thLow,
+        theatricalHighM: thHigh,
+        ottLowM: ottLow,
+        ottHighM: ottHigh,
+      ));
+    }
+
+    final warn = minDown < 0
+        ? 'Downside stress shows liquidity gap (${SimMath.formatMoney(minDown)}). Secure financing or trim commitments.'
+        : (minDown < ohPer * 3
+            ? 'Thin liquidity buffer in downside scenario (${SimMath.formatMoney(minDown)}).'
+            : 'Healthy projected liquidity across committed & downside cases.');
+
+    return StructuredFinancialForecast(
+      horizonLabel: monthly ? '12-Month Outlook' : '12-Week Outlook',
+      points: pts,
+      totalFirmCommitmentsM: SimMath.round2(totalFirm),
+      totalDebtDueM: SimMath.round2(totalDebt),
+      downsideMinCashM: SimMath.round2(minDown),
+      warningSummary: warn,
+    );
   }
 }

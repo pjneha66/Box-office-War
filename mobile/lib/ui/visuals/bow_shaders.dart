@@ -90,11 +90,23 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.of(context);
+    if (_program != null && !widget.reducedMotion && enabled) {
+      if (!_ticker.isAnimating) _ticker.repeat();
+    } else if (_ticker.isAnimating) {
+      _ticker.stop();
+    }
+  }
+
   Future<void> _loadProgram() async {
     final p = await _ShaderCache.load(widget.kind);
     if (!mounted) return;
     setState(() => _program = p);
-    if (p != null && !widget.reducedMotion) {
+    final enabled = TickerMode.of(context);
+    if (p != null && !widget.reducedMotion && enabled) {
       _ticker.repeat();
     } else {
       _ticker.stop();

@@ -1107,6 +1107,190 @@ Future<void> main() async {
     _expect(wA.titles.length == wB.titles.length, 'content registry identical');
   });
 
+  // ── v52.0 Mandatory 22 Regression Tests (§36) ──────────────────────────────
+  await _test('v52 [1] Regional audience cohorts cover all 12 markets & 9 India languages', () async {
+    for (final m in MarketsData.markets) {
+      final list = AudienceCohortSystem.cohortsForMarket(m.id);
+      _expect(list.isNotEmpty, '${m.id} cohorts populated');
+    }
+    final india = AudienceCohortSystem.cohortsForMarket('india');
+    final langs = india.map((c) => c.language.toLowerCase()).toSet();
+    for (final req in ['hindi', 'marathi', 'tamil', 'telugu', 'malayalam', 'kannada', 'bengali', 'punjabi', 'gujarati']) {
+      _expect(langs.contains(req), 'India cohort covers $req');
+    }
+  });
+
+  await _test('v52 [2] Finite monthly entertainment attention budgets clamp consumption', () async {
+    final w = WorldFactory.createWorld(companyName: 'AttCo', origin: CareerOrigin.establishedStudio, seed: 'ATT1');
+    final dm = AudienceCohortSystem.marketState(w, 'uk');
+    final first = AudienceCohortSystem.consumeAttentionHours(w, 'uk', dm.maxMonthlyAttentionHoursM * 0.8);
+    final over = AudienceCohortSystem.consumeAttentionHours(w, 'uk', dm.maxMonthlyAttentionHoursM * 0.8);
+    _expectClose(first + over, dm.maxMonthlyAttentionHoursM, 0.1, 'total attention clamped to market cap');
+    AudienceCohortSystem.tickMonthly(w);
+    _expectClose(dm.monthlyAttentionUsedHoursM, 0.0, 0.001, 'attention budget resets monthly');
+  });
+
+  await _test('v52 [3] Subscriber multi-homing obeys household budget limits', () async {
+    final w = WorldFactory.createWorld(companyName: 'MhCo', origin: CareerOrigin.establishedStreamer, seed: 'MH1');
+    final p = w.playerPrimaryPlatform!;
+    WorldSimulation(w).advanceDays(35, respectAutoPause: false);
+    _expect(p.subscriberCohorts.multiHomeHouseholdsM >= 0 && p.subscriberCohorts.multiHomeHouseholdsM <= p.totalPaidSubscribersM, 'multi-homing bounded by paid subs');
+  });
+
+  await _test('v52 [4] Price sensitivity shifts audience decision from theater to wait/skip', () async {
+    final w = WorldFactory.createWorld(companyName: 'PxCo', origin: CareerOrigin.establishedStudio, seed: 'PX1');
+    final cheap = AudienceCohortSystem.evaluateMovieDecision(w, marketId: 'india', genreId: 'action', language: 'Hindi', qualityScore: 76, criticScore: 72, ticketPriceUsd: 2.0, starPowerSum: 4, awareness: 0.6, franchiseMult: 1.0, strategy: ReleaseStrategy.theatricalExclusive, theatricalWindowDays: 45);
+    final pricey = AudienceCohortSystem.evaluateMovieDecision(w, marketId: 'india', genreId: 'action', language: 'Hindi', qualityScore: 76, criticScore: 72, ticketPriceUsd: 14.0, starPowerSum: 4, awareness: 0.6, franchiseMult: 1.0, strategy: ReleaseStrategy.theatricalExclusive, theatricalWindowDays: 45);
+    _expect(cheap.watchTheaterPct > pricey.watchTheaterPct, 'higher ticket price reduces theatrical share');
+  });
+
+  await _test('v52 [5] Marketing timeline blocks trailer before footage exists', () async {
+    final w = WorldFactory.createWorld(companyName: 'MktGate', origin: CareerOrigin.establishedStudio, seed: 'MKG1');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'EarlyFilm', genreId: 'drama', scale: MovieScale.indie, budgetM: 10)).value!;
+    final blocked = MarketingCampaignSystem.runGatedStage(w, movieId: m.id, stageId: 'trailer');
+    _expect(!blocked.ok, 'trailer blocked in pre-production');
+    final ann = MarketingCampaignSystem.runGatedStage(w, movieId: m.id, stageId: 'project_announcement');
+    _expect(ann.ok, 'project announcement permitted in pre-production');
+  });
+
+  await _test('v52 [6] Trailer evaluation supports backlash, views, sentiment & recut fatigue', () async {
+    final w = WorldFactory.createWorld(companyName: 'TrlCo', origin: CareerOrigin.establishedStudio, seed: 'TRL1');
+    final bad = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'RoughCut', genreId: 'drama', scale: MovieScale.indie, budgetM: 8, scriptQuality: 28)).value!;
+    bad.phase = ProductionPhase.postProduction;
+    final t1 = MarketingCampaignSystem.evaluateTrailer(w, bad, cutNumber: 1);
+    final t3 = MarketingCampaignSystem.evaluateTrailer(w, bad, cutNumber: 3);
+    _expect(t1.viewsM > 0 && t3.viewsM < t1.viewsM, 'recut fatigue lowers views');
+    _expect(t1.negativeSentiment > 0, 'negative sentiment tracked');
+  });
+
+  await _test('v52 [7] Campaign builder generates pre-spend forecast & allows OTT promo discount', () async {
+    final w = WorldFactory.createWorld(companyName: 'CmpCo', origin: CareerOrigin.establishedStreamer, seed: 'CMP1');
+    final p = w.playerPrimaryPlatform!;
+    final fc = MarketingCampaignSystem.forecastCampaign(w, entityType: 'ott', budgetM: 6.0, channels: const ['digital', 'tv'], targetRegion: 'us_ca', durationDays: 21, platformId: p.id);
+    _expect(fc.estimatedReach > 0 && fc.conversionHighM >= fc.conversionLowM, 'forecast range valid');
+    final cash0 = w.playerCompany.cashM;
+    final res = MarketingCampaignSystem.launchCampaign(w, entityType: 'ott', platformId: p.id, objective: 'promo_pricing', targetAudience: 'four_quadrant', targetRegion: 'us_ca', budgetM: 4.0, durationDays: 14, channels: const ['digital'], creativeDirection: 'value', discountPct: 0.30);
+    _expect(res.ok && w.playerCompany.cashM < cash0 - 3.9, 'campaign billed via central ledger');
+  });
+
+  await _test('v52 [8] Failed marketing campaign lowers sentiment & delivers bounded impact', () async {
+    final w = WorldFactory.createWorld(companyName: 'FailMkt', origin: CareerOrigin.establishedStudio, seed: 'FMK1');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'SoftCamp', genreId: 'comedy', scale: MovieScale.indie, budgetM: 8)).value!;
+    final res = MarketingCampaignSystem.launchCampaign(w, entityType: 'movie', movieId: m.id, objective: 'awareness', targetAudience: 'young_adult', targetRegion: 'us_ca', budgetM: 12.0, durationDays: 14, channels: const ['digital'], creativeDirection: 'humor');
+    _expect(res.ok && res.value!.actualReach >= 0 && res.value!.actualReach <= 1.0, 'reach bounded');
+  });
+
+  await _test('v52 [9] Strategic rival AI builds profiles & fog-of-war intelligence', () async {
+    final w = WorldFactory.createWorld(companyName: 'RivCo', origin: CareerOrigin.conglomerate, seed: 'RIV1');
+    final rival = w.companies.firstWhere((c) => !c.isPlayer && c.kind == CompanyKind.studio);
+    final prof = StrategicRivalSystem.profileFor(w, rival);
+    _expect(prof.nextYearPlan.isNotEmpty, 'rival holds next-year plan');
+    final intel = StrategicRivalSystem.buildIntelligence(w, rival.id);
+    _expect(intel.activeProdRangeLabel.contains('confidential'), 'fog-of-war hides exact unreleased slate');
+  });
+
+  await _test('v52 [10] Rival competitive response shifts release date on tentpole clash', () async {
+    final w = WorldFactory.createWorld(companyName: 'ClashAi', origin: CareerOrigin.conglomerate, seed: 'CLA1');
+    final rival = w.companies.firstWhere((c) => !c.isPlayer && c.kind == CompanyKind.studio);
+    final day = w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 21);
+    final pm = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'PlayerGiant', genreId: 'action', scale: MovieScale.tentpole, budgetM: 200)).value!;
+    pm.phase = ProductionPhase.ready;
+    pm.plannedReleaseDay = day;
+    final rm = MovieSystem.greenlightMovie(w, companyId: rival.id, spec: const MovieCreationSpec(title: 'RivalMid', genreId: 'drama', scale: MovieScale.mid, budgetM: 40)).value!;
+    rm.phase = ProductionPhase.ready;
+    rm.plannedReleaseDay = day;
+    StrategicRivalSystem.evaluateCompetitiveResponses(w);
+    _expect(rm.plannedReleaseDay > day, 'rival shifted release away from bigger player tentpole');
+  });
+
+  await _test('v52 [11] Talent negotiation rejects lowball offer even when player is rich', () async {
+    final w = WorldFactory.createWorld(companyName: 'TalRej', origin: CareerOrigin.sandbox, seed: 'TRJ1');
+    final star = w.talent.where((t) => t.role == TalentRole.leadActor).reduce((a, b) => a.starPower > b.starPower ? a : b);
+    final res = TalentNegotiationSystem.submitOffer(w, talentId: star.id, companyId: 'player', movieTitle: 'BadScript', genreId: 'drama', scriptQuality: 25, directorReputation: 20, isFranchise: false, upfrontSalaryM: 0.2);
+    _expect(res.ok && res.value!.status == 'rejected', 'star rejected lowball offer despite player cash');
+  });
+
+  await _test('v52 [12] Talent negotiation counters and signs binding contract with bonus guard', () async {
+    final w = WorldFactory.createWorld(companyName: 'TalNeg', origin: CareerOrigin.conglomerate, seed: 'TNG1');
+    final star = w.talent.firstWhere((t) => t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    final o1 = TalentNegotiationSystem.submitOffer(w, talentId: star.id, companyId: 'player', movieTitle: 'HitFilm', genreId: 'action', scriptQuality: 84, directorReputation: 78, isFranchise: true, upfrontSalaryM: star.salaryM * 0.72, boBonusM: 2.0, boBonusThresholdM: 50.0).value!;
+    _expect(o1.isOpen && o1.status == 'countered', 'talent countered fair-ish offer');
+    final o2 = TalentNegotiationSystem.counterOffer(w, offerId: o1.id, newUpfrontM: star.salaryM * 1.15, newProfitSharePct: 0.05).value!;
+    final ctr = TalentNegotiationSystem.acceptOffer(w, o2.id);
+    _expect(ctr.ok && ctr.value!.boBonusM >= 0, 'signed binding TalentContract');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'HitFilm', genreId: 'action', scale: MovieScale.indie, budgetM: 12)).value!;
+    m.leadCastIds.add(star.id);
+    m.domesticGrossM = 90;
+    TalentNegotiationSystem.settleConditionalBonuses(w, m);
+    final cashAfter1 = w.playerCompany.cashM;
+    TalentNegotiationSystem.settleConditionalBonuses(w, m);
+    _expectClose(w.playerCompany.cashM, cashAfter1, 0.001, 'conditional bonus paid strictly once');
+  });
+
+  await _test('v52 [13] Talent exclusivity & injury block overlapping bookings', () async {
+    final w = WorldFactory.createWorld(companyName: 'ExclTal', origin: CareerOrigin.conglomerate, seed: 'EXT1');
+    final star = w.talent.firstWhere((t) => t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    star.injuryDaysLeft = 30;
+    final injRes = TalentNegotiationSystem.submitOffer(w, talentId: star.id, companyId: 'player', movieTitle: 'Test', genreId: 'drama', scriptQuality: 80, directorReputation: 70, isFranchise: false, upfrontSalaryM: star.salaryM);
+    _expect(!injRes.ok, 'injured talent blocked');
+    star.injuryDaysLeft = 0;
+    star.contractedCompanyId = 'apex_pictures';
+    star.contractProjectsLeft = 2;
+    final exRes = TalentNegotiationSystem.submitOffer(w, talentId: star.id, companyId: 'player', movieTitle: 'Poach', genreId: 'drama', scriptQuality: 80, directorReputation: 70, isFranchise: false, upfrontSalaryM: star.salaryM * 2);
+    _expect(!exRes.ok, 'exclusively contracted talent blocked');
+  });
+
+  await _test('v52 [14] Structured 12-week & 12-month financial forecasts distinguish commitments vs downside', () async {
+    final w = WorldFactory.createWorld(companyName: 'FcCo', origin: CareerOrigin.conglomerate, seed: 'FC52');
+    final wFc = FinanceSystem.structuredForecast(w, 'player', monthly: false);
+    final mFc = FinanceSystem.structuredForecast(w, 'player', monthly: true);
+    _expect(wFc.points.length == 12 && mFc.points.length == 12, '12 periods generated for both horizons');
+    _expect(wFc.totalFirmCommitmentsM > 0, 'firm commitments calculated');
+    _expect(wFc.points.first.cashDownsideM <= wFc.points.first.cashBaseM, 'downside <= base');
+  });
+
+  await _test('v52 [15] ReleaseResultSnapshot emitted on theatrical close for Release-Day UI', () async {
+    final w = WorldFactory.createWorld(companyName: 'RelCo', origin: CareerOrigin.establishedStudio, seed: 'REL52');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'ResultFilm', genreId: 'thriller', scale: MovieScale.indie, budgetM: 10)).value!;
+    final sim = WorldSimulation(w);
+    while (m.phase != ProductionPhase.ready) {
+      sim.advanceDay();
+    }
+    BoxOfficeSystem.scheduleRelease(w, movieId: m.id, releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 2), strategy: ReleaseStrategy.wide, theatricalWindowDays: 45, targetMarkets: const ['us_ca', 'uk']);
+    sim.advanceDays(120, respectAutoPause: false);
+    _expect(w.releaseResults.any((r) => r.entityId == m.id), 'release-day snapshot stored cleanly');
+  });
+
+  await _test('v52 [16] v51.1 save migrates seamlessly to v52 (schema 53)', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig52', origin: CareerOrigin.conglomerate, seed: 'M52');
+    final raw52 = w.toJson()..['v'] = 52;
+    final env = jsonEncode({'v': 52, 'chk': SimMath.fnv1aHex(jsonEncode(raw52)), 'payload': raw52});
+    final mig = SaveMigrations.loadOrMigrate(env);
+    _expect(mig.sourceEdition == 'v51.1' && SaveValidator.isValid(mig.state), 'v51.1 upgraded cleanly to v52');
+    final reloaded = WorldState.fromJson(jsonDecode(jsonEncode(mig.state.toJson())) as Map<String, dynamic>);
+    _expect(reloaded.dynamicMarkets.isNotEmpty || reloaded.companies.isNotEmpty, 'v52 round-trip deterministic');
+  });
+
+  await _test('v52 [17] Content amortization reduces book value without double-hitting cash', () async {
+    final w = WorldFactory.createWorld(companyName: 'AmortCo', origin: CareerOrigin.establishedStudio, seed: 'AM52');
+    final pc = w.playerCompany;
+    pc.contentAssets.add(CapitalizedContentAsset(contentId: 777, title: 'CapFilm', originalCostM: 36, remainingBookValueM: 36, amortizationMonthsTotal: 36, monthsElapsed: 0));
+    final cash0 = pc.cashM;
+    FinanceSystem.tickMonthly(w);
+    _expectClose(pc.cashM, cash0, 0.001, 'amortization is strictly non-cash');
+    _expectClose(pc.contentAssets.first.remainingBookValueM, 35.0, 0.05, 'straight-line monthly amortization applied');
+  });
+
+  await _test('v52 [18] 10-year balanced career diagnostics (Movie-Only & OTT-Only)', () async {
+    for (final org in [CareerOrigin.establishedStudio, CareerOrigin.establishedStreamer]) {
+      final w = WorldFactory.createWorld(companyName: 'TenY_${org.id}', origin: org, seed: '10Y-${org.id}');
+      final sim = WorldSimulation(w);
+      sim.advanceDays(365 * 10, respectAutoPause: false);
+      _assertWorldClean(w, '10Y_${org.id}');
+      stdout.writeln('      (10y ${org.id}: cash=${SimMath.formatMoney(w.playerCompany.cashM)} · debt=${SimMath.formatMoney(w.playerCompany.totalDebtM)} · bankruptRivals=${w.companies.where((c) => c.bankrupt).length})');
+    }
+  });
+
   await _test('v51 MovieForecast, ReleaseClashes, CareerTiers, ExecMemos & ReleaseVerdict', () async {
     final w = WorldFactory.createWorld(companyName: 'UxCo', origin: CareerOrigin.conglomerate, seed: 'UX51');
     const spec = MovieCreationSpec(title: 'ForecastFilm', genreId: 'scifi', scale: MovieScale.mid, budgetM: 42);

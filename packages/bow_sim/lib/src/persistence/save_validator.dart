@@ -93,6 +93,21 @@ class SaveValidator {
       }
     }
 
+    // Dynamic market attention & talent contract sanity
+    state.dynamicMarkets.forEach((id, dm) {
+      if (!dm.monthlyAttentionUsedHoursM.isFinite || dm.monthlyAttentionUsedHoursM < 0) {
+        issues.add(ValidationIssue('error', 'Market $id has invalid attention usage.'));
+      }
+      if (dm.monthlyAttentionUsedHoursM > dm.maxMonthlyAttentionHoursM + 0.5) {
+        issues.add(ValidationIssue('error', 'Market $id exceeded monthly entertainment attention budget.'));
+      }
+    });
+    for (final tc in state.talentContracts) {
+      if (tc.upfrontSalaryM < 0 || tc.boBonusM < 0 || tc.ottBonusM < 0) {
+        issues.add(ValidationIssue('error', 'Talent contract #${tc.id} contains negative fee/bonus.'));
+      }
+    }
+
     // Check dangling contract references & overlapping exclusive license contracts
     final activeContracts = state.contracts.where((c) => c.active).toList();
     for (final c in activeContracts) {

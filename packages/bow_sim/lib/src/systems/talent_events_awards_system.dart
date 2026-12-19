@@ -448,12 +448,12 @@ class TalentAwardsEventsSystem {
             : 1.0;
         comp.ledger.earn(
           TxCategory.expansionRevenue,
-          SimMath.round2(spec.weeklyRev * 0.72 * scale * franchiseSynergy * cycleMult),
+          SimMath.round2(spec.weeklyRev * 0.62 * scale * franchiseSynergy * cycleMult),
           idempotencyKey: 'exr_${comp.id}_${id}_w$wIdx',
         );
         comp.ledger.spend(
           TxCategory.expansionExpense,
-          SimMath.round2(spec.weeklyExp * 1.15 * scale),
+          SimMath.round2(spec.weeklyExp * 1.24 * scale * state.difficulty.costMult),
           idempotencyKey: 'exe_${comp.id}_${id}_w$wIdx',
         );
       });

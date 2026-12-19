@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
+import '../v52_sheets.dart';
 import 'ott_sheets.dart';
 import 'ott_studio_views.dart';
 
@@ -478,6 +479,21 @@ class _OttTabState extends State<OttTab> {
               ),
             ),
           ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: ActionButton(
+            label: 'OTT Growth & Retention Campaigns (13)',
+            icon: Icons.campaign_rounded,
+            outlined: true,
+            color: c.ottAccent,
+            onPressed: () => showOttCampaignBuilderSheet(
+              context: context,
+              controller: widget.controller,
+              platform: p,
+            ),
+          ),
         ),
         Align(
           alignment: Alignment.centerRight,

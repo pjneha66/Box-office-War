@@ -17,6 +17,7 @@ import 'rights.dart';
 import 'series.dart';
 import 'talent.dart';
 import 'v51_models.dart';
+import 'v52_models.dart';
 
 class ScreenplayOpportunity {
   ScreenplayOpportunity({
@@ -133,6 +134,12 @@ class WorldState {
     List<BroadcastEventRight>? broadcastRights,
     List<FirstLookDeal>? firstLookDeals,
     double legacyCreditsM = 0.0,
+    Map<String, DynamicMarketState>? dynamicMarkets,
+    List<MarketingCampaign>? marketingCampaigns,
+    Map<String, RivalStrategyProfile>? rivalProfiles,
+    List<TalentContract>? talentContracts,
+    List<TalentOffer>? talentOffers,
+    List<ReleaseResultSnapshot>? releaseResults,
     IndustryRecords? records,
     int? lastPrivateRoundDay,
     int? lastAdCampaignDay,
@@ -160,13 +167,19 @@ class WorldState {
         broadcastRights = List.of(broadcastRights ?? const []),
         firstLookDeals = List.of(firstLookDeals ?? const []),
         legacyCreditsM = legacyCreditsM,
+        dynamicMarkets = Map.of(dynamicMarkets ?? const {}),
+        marketingCampaigns = List.of(marketingCampaigns ?? const []),
+        rivalProfiles = Map.of(rivalProfiles ?? const {}),
+        talentContracts = List.of(talentContracts ?? const []),
+        talentOffers = List.of(talentOffers ?? const []),
+        releaseResults = List.of(releaseResults ?? const []),
         records = records ?? IndustryRecords(),
         lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
         lastAdCampaignDay = lastAdCampaignDay ?? -999 {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 52;
+  static const int currentSchemaVersion = 53;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -213,6 +226,12 @@ class WorldState {
   final List<BroadcastEventRight> broadcastRights;
   final List<FirstLookDeal> firstLookDeals;
   double legacyCreditsM;
+  final Map<String, DynamicMarketState> dynamicMarkets;
+  final List<MarketingCampaign> marketingCampaigns;
+  final Map<String, RivalStrategyProfile> rivalProfiles;
+  final List<TalentContract> talentContracts;
+  final List<TalentOffer> talentOffers;
+  final List<ReleaseResultSnapshot> releaseResults;
   final IndustryRecords records;
   int lastPrivateRoundDay;
   int lastAdCampaignDay;
@@ -426,6 +445,12 @@ class WorldState {
         'brR': broadcastRights.map((b) => b.toJson()).toList(),
         'fld': firstLookDeals.map((f) => f.toJson()).toList(),
         'lCr': legacyCreditsM,
+        'dmk': dynamicMarkets.map((k, v) => MapEntry(k, v.toJson())),
+        'mCmp': marketingCampaigns.map((c) => c.toJson()).toList(),
+        'rProf': rivalProfiles.map((k, v) => MapEntry(k, v.toJson())),
+        'tCtr': talentContracts.map((c) => c.toJson()).toList(),
+        'tOff': talentOffers.map((o) => o.toJson()).toList(),
+        'relR': releaseResults.map((r) => r.toJson()).toList(),
         'rec': records.toJson(),
         'lpr': lastPrivateRoundDay,
         'lac': lastAdCampaignDay,
@@ -507,6 +532,22 @@ class WorldState {
       broadcastRights: decodeList('brR', BroadcastEventRight.fromJson),
       firstLookDeals: decodeList('fld', FirstLookDeal.fromJson),
       legacyCreditsM: j['lCr'] is num && (j['lCr'] as num).isFinite ? (j['lCr'] as num).toDouble() : 0.0,
+      dynamicMarkets: j['dmk'] is Map
+          ? (j['dmk'] as Map<dynamic, dynamic>).map((k, v) => MapEntry(
+                k.toString(),
+                DynamicMarketState.fromJson((v as Map<dynamic, dynamic>).map((rk, rv) => MapEntry(rk.toString(), rv))),
+              ))
+          : <String, DynamicMarketState>{},
+      marketingCampaigns: decodeList('mCmp', MarketingCampaign.fromJson),
+      rivalProfiles: j['rProf'] is Map
+          ? (j['rProf'] as Map<dynamic, dynamic>).map((k, v) => MapEntry(
+                k.toString(),
+                RivalStrategyProfile.fromJson((v as Map<dynamic, dynamic>).map((rk, rv) => MapEntry(rk.toString(), rv))),
+              ))
+          : <String, RivalStrategyProfile>{},
+      talentContracts: decodeList('tCtr', TalentContract.fromJson),
+      talentOffers: decodeList('tOff', TalentOffer.fromJson),
+      releaseResults: decodeList('relR', ReleaseResultSnapshot.fromJson),
       records: j['rec'] is Map
           ? IndustryRecords.fromJson((j['rec'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))

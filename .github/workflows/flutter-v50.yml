@@ -5,7 +5,7 @@ on:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['native-v50*', 'native-v51*']
+    tags: ['native-v50*', 'native-v51*', 'native-v52*']
   workflow_dispatch:
 
 permissions:
@@ -90,12 +90,12 @@ jobs:
           name: BoxOfficeWar-flutter-apk
           path: dist/${{ env.APK_NAME }}
           retention-days: 30
-      - name: Publish GitHub Release on native-v50* / native-v51* tag
-        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51')
+      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
             --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v${APP_VER})" \
-            --notes "v${APP_VER}: Unified Content Lifecycle & Rights-Aware OTT Programming. Removes ProgrammingCalendarSystem content-generation/sub-boost shortcut; adds 3rd-party commissioning with milestones, 9-point premiere validation, 13-factor audience engine, bounded watch-time & non-additive attribution, 9 OTT premiere marketing levers w/ delay waste, 10-destination OTT console + 9 lifecycle badges, pre-buy & first-look deals, rival AI lifecycle parity, v51.0->v51.1 save migration, and 57 passing bow_sim tests. Signed & fully offline."
+            --notes "v${APP_VER}: Audience Cohorts & Attention Budgets (12 global markets + 9 Indian language segments), 18-stage Production-Gated Movie Marketing & Trailer Lab, 13 OTT Campaigns, Deterministic Strategic Rival AI w/ Fog-of-War Intel, Multi-Round Talent Negotiations & Conditional Bonus Contracts, Recalibrated Economy + 12W/12M Forecasts, Release-Day Result Screen, Shader TickerMode Battery Optimization, Responsive 320/360/390/412/900px Verification, and 75 passing bow_sim tests. Signed & fully offline."

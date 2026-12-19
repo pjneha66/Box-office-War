@@ -20,6 +20,7 @@ import 'movie_system.dart';
 import 'ott_system.dart';
 import 'rights_system.dart';
 import 'series_system.dart';
+import 'strategic_rival_system.dart';
 
 class RivalAiSystem {
   RivalAiSystem._();
@@ -129,13 +130,12 @@ class RivalAiSystem {
           }
         }
 
-        // Rival acquires completed third-party titles within budget
-        if (comp.cashM > 45 && state.rng.chance(0.08)) {
+        // Rival acquires completed third-party titles within budget (sampled every 4th week for 50yr perf!)
+        if (state.calendar.weekIndex % 4 == 0 && comp.cashM > 55 && state.rng.chance(0.24)) {
           final licensable = state.titles
-              .where((t) =>
-                  t.isDelivered &&
-                  t.ownerCompanyId != comp.id &&
-                  !state.contracts.any((c) => c.active && c.titleId == t.id && c.licenseePlatformId == plat.id))
+              .where((t) => t.isDelivered && t.ownerCompanyId != comp.id)
+              .take(18)
+              .where((t) => !state.contracts.any((c) => c.active && c.titleId == t.id && c.licenseePlatformId == plat.id))
               .toList();
           if (licensable.isNotEmpty) {
             final pick = state.rng.pick(licensable);
@@ -286,24 +286,19 @@ class RivalAiSystem {
   }
 
   static void _aiGreenlightMovie(WorldState state, CompanyEntity comp) {
-    // Pick hot trending genres where compatible with studio strategy
+    final prof = StrategicRivalSystem.profileFor(state, comp);
+    // Deterministic rule-based pick favoring archetype strengths + trending genre
     final hot = state.economy.genreTrends.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
-    final hotGenre = hot.isNotEmpty ? hot.first.key : 'action';
-    final genre = switch (comp.strategy) {
-      RivalStrategy.horrorSpecialist => 'horror',
-      RivalStrategy.prestige => state.rng.pick(const ['drama', 'thriller', 'war']),
-      RivalStrategy.family => state.rng.pick(const ['animation', 'family', 'comedy']),
-      RivalStrategy.regional => state.rng.pick(const ['action', 'drama', 'musical', 'thriller']),
-      _ => state.rng.chance(0.45)
-          ? hotGenre
-          : state.rng.pick(const ['action', 'scifi', 'fantasy', 'comedy', 'thriller']),
-    };
+    final hotGenre = hot.isNotEmpty ? hot.first.key : prof.genreStrengths.first;
+    final genre = prof.genreStrengths.contains(hotGenre)
+        ? hotGenre
+        : prof.genreStrengths[state.calendar.weekIndex % prof.genreStrengths.length];
     final scale = switch (comp.strategy) {
       RivalStrategy.horrorSpecialist => MovieScale.indie,
       RivalStrategy.prestige => MovieScale.indie,
-      RivalStrategy.blockbuster => comp.cashM > 200 ? MovieScale.event : MovieScale.mid,
-      _ => MovieScale.mid,
+      RivalStrategy.blockbuster => comp.cashM > 220 ? MovieScale.event : MovieScale.mid,
+      _ => comp.cashM > 140 ? MovieScale.mid : MovieScale.indie,
     };
     final sDef = ContentData.scaleDef(scale);
     final budget = SimMath.round2(

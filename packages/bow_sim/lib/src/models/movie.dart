@@ -5,6 +5,7 @@ library;
 
 import '../core/math_utils.dart';
 import 'enums.dart';
+import 'v52_models.dart';
 
 class MarketingMetrics {
   MarketingMetrics({
@@ -336,6 +337,7 @@ class MovieEntity {
     Map<String, MarketBoxOfficeRun>? marketRuns,
     List<DailyGrossPoint>? dailyHistory,
     List<CriticReview>? reviews,
+    List<TrailerPerformance>? trailerHistory,
   })  : crewIds = Map.of(crewIds ?? const {}),
         leadCastIds = List.of(leadCastIds ?? const []),
         supportingCastIds = List.of(supportingCastIds ?? const []),
@@ -343,7 +345,8 @@ class MovieEntity {
         postProduction = postProduction ?? PostProductionState(),
         marketRuns = Map.of(marketRuns ?? const {}),
         dailyHistory = List.of(dailyHistory ?? const []),
-        reviews = List.of(reviews ?? const []);
+        reviews = List.of(reviews ?? const []),
+        trailerHistory = List.of(trailerHistory ?? const []);
 
   final int id;
   String ownerCompanyId;
@@ -438,6 +441,7 @@ class MovieEntity {
   final Map<String, MarketBoxOfficeRun> marketRuns;
   final List<DailyGrossPoint> dailyHistory;
   final List<CriticReview> reviews;
+  final List<TrailerPerformance> trailerHistory;
 
   double get worldwideGrossM => SimMath.round2(domesticGrossM + intlGrossM);
   double get totalCostM => SimMath.round2(devCostM + spentM + marketing.spendM - taxIncentiveAccruedM);
@@ -549,6 +553,7 @@ class MovieEntity {
         'runs': marketRuns.map((k, v) => MapEntry(k, v.toJson())),
         'dh': dailyHistory.map((e) => e.toJson()).toList(),
         'rev': reviews.map((e) => e.toJson()).toList(),
+        'trlH': trailerHistory.map((e) => e.toJson()).toList(),
       };
 
   factory MovieEntity.fromJson(Map<String, dynamic> j) {
@@ -556,6 +561,7 @@ class MovieEntity {
     final runsRaw = j['runs'] is Map ? j['runs'] as Map<dynamic, dynamic> : const <dynamic, dynamic>{};
     final dhRaw = j['dh'] is List ? j['dh'] as List<dynamic> : const <dynamic>[];
     final revRaw = j['rev'] is List ? j['rev'] as List<dynamic> : const <dynamic>[];
+    final trlRaw = j['trlH'] is List ? j['trlH'] as List<dynamic> : const <dynamic>[];
     return MovieEntity(
       id: j['id'] is num ? (j['id'] as num).toInt() : 0,
       ownerCompanyId: j['own'] is String ? j['own'] as String : 'player',
@@ -655,6 +661,11 @@ class MovieEntity {
       reviews: revRaw
           .whereType<Map<dynamic, dynamic>>()
           .map((m) => CriticReview.fromJson(
+              m.map((k, v) => MapEntry(k.toString(), v))))
+          .toList(),
+      trailerHistory: trlRaw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => TrailerPerformance.fromJson(
               m.map((k, v) => MapEntry(k.toString(), v))))
           .toList(),
     );

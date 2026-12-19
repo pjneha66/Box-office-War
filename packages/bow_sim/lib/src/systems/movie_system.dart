@@ -47,6 +47,7 @@ class MovieCreationSpec {
     this.releaseStrategy = ReleaseStrategy.theatricalExclusive,
     this.theatricalWindowDays = 45,
     this.plfEnabled = false,
+    this.profitShareOverrides = const {},
   });
 
   final String title;
@@ -77,6 +78,7 @@ class MovieCreationSpec {
   final ReleaseStrategy releaseStrategy;
   final int theatricalWindowDays;
   final bool plfEnabled;
+  final Map<int, double> profitShareOverrides;
 }
 
 class MovieSystem {
@@ -157,6 +159,9 @@ class MovieSystem {
       if (!t.isAvailableOn(state.calendar.dayIndex)) {
         return SimResult.failure('${t.name} is currently unavailable.');
       }
+      if (t.injuryDaysLeft > 0) {
+        return SimResult.failure('${t.name} is unavailable due to injury (${t.injuryDaysLeft}d remaining).');
+      }
       talentFeesM += t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
       bookedList.add(t);
     }
@@ -197,6 +202,10 @@ class MovieSystem {
       final paid = t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
       t.careerEarningsM = SimMath.round2(t.careerEarningsM + paid);
       t.fatigue = SimMath.clamp(t.fatigue + 12, 0, 100);
+      final overridePs = spec.profitShareOverrides[t.id];
+      if (overridePs != null && overridePs >= 0) {
+        t.profitShareRate = SimMath.clamp(overridePs, 0.0, 0.20);
+      }
       if (t.contractedCompanyId == comp.id && t.contractProjectsLeft > 0) {
         t.contractProjectsLeft--;
       }

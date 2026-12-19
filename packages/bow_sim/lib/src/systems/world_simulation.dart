@@ -10,6 +10,7 @@ import 'dart:convert';
 import '../core/math_utils.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
+import 'audience_cohort_system.dart';
 import 'box_office_system.dart';
 import 'charts_system.dart';
 import 'content_lifecycle_system.dart';
@@ -21,7 +22,9 @@ import 'ott_system.dart';
 import 'rights_system.dart';
 import 'rival_ai_system.dart';
 import 'series_system.dart';
+import 'strategic_rival_system.dart';
 import 'talent_events_awards_system.dart';
+import 'talent_negotiation_system.dart';
 import 'windows_synergy_system.dart';
 import 'world_factory.dart';
 
@@ -56,6 +59,7 @@ class WorldSimulation {
     CommissionSystem.tickDaily(state);
     RightsSystem.tickDaily(state);
     RightsNegotiationSystem.tickDaily(state);
+    TalentNegotiationSystem.tickDaily(state);
     ProgrammingCalendarSystem.tickDaily(state);
     WindowsSynergySystem.tickDaily(state);
     OttSystem.tickDaily(state);
@@ -79,9 +83,11 @@ class WorldSimulation {
 
     // ── Monthly layer ──────────────────────────────────────────────────────
     if (date.isEndOfMonth) {
+      AudienceCohortSystem.tickMonthly(state);
       OttSystem.tickMonthly(state);
       FinanceSystem.tickMonthly(state);
       TalentAwardsEventsSystem.tickEconomyMonthly(state);
+      TalentNegotiationSystem.tickCareerEventsMonthly(state);
       TalentAwardsEventsSystem.tickAwardsForMonth(state, date.month);
       _closeMonthlyLedgers();
       _checkObjectives();
@@ -91,6 +97,7 @@ class WorldSimulation {
     // ── Quarterly layer (ALWAYS executes on quarter-end, even non-Sunday!) ─
     if (date.isEndOfQuarter) {
       RivalAiSystem.tickQuarterly(state);
+      StrategicRivalSystem.evaluateCompetitiveResponses(state);
       _closeQuarterlyLedgers();
       _checkObjectives();
     }

@@ -13,6 +13,7 @@ import '../models/enums.dart';
 import '../models/ott.dart';
 import '../models/v51_models.dart';
 import '../models/world_state.dart';
+import 'audience_cohort_system.dart';
 import 'content_lifecycle_system.dart';
 import 'rights_system.dart';
 import 'rules_ott.dart';
@@ -454,7 +455,9 @@ class OttSystem {
 
       for (final t in activeMarkets) {
         final mDef = MarketsData.byId(t.marketId);
-        totalAddressableM += mDef.addressableOttHouseholdsM;
+        final dm = AudienceCohortSystem.marketState(state, t.marketId);
+        final dynamicCapHH = mDef.householdsMillions * dm.populationMult * dm.streamingAdoption;
+        totalAddressableM += dynamicCapHH;
         final rivalPaidSum = activePlatforms
             .where((o) => o.id != p.id)
             .fold(0.0, (s, o) => s + (o.territories[t.marketId]?.paidSubscribersM ?? 0.0));
@@ -472,7 +475,7 @@ class OttSystem {
 
         final effPrice = SimMath.round2(baseUsdPrice * t.priceIndex);
         final res = OttRules.computeMonthlyMarket(OttMarketTickInput(
-          addressableHouseholdsM: mDef.addressableOttHouseholdsM,
+          addressableHouseholdsM: dynamicCapHH,
           currentPaidSubsM: t.paidSubscribersM,
           currentFreeUsersM: t.freeUsersM,
           totalRivalPaidSubsM: rivalPaidSum,
@@ -481,7 +484,7 @@ class OttSystem {
           originalsStrength: origStrengths[p.id] ?? 20.0,
           catalogFreshness: p.catalogFreshness,
           effectivePriceUsd: effPrice,
-          affordabilityIndex: mDef.affordabilityIndex,
+          affordabilityIndex: mDef.affordabilityIndex * dm.incomeMult.clamp(0.8, 1.4),
           hasFreeAdTier: hasFast,
           hasAdSupportedPaidTier: hasAvod,
           avgAdLoadMinPerHr: avgAdLoad,
@@ -592,6 +595,14 @@ class OttSystem {
       p.latestExplanations
         ..clear()
         ..addAll(explanationList);
+      AudienceCohortSystem.updateOttCohorts(
+        state,
+        p,
+        grossAddsM: totalGrossAddsM,
+        churnedM: totalGrossAddsM - totalNetAddsM > 0 ? totalGrossAddsM - totalNetAddsM : 0,
+        primaryJoinReason: explanationList.isNotEmpty ? explanationList.first : 'Balanced catalog & pricing',
+        primaryChurnReason: p.currentChurnRateMonthly > 0.07 ? 'Price sensitivity or content gap' : 'Routine churn',
+      );
 
       p.monthlyHistory.add(OttMonthlySnapshot(
         monthLabel: monthLabel,

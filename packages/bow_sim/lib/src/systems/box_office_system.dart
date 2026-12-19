@@ -19,12 +19,16 @@ import '../models/movie.dart';
 import '../models/rights.dart';
 import '../models/talent.dart';
 import '../models/v51_models.dart';
+import '../models/v52_models.dart';
 import '../models/world_state.dart';
+import 'audience_cohort_system.dart';
 import 'content_lifecycle_system.dart';
 import 'franchise_system.dart';
 import 'gameplay_systems.dart';
 import 'movie_system.dart';
+import 'rights_system.dart';
 import 'rules_box_office.dart';
+import 'talent_negotiation_system.dart';
 
 class BoxOfficeSystem {
   BoxOfficeSystem._();
@@ -195,9 +199,18 @@ class BoxOfficeSystem {
       final ownedPlats = state.platformsOwnedBy(comp.id);
       if (ownedPlats.isNotEmpty) {
         final plat = ownedPlats.first;
-        // NOTE: Do NOT automatically attach theatrical-exclusive titles — only explicit Direct-OTT/Day-and-Date!
+        // Guard against conflicting exclusive contracts (e.g. commissioned or pre-bought titles!)
+        final hasConflict = RightsSystem.hasExclusivityConflict(
+          state: state,
+          titleId: contentTitle.id,
+          scope: RightsScope.permanentOwnership,
+          territories: const ['ALL'],
+          startDay: state.calendar.dayIndex,
+          expiryDay: 0,
+        );
         final hasCtr = state.contracts.any((c) => c.active && c.titleId == contentTitle.id && c.licenseePlatformId == plat.id);
-        if (!hasCtr) {
+        final isCommissionedOut = state.commissions.any((cm) => cm.contentKind == 'movie' && cm.productionId == m.id && !cm.isCancelled && cm.commissioningPlatformId != plat.id);
+        if (!hasCtr && !hasConflict && !isCommissionedOut) {
           state.contracts.add(LicenseContract(
             id: state.ids.next(),
             titleId: contentTitle.id,
@@ -211,34 +224,36 @@ class BoxOfficeSystem {
             feeUpfrontM: 0,
           ));
         }
-        m.directOttPlatformId = plat.id;
-        final starSum = m.leadCastIds.map(state.talentById).whereType<TalentMember>().fold(0.0, (s, t) => s + t.starPower);
-        final franMult = m.franchiseId > 0 ? (state.franchiseById(m.franchiseId)?.boxOfficeMultiplier ?? 1.0) : 1.0;
-        final impact = OttAudienceEngine.evaluatePremiereImpact(
-          state,
-          platform: plat,
-          title: contentTitle,
-          eligibleTerritories: contentTitle.availableTerritories,
-          isExclusive: true,
-          marketingAwareness: m.marketing.awareness,
-          marketingAnticipation: m.marketing.interest,
-          talentStarPowerSum: starSum,
-          franchiseMultiplier: franMult,
-        );
-        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + impact.estimatedNewSubsM);
-        plat.lastMajorPremiereDay = state.calendar.dayIndex;
-        contentTitle.premiereExecuted = true;
-        contentTitle.premiereDayActual = state.calendar.dayIndex;
-        contentTitle.estimatedSubsAcquiredM = SimMath.round4(contentTitle.estimatedSubsAcquiredM + impact.estimatedNewSubsM);
-        m.directOttSubsAddedM = impact.estimatedNewSubsM;
-        if (comp.isPlayer) {
-          state.emitNews(
-            category: NewsCategory.streamingMilestone,
-            headline: '"${m.title}" premieres on ${plat.name}',
-            detail: impact.explanation,
-            sourceEntityType: 'movie',
-            sourceEntityId: '${m.id}',
+        if (!hasConflict && !isCommissionedOut) {
+          m.directOttPlatformId = plat.id;
+          final starSum = m.leadCastIds.map(state.talentById).whereType<TalentMember>().fold(0.0, (s, t) => s + t.starPower);
+          final franMult = m.franchiseId > 0 ? (state.franchiseById(m.franchiseId)?.boxOfficeMultiplier ?? 1.0) : 1.0;
+          final impact = OttAudienceEngine.evaluatePremiereImpact(
+            state,
+            platform: plat,
+            title: contentTitle,
+            eligibleTerritories: contentTitle.availableTerritories,
+            isExclusive: true,
+            marketingAwareness: m.marketing.awareness,
+            marketingAnticipation: m.marketing.interest,
+            talentStarPowerSum: starSum,
+            franchiseMultiplier: franMult,
           );
+          plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + impact.estimatedNewSubsM);
+          plat.lastMajorPremiereDay = state.calendar.dayIndex;
+          contentTitle.premiereExecuted = true;
+          contentTitle.premiereDayActual = state.calendar.dayIndex;
+          contentTitle.estimatedSubsAcquiredM = SimMath.round4(contentTitle.estimatedSubsAcquiredM + impact.estimatedNewSubsM);
+          m.directOttSubsAddedM = impact.estimatedNewSubsM;
+          if (comp.isPlayer) {
+            state.emitNews(
+              category: NewsCategory.streamingMilestone,
+              headline: '"${m.title}" premieres on ${plat.name}',
+              detail: impact.explanation,
+              sourceEntityType: 'movie',
+              sourceEntityId: '${m.id}',
+            );
+          }
         }
       }
     }
@@ -416,6 +431,24 @@ class BoxOfficeSystem {
           marketRivalWeights,
         );
 
+        final cohortMult = (run.daysOut % 7 == 0)
+            ? AudienceCohortSystem.evaluateMovieDecision(
+                state,
+                marketId: marketId,
+                genreId: m.genreId,
+                language: m.language,
+                qualityScore: m.qualityOverall,
+                criticScore: m.criticScore,
+                ticketPriceUsd: run.ticketPrice,
+                starPowerSum: starPower,
+                awareness: m.marketing.awareness,
+                franchiseMult: franchiseMult,
+                strategy: m.releaseStrategy,
+                theatricalWindowDays: m.theatricalWindowDays,
+                dubbingLanguages: m.postProduction.dubbingLanguages,
+                competingMoviesCount: marketRivalWeights.length.toDouble(),
+              ).theaterAffinityMult
+            : 1.0;
         final res = BoxOfficeRules.computeDaily(DailyMarketDemandInput(
           screens: run.screens,
           plfScreens: run.plfScreens,
@@ -426,7 +459,7 @@ class BoxOfficeSystem {
           dayOfWeekWeight: date.dailyBoxOfficeWeight,
           seasonIndex: date.seasonalIndex,
           holidayBoost: date.holidayBoostForMarket(marketId),
-          genreMarketWeight: mDef.genreWeights[m.genreId] ?? 1.0,
+          genreMarketWeight: (mDef.genreWeights[m.genreId] ?? 1.0) * cohortMult,
           genreTrend: state.economy.genreTrends[m.genreId] ?? 1.0,
           languageFit: langFit,
           starPowerSum: starPower,
@@ -450,6 +483,9 @@ class BoxOfficeSystem {
           cameraPlfAppeal: cam.plfAppeal,
           marketDailySeatCap: mDef.dailySeatCapacity * 0.35,
         ));
+
+        // Track finite monthly entertainment attention consumed in marketId
+        AudienceCohortSystem.consumeAttentionHours(state, marketId, res.ticketsSoldM * 2.1);
 
         // Update market totals (distinguishing GROSS vs STUDIO RENTAL vs EXHIBITION!)
         run.lastDayGrossM = res.grossM;
@@ -628,7 +664,41 @@ class BoxOfficeSystem {
       FranchiseSystem.createFromHit(state, m);
     }
 
+    // Phase 5: settle conditional BO/OTT bonuses once (duplicate-proof!)
+    TalentNegotiationSystem.settleConditionalBonuses(state, m);
+
     if (comp.isPlayer) {
+      final vd = ProgressionSystem.computeReleaseVerdict(state, m);
+      final reg = <String, double>{};
+      m.marketRuns.forEach((k, v) {
+        if (v.totalGrossM > 0.01) reg[k] = SimMath.round2(v.totalGrossM);
+      });
+      state.releaseResults.insert(0, ReleaseResultSnapshot(
+        id: state.ids.next(),
+        isMovie: true,
+        entityId: m.id,
+        title: m.title,
+        genreId: m.genreId,
+        releasedDay: state.calendar.dayIndex,
+        criticScore: m.criticScore,
+        audienceScore: m.audienceScore,
+        primaryMetricLabel: 'WW Gross',
+        primaryMetricValueM: m.worldwideGrossM,
+        regionalBreakdown: reg,
+        competitorNote: 'Peak opening weekend: ${SimMath.formatMoney(m.openingWeekendGrossM)} vs ${m.marketRuns.length} active market(s).',
+        totalCostM: m.totalCostM,
+        studioIncomeM: m.totalStudioIncomeM,
+        netOutcomeM: m.netProfitM,
+        verdictLabel: vd.label,
+        explanation: vd.reasons.join(' '),
+        followUpRecommendations: [
+          if (!m.pay1Paid) 'Settle Pay-1 rights: sell for immediate cash or hold on your OTT platform.',
+          if (m.netProfitM > 0 && m.audienceScore >= 70) 'Consider greenlighting a sequel or spin-off series.',
+          if (m.netProfitM < 0) 'Review marketing timing, audience fit, and budget discipline before next slate.',
+        ],
+      ));
+      if (state.releaseResults.length > 30) state.releaseResults.removeLast();
+
       state.emitNews(
         category: NewsCategory.boxOfficeRecord,
         headline: 'Theatrical run ends for "${m.title}"',

@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v51.1 — Unified Content Lifecycle, Rights-Aware OTT Programming, Movie Studio & Streaming Simulator."
+description: "Box Office War v52 — Audience Cohorts, Marketing Intelligence, Strategic Rival AI, Talent Negotiations & Unified Movie/OTT Simulator."
 publish_to: 'none'
-version: 51.1.0+78
+version: 52.0.0+79
 
 environment:
   sdk: ^3.5.0

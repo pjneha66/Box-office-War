@@ -115,14 +115,38 @@ class _CompanyTabState extends State<CompanyTab> {
           ],
         ),
         const SizedBox(height: 10),
-        const SectionHeader('12-week forward cashflow forecast'),
-        MiniLineChart(
-          values: forecast,
-          labels: [for (var i = 0; i < forecast.length; i++) 'W+$i'],
-          color: c.good,
-          unitPrefix: '\$',
-          unitSuffix: 'M',
-        ),
+        const SectionHeader('12-week & 12-month financial forecast'),
+        Builder(builder: (_) {
+          final wFc = FinanceSystem.structuredForecast(w, pc.id, monthly: false);
+          final mFc = FinanceSystem.structuredForecast(w, pc.id, monthly: true);
+          return PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                MiniLineChart(
+                  values: forecast,
+                  labels: [for (var i = 0; i < forecast.length; i++) 'W+$i'],
+                  color: c.good,
+                  unitPrefix: '\$',
+                  unitSuffix: 'M',
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: [
+                    StatChip(label: '12W Commit.', value: SimMath.formatMoney(wFc.totalFirmCommitmentsM)),
+                    StatChip(label: '12W Debt Due', value: SimMath.formatMoney(wFc.totalDebtDueM)),
+                    StatChip(label: '12W Stress Min', value: SimMath.formatMoney(wFc.downsideMinCashM), color: wFc.downsideMinCashM < 0 ? c.bad : c.gold),
+                    StatChip(label: '12M Stress Min', value: SimMath.formatMoney(mFc.downsideMinCashM), color: mFc.downsideMinCashM < 0 ? c.bad : c.ottAccent),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(mFc.warningSummary, style: t.bodySmall?.copyWith(color: mFc.downsideMinCashM < 0 ? c.bad : c.muted)),
+              ],
+            ),
+          );
+        }),
         const SizedBox(height: 10),
         PanelCard(
           child: Column(

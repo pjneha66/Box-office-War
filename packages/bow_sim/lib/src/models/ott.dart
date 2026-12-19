@@ -6,6 +6,7 @@ library;
 
 import '../core/math_utils.dart';
 import 'enums.dart';
+import 'v52_models.dart';
 
 class SubscriptionPlan {
   SubscriptionPlan({
@@ -273,10 +274,12 @@ class OttPlatform {
     Map<String, OttTerritoryState>? territories,
     List<OttMonthlySnapshot>? monthlyHistory,
     List<String>? latestExplanations,
+    OttSubscriberCohorts? subscriberCohorts,
   })  : plans = List.of(plans ?? const []),
         territories = Map.of(territories ?? const {}),
         monthlyHistory = List.of(monthlyHistory ?? const []),
-        latestExplanations = List.of(latestExplanations ?? const []);
+        latestExplanations = List.of(latestExplanations ?? const []),
+        subscriberCohorts = subscriberCohorts ?? OttSubscriberCohorts();
 
   final int id;
   String ownerCompanyId;
@@ -322,6 +325,7 @@ class OttPlatform {
   final Map<String, OttTerritoryState> territories;
   final List<OttMonthlySnapshot> monthlyHistory;
   final List<String> latestExplanations;
+  final OttSubscriberCohorts subscriberCohorts;
 
   double get totalPaidSubscribersM => SimMath.round4(
       territories.values.fold(0.0, (s, t) => s + t.paidSubscribersM));
@@ -390,6 +394,7 @@ class OttPlatform {
         'terr': territories.map((k, v) => MapEntry(k, v.toJson())),
         'hist': monthlyHistory.map((h) => h.toJson()).toList(),
         'exp': latestExplanations,
+        'coh': subscriberCohorts.toJson(),
       };
 
   factory OttPlatform.fromJson(Map<String, dynamic> j) {
@@ -448,6 +453,10 @@ class OttPlatform {
           .map((m) => OttMonthlySnapshot.fromJson(m.map((k, v) => MapEntry(k.toString(), v))))
           .toList(),
       latestExplanations: j['exp'] is List ? (j['exp'] as List).whereType<String>().toList() : const [],
+      subscriberCohorts: j['coh'] is Map
+          ? OttSubscriberCohorts.fromJson((j['coh'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : OttSubscriberCohorts(),
     );
   }
 }

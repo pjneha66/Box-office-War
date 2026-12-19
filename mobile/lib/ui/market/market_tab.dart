@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
+import '../v52_sheets.dart';
 import 'market_sheets.dart';
 
 class MarketTab extends StatefulWidget {
@@ -261,6 +262,19 @@ class _MarketTabState extends State<MarketTab> {
                         'OTT: ${pl.name} (${SimMath.formatMillions(pl.totalPaidSubscribersM)} paid · Share ${(pl.globalMarketShare * 100).toStringAsFixed(1)}%)',
                         style: t.bodySmall?.copyWith(color: c.ottAccent),
                       ),
+                    if (r.isActive && r.kind != CompanyKind.bank && r.kind != CompanyKind.agency && r.kind != CompanyKind.adAgency) ...[
+                      const SizedBox(height: 6),
+                      ActionButton(
+                        label: 'Competitor Intel Profile',
+                        outlined: true,
+                        color: c.gold,
+                        onPressed: () => showRivalIntelligenceSheet(
+                          context: context,
+                          world: w,
+                          companyId: r.id,
+                        ),
+                      ),
+                    ],
                     if (r.isActive && r.kind == CompanyKind.agency) ...[
                       const SizedBox(height: 8),
                       ActionButton(
@@ -441,7 +455,20 @@ class _MarketTabState extends State<MarketTab> {
                           ],
                         ),
                       ),
-                      Text(SimMath.formatMoney(person.salaryM), style: t.titleMedium),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(SimMath.formatMoney(person.salaryM), style: t.titleMedium),
+                          TextButton(
+                            onPressed: () => showTalentNegotiationRoomSheet(
+                              context: context,
+                              controller: widget.controller,
+                              talent: person,
+                            ),
+                            child: const Text('Negotiate'),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

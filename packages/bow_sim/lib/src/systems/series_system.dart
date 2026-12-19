@@ -13,6 +13,7 @@ import '../models/rights.dart';
 import '../models/series.dart';
 import '../models/world_state.dart';
 import 'content_lifecycle_system.dart';
+import 'rights_system.dart';
 import 'rules_ott.dart';
 
 class SeriesSystem {
@@ -232,20 +233,30 @@ class SeriesSystem {
     if (s.targetPlatformId > 0) {
       final plat = state.platformById(s.targetPlatformId);
       if (plat != null && plat.active) {
+        final scope = s.ownerCompanyId == plat.ownerCompanyId
+            ? RightsScope.permanentOwnership
+            : RightsScope.exclusiveWorldwide;
+        final expDay = s.ownerCompanyId == plat.ownerCompanyId ? 0 : state.calendar.dayIndex + 730;
         final already = state.contracts.any((c) => c.active && c.titleId == ct.id && c.licenseePlatformId == plat.id);
-        if (!already) {
+        final conflict = RightsSystem.hasExclusivityConflict(
+          state: state,
+          titleId: ct.id,
+          scope: scope,
+          territories: const ['ALL'],
+          startDay: state.calendar.dayIndex,
+          expiryDay: expDay,
+        );
+        if (!already && !conflict) {
           state.contracts.add(LicenseContract(
             id: state.ids.next(),
             titleId: ct.id,
             licensorCompanyId: s.ownerCompanyId,
             licenseePlatformId: plat.id,
             licenseeCompanyId: plat.ownerCompanyId,
-            scope: s.ownerCompanyId == plat.ownerCompanyId
-                ? RightsScope.permanentOwnership
-                : RightsScope.exclusiveWorldwide,
+            scope: scope,
             territories: const ['ALL'],
             startDay: state.calendar.dayIndex,
-            expiryDay: s.ownerCompanyId == plat.ownerCompanyId ? 0 : state.calendar.dayIndex + 730,
+            expiryDay: expDay,
             feeUpfrontM: 0,
           ));
         }
