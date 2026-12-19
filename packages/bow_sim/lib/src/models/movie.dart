@@ -137,6 +137,11 @@ class MarketBoxOfficeRun {
     this.lastDayDropPct = 0.0,
     this.presoldOff = false,
     this.active = true,
+    this.lastCohortMult = 1.0,
+    this.lastCohortRefreshDay = -1,
+    this.lastWatchTheaterPct = 0.45,
+    this.lastWaitStreamingPct = 0.25,
+    this.lastBuyPvodPct = 0.08,
   });
 
   final String marketId;
@@ -157,6 +162,11 @@ class MarketBoxOfficeRun {
   double lastDayDropPct;
   bool presoldOff; // true if buyer kept theatrical rentals via MG/presale
   bool active;
+  double lastCohortMult;
+  int lastCohortRefreshDay;
+  double lastWatchTheaterPct;
+  double lastWaitStreamingPct;
+  double lastBuyPvodPct;
 
   double get perScreenAvgUsd =>
       screens > 0 ? SimMath.round2(lastDayGrossM * 1000000.0 / screens) : 0.0;
@@ -180,6 +190,11 @@ class MarketBoxOfficeRun {
         'drop': lastDayDropPct,
         'pre': presoldOff,
         'act': active,
+        'lcm': lastCohortMult,
+        'lcd': lastCohortRefreshDay,
+        'lwt': lastWatchTheaterPct,
+        'lws': lastWaitStreamingPct,
+        'lwp': lastBuyPvodPct,
       };
 
   factory MarketBoxOfficeRun.fromJson(Map<String, dynamic> j) =>
@@ -202,6 +217,11 @@ class MarketBoxOfficeRun {
         lastDayDropPct: j['drop'] is num ? (j['drop'] as num).toDouble() : 0,
         presoldOff: j['pre'] == true,
         active: j['act'] != false,
+        lastCohortMult: SimMath.clamp(j['lcm'] is num ? (j['lcm'] as num).toDouble() : 1.0, 0.45, 1.55),
+        lastCohortRefreshDay: j['lcd'] is num ? (j['lcd'] as num).toInt() : -1,
+        lastWatchTheaterPct: SimMath.clamp(j['lwt'] is num ? (j['lwt'] as num).toDouble() : 0.45, 0.0, 1.0),
+        lastWaitStreamingPct: SimMath.clamp(j['lws'] is num ? (j['lws'] as num).toDouble() : 0.25, 0.0, 1.0),
+        lastBuyPvodPct: SimMath.clamp(j['lwp'] is num ? (j['lwp'] as num).toDouble() : 0.08, 0.0, 1.0),
       );
 }
 
@@ -332,6 +352,9 @@ class MovieEntity {
     this.awardsWinsCount = 0,
     this.festivalPremieredId = '',
     this.profitParticipationPaidM = 0.0,
+    this.artworkSeed = 0,
+    Map<int, double>? profitShareByTalentId,
+    List<int>? contractIds,
     MarketingMetrics? marketing,
     PostProductionState? postProduction,
     Map<String, MarketBoxOfficeRun>? marketRuns,
@@ -346,7 +369,9 @@ class MovieEntity {
         marketRuns = Map.of(marketRuns ?? const {}),
         dailyHistory = List.of(dailyHistory ?? const []),
         reviews = List.of(reviews ?? const []),
-        trailerHistory = List.of(trailerHistory ?? const []);
+        trailerHistory = List.of(trailerHistory ?? const []),
+        profitShareByTalentId = Map.of(profitShareByTalentId ?? const {}),
+        contractIds = List.of(contractIds ?? const []);
 
   final int id;
   String ownerCompanyId;
@@ -431,6 +456,9 @@ class MovieEntity {
   double openingWeekendGrossM;
   double lastWeekendDropPct;
   double profitParticipationPaidM;
+  int artworkSeed;
+  final Map<int, double> profitShareByTalentId;
+  final List<int> contractIds;
 
   bool awardsCampaignActive;
   int awardsWinsCount;
@@ -444,6 +472,8 @@ class MovieEntity {
   final List<TrailerPerformance> trailerHistory;
 
   double get worldwideGrossM => SimMath.round2(domesticGrossM + intlGrossM);
+  /// Capitalized production cost basis EXCLUDING already-expensed marketing.
+  double get productionCostBasisM => SimMath.round2((devCostM + spentM - taxIncentiveAccruedM).clamp(0.0, 5000.0));
   double get totalCostM => SimMath.round2(devCostM + spentM + marketing.spendM - taxIncentiveAccruedM);
   double get totalStudioIncomeM {
     final rentalsPlusMg = studioRentalsTotalM > minimumGuaranteeM
@@ -545,6 +575,9 @@ class MovieEntity {
         'ow': openingWeekendGrossM,
         'lwd': lastWeekendDropPct,
         'pp': profitParticipationPaidM,
+        'awS': artworkSeed,
+        'psMap': profitShareByTalentId.map((k, v) => MapEntry('$k', v)),
+        'tCids': contractIds,
         'awC': awardsCampaignActive,
         'awW': awardsWinsCount,
         'fest': festivalPremieredId,
@@ -637,6 +670,17 @@ class MovieEntity {
       openingWeekendGrossM: j['ow'] is num ? (j['ow'] as num).toDouble() : 0,
       lastWeekendDropPct: j['lwd'] is num ? (j['lwd'] as num).toDouble() : 0,
       profitParticipationPaidM: j['pp'] is num ? (j['pp'] as num).toDouble() : 0,
+      artworkSeed: j['awS'] is num ? (j['awS'] as num).toInt() : 0,
+      profitShareByTalentId: j['psMap'] is Map
+          ? ((j['psMap'] as Map<dynamic, dynamic>).map((k, v) => MapEntry(
+                int.tryParse(k.toString()) ?? 0,
+                v is num ? SimMath.clamp(v.toDouble(), 0.0, 0.25) : 0.0,
+              ))
+            ..remove(0))
+          : const {},
+      contractIds: j['tCids'] is List
+          ? (j['tCids'] as List).whereType<num>().map((e) => e.toInt()).toList()
+          : const [],
       awardsCampaignActive: j['awC'] == true,
       awardsWinsCount: j['awW'] is num ? (j['awW'] as num).toInt() : 0,
       festivalPremieredId: j['fest'] is String ? j['fest'] as String : '',

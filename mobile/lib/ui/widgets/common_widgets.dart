@@ -3,8 +3,6 @@
 /// reduced-motion-aware GLSL shader backdrops.
 library;
 
-import 'dart:async';
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
@@ -399,82 +397,6 @@ class SectionHeader extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Optional lightweight GLSL backdrop that respects `reducedMotion` and falls
-/// back gracefully on devices without shader support.
-class ShaderBackdrop extends StatefulWidget {
-  const ShaderBackdrop({
-    super.key,
-    required this.asset,
-    required this.reducedMotion,
-    this.warmth = 1.0,
-  });
-
-  final String asset;
-  final bool reducedMotion;
-  final double warmth;
-
-  @override
-  State<ShaderBackdrop> createState() => _ShaderBackdropState();
-}
-
-class _ShaderBackdropState extends State<ShaderBackdrop> {
-  ui.FragmentProgram? _program;
-  Timer? _timer;
-  double _time = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    ui.FragmentProgram.fromAsset(widget.asset).then((prog) {
-      if (!mounted) return;
-      setState(() => _program = prog);
-      if (!widget.reducedMotion) {
-        _timer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-          if (mounted) setState(() => _time += 0.05);
-        });
-      }
-    }).catchError((_) {});
-  }
-
-  @override
-  void dispose() {
-    _timer?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final prog = _program;
-    if (prog == null) return const SizedBox.shrink();
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: _ShaderPaint(program: prog, time: _time, warmth: widget.warmth),
-        size: Size.infinite,
-      ),
-    );
-  }
-}
-
-class _ShaderPaint extends CustomPainter {
-  _ShaderPaint({required this.program, required this.time, required this.warmth});
-  final ui.FragmentProgram program;
-  final double time;
-  final double warmth;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shader = program.fragmentShader();
-    shader.setFloat(0, size.width);
-    shader.setFloat(1, size.height);
-    shader.setFloat(2, time);
-    shader.setFloat(3, warmth);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ShaderPaint old) => old.time != time || old.warmth != warmth;
 }
 
 class StatChip extends StatelessWidget {

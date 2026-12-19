@@ -52,7 +52,7 @@ jobs:
       - name: Flutter widget & integration tests
         working-directory: mobile
         run: flutter test
-      - name: Decode release keystore (if configured)
+      - name: Decode release keystore (fail release tags if missing)
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -68,13 +68,16 @@ jobs:
               > mobile/android/key.properties
             chmod 600 mobile/android/signing/boxofficewar.keystore mobile/android/key.properties
             echo "Release signing configured."
+          elif [[ "${GITHUB_REF}" == refs/tags/native-* ]]; then
+            echo "ERROR: Missing ANDROID_KEYSTORE_BASE64 on release tag ${GITHUB_REF_NAME}."
+            exit 1
           else
             echo "No signing secrets provided; building debug-signed verification APK."
           fi
       - name: Build Android release APK
         working-directory: mobile
         run: flutter build apk --release
-      - name: Stage APK artifact
+      - name: Stage APK artifact & print checksum
         shell: bash
         run: |
           mkdir -p dist
@@ -83,7 +86,10 @@ jobs:
           cp mobile/build/app/outputs/flutter-apk/app-release.apk "dist/${APK_NAME}"
           echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
           echo "APP_VER=${VER}" >> "$GITHUB_ENV"
-          ls -lh "dist/${APK_NAME}"
+          ls -la "dist/${APK_NAME}"
+          sha256sum "dist/${APK_NAME}"
+          echo "Genres asset footprint:"
+          du -sb mobile/assets/artwork/genres/ || true
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -98,4 +104,4 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
             --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v${APP_VER})" \
-            --notes "v${APP_VER}: Audience Cohorts & Attention Budgets (12 global markets + 9 Indian language segments), 18-stage Production-Gated Movie Marketing & Trailer Lab, 13 OTT Campaigns, Deterministic Strategic Rival AI w/ Fog-of-War Intel, Multi-Round Talent Negotiations & Conditional Bonus Contracts, Recalibrated Economy + 12W/12M Forecasts, Release-Day Result Screen, Shader TickerMode Battery Optimization, Responsive 320/360/390/412/900px Verification, and 75 passing bow_sim tests. Signed & fully offline."
+            --notes "v${APP_VER}: Hybrid Cinematic ArtworkEngine (13 original key-art plates + 4 graded hybrid variants, 0 MB ML runtime), Persistent CelebrityIdentity & FranchiseEmblem, 14-section OTT Storefront & Rich Title Detail Sheet, Simultaneous Audience Attention Allocation & Persistent OTT Cohorts w/ Post-Finale Churn, Production-Linked Talent Contracts (zero double billing/global backend leakage), Synced Strategic Rival AI, Active Marketing Pacing, Quarterly Corporate Tax, Shader RepaintBoundary/TickerMode/Battery Saver optimizations, and 85 passing bow_sim tests."

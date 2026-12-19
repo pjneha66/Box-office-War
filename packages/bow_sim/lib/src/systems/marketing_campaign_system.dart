@@ -121,6 +121,9 @@ class MarketingCampaignSystem {
       };
       return SimResult.failure('${st.label} requires $needed first.');
     }
+    if (m.phase == ProductionPhase.released && st.id == 'post_release_wom' && !m.inTheaters) {
+      return const SimResult.failure('Post-release WOM push requires an active theatrical run.');
+    }
     if (m.phase == ProductionPhase.released && st.minPhase < 4) {
       return const SimResult.failure('Pre-release campaigns are locked after launch.');
     }
@@ -137,7 +140,7 @@ class MarketingCampaignSystem {
     };
     final cost = SimMath.round2(st.baseCostM * scaleMult);
     final comp = state.companyById(m.ownerCompanyId)!;
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+    if (!state.sandboxMode && comp.cashM < cost) {
       return SimResult.failure('${st.label} requires ${SimMath.formatMoney(cost)}.');
     }
     comp.ledger.spend(TxCategory.marketing, cost, idempotencyKey: 'mstage_${m.id}_${st.id}_$uses');
@@ -157,10 +160,13 @@ class MarketingCampaignSystem {
     }
 
     final rep = SimMath.powSafe(0.66, uses);
-    m.marketing.reach = SimMath.round4(SimMath.clamp(m.marketing.reach + st.reachGain * rep * (1.0 - m.marketing.reach).clamp(0.08, 1.0), 0, 0.99));
-    m.marketing.awareness = SimMath.round4(SimMath.clamp(m.marketing.awareness + st.awarenessGain * rep * (1.0 - m.marketing.awareness).clamp(0.08, 1.0), 0, 0.99));
-    m.marketing.interest = SimMath.round4(SimMath.clamp(m.marketing.interest + st.interestGain * rep * (1.0 - m.marketing.interest).clamp(0.08, 1.0), 0, 0.99));
-    m.marketing.sentiment = SimMath.round4(SimMath.clamp(m.marketing.sentiment + st.sentimentShift * rep, 0.10, 0.98));
+    // Cumulative fatigue & backlash risk if sentiment is weak or stage over-used
+    final fatiguePenalty = (uses >= 2 || m.marketing.sentiment < 0.35) ? 0.72 : 1.0;
+    m.marketing.reach = SimMath.round4(SimMath.clamp(m.marketing.reach + st.reachGain * rep * fatiguePenalty * (1.0 - m.marketing.reach).clamp(0.08, 1.0), 0, 0.99));
+    m.marketing.awareness = SimMath.round4(SimMath.clamp(m.marketing.awareness + st.awarenessGain * rep * fatiguePenalty * (1.0 - m.marketing.awareness).clamp(0.08, 1.0), 0, 0.99));
+    m.marketing.interest = SimMath.round4(SimMath.clamp(m.marketing.interest + st.interestGain * rep * fatiguePenalty * (1.0 - m.marketing.interest).clamp(0.08, 1.0), 0, 0.99));
+    final sentDelta = (uses >= 2 && m.marketing.sentiment < 0.45) ? -0.025 : st.sentimentShift * rep;
+    m.marketing.sentiment = SimMath.round4(SimMath.clamp(m.marketing.sentiment + sentDelta, 0.10, 0.98));
     final advM = SimMath.round2(m.budgetM * 0.07 * st.advanceBoost * (0.6 + m.marketing.interest) * rep);
     m.marketing.advanceBookingsM = SimMath.round2(m.marketing.advanceBookingsM + advM);
     if (m.phase == ProductionPhase.released && st.id == 'post_release_wom') {
@@ -238,8 +244,23 @@ class MarketingCampaignSystem {
     final sat = SimMath.saturate(budgetM, 18.0, 14.0);
     final estReach = SimMath.round4(SimMath.clamp((sat / 36.0) * channelMult * durMult, 0.04, 0.92));
     final awGain = SimMath.round4(SimMath.clamp(estReach * 0.42, 0.02, 0.48));
-    final poolM = mDef?.addressableOttHouseholdsM ?? 220.0;
-    final convMid = SimMath.round4((poolM * estReach * (entityType == 'ott' ? 0.012 : 0.008)).clamp(0.02, 12.0));
+    double poolM;
+    if (mDef != null) {
+      poolM = mDef.addressableOttHouseholdsM;
+    } else if (platformId > 0) {
+      final plat = state.platformById(platformId);
+      final launched = plat?.territories.values.where((t) => t.launched).toList() ?? const [];
+      poolM = launched.isEmpty
+          ? 120.0
+          : launched.fold(0.0, (s, tm) => s + MarketsData.byId(tm.marketId).addressableOttHouseholdsM);
+    } else {
+      poolM = MarketsData.markets.fold(0.0, (s, md) => s + md.addressableOttHouseholdsM) * 0.35;
+    }
+    final overlapCount = state.marketingCampaigns
+        .where((c) => c.active && ((movieId > 0 && c.entityId == movieId) || (platformId > 0 && c.platformId == platformId)))
+        .length;
+    final overlapMult = SimMath.powSafe(0.84, overlapCount);
+    final convMid = SimMath.round4((poolM * estReach * overlapMult * (entityType == 'ott' ? 0.012 : 0.008)).clamp(0.02, 12.0));
     final convLow = SimMath.round4(convMid * 0.52);
     final convHigh = SimMath.round4(convMid * 1.62);
     final cac = convMid > 0.01 ? SimMath.round2(budgetM / convMid) : 999.0;
@@ -313,7 +334,8 @@ class MarketingCampaignSystem {
     // Apply uncertain simulated result (can underperform or beat forecast!)
     final luck = SimMath.clamp(1.0 + state.rng.gauss(stdDev: 0.24), 0.38, 1.65);
     final actualAw = SimMath.round4((fc.expectedAwarenessGain * luck).clamp(0.01, 0.50));
-    final actualConv = SimMath.round4((fc.conversionLowM + (fc.conversionHighM - fc.conversionLowM) * ((luck - 0.35) / 1.30)).clamp(0.0, fc.conversionHighM));
+    var actualConv = SimMath.round4((fc.conversionLowM + (fc.conversionHighM - fc.conversionLowM) * ((luck - 0.35) / 1.30)).clamp(0.0, fc.conversionHighM));
+    var totalSpentM = safeBud;
     var outcome = '';
 
     if (entityType == 'movie') {
@@ -332,22 +354,31 @@ class MarketingCampaignSystem {
     } else {
       final plat = state.platformById(platformId);
       if (plat == null || !plat.active) return const SimResult.failure('Platform missing.');
-      // Real ledger-backed promotional discount cost if promo_pricing / annual_promo / win_back!
+      // Real ledger-backed promotional discount cost (cash-checked & included in spentM/CAC!)
       if (discountPct > 0) {
         final promoCost = SimMath.round2(plat.currentSubRevenueMonthlyM * discountPct * 0.18);
-        if (promoCost > 0.05) {
-          comp.ledger.spend(TxCategory.ottMarketing, promoCost, idempotencyKey: 'camp_disc_$id');
+        if (promoCost > 0.05 && (state.sandboxMode || comp.cashM >= promoCost)) {
+          if (comp.ledger.spend(TxCategory.ottMarketing, promoCost, idempotencyKey: 'camp_disc_$id')) {
+            totalSpentM = SimMath.round2(totalSpentM + promoCost);
+          }
         }
       }
       // Retention / loyalty campaigns lower churn slightly via satisfaction, acquisition adds finite demand!
       if (objective == 'retention' || objective == 'franchise_collection' || objective == 'homepage') {
         plat.satisfaction = SimMath.clamp(plat.satisfaction + 0.045 * luck, 0.15, 0.98);
+        actualConv = 0.0;
         outcome = 'Boosted engagement & satisfaction (${(plat.satisfaction * 100).round()}%) with zero guaranteed sub minting.';
       } else {
         final appliedAdds = SimMath.round4((actualConv * (plat.catalogFreshness * 0.7 + 0.3)).clamp(0.0, 4.5));
+        actualConv = appliedAdds;
         plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + appliedAdds);
-        if (trialDays > 0) plat.currentChurnRateMonthly = SimMath.clamp(plat.currentChurnRateMonthly + 0.008, 0.02, 0.42);
-        outcome = 'Est. +${SimMath.formatMillions(appliedAdds)} trial/acquisition lift (CAC \$${SimMath.round2(safeBud / (appliedAdds <= 0.005 ? 0.01 : appliedAdds)).toStringAsFixed(1)}).';
+        if (trialDays > 0) {
+          plat.subscriberCohorts.postFinaleChurnBoost = SimMath.round4(
+            (plat.subscriberCohorts.postFinaleChurnBoost + 0.008).clamp(0.0, 0.14),
+          );
+        }
+        final cac = appliedAdds > 0.005 ? SimMath.round2(totalSpentM / appliedAdds) : 999.0;
+        outcome = 'Est. +${SimMath.formatMillions(appliedAdds)} trial/acquisition lift (CAC \$${cac.toStringAsFixed(1)}).';
       }
     }
 
@@ -371,13 +402,24 @@ class MarketingCampaignSystem {
       actualReach: SimMath.round4((fc.estimatedReach * luck).clamp(0.02, 0.98)),
       actualAwarenessGain: actualAw,
       actualConversionsM: actualConv,
-      actualCacUsd: actualConv > 0.005 ? SimMath.round2(safeBud / actualConv) : 999.0,
-      spentM: safeBud,
-      active: false,
+      actualCacUsd: actualConv > 0.005 ? SimMath.round2(totalSpentM / actualConv) : 999.0,
+      spentM: totalSpentM,
+      active: durationDays > 0,
       outcomeSummary: outcome,
     );
     state.marketingCampaigns.insert(0, camp);
     if (state.marketingCampaigns.length > 60) state.marketingCampaigns.removeLast();
     return SimResult.success(camp, outcome);
+  }
+
+  /// Advances active marketing campaigns daily so duration/overlap fatigue is real.
+  static void tickDaily(WorldState state) {
+    for (final c in state.marketingCampaigns) {
+      if (!c.active) continue;
+      c.remainingDays = (c.remainingDays - 1).clamp(0, 365);
+      if (c.remainingDays <= 0) {
+        c.active = false;
+      }
+    }
   }
 }

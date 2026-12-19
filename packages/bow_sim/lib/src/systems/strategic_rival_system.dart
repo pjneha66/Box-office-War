@@ -92,22 +92,37 @@ class StrategicRivalSystem {
       final prof = profileFor(state, comp);
 
       // 1. Evolve strategy when distressed or missing share targets (rule-based!)
+      var pivotedThisQuarter = false;
       if (comp.weeksInDistress >= 3 && state.calendar.year > prof.lastPivotYear) {
         prof.archetypeId = 'horror';
+        comp.strategy = RivalStrategy.horrorSpecialist;
+        prof.genreStrengths = const ['horror', 'thriller'];
         prof.riskTolerance = 0.28;
         prof.contentBudgetPct = 0.24;
         prof.lastPivotYear = state.calendar.year;
         prof.nextYearPlan = 'Pivot to disciplined low-budget ROI slate to repair balance sheet.';
         prof.logDecision('Pivoted to low-risk lean slate (${state.calendar.year}).');
+        pivotedThisQuarter = true;
       }
 
-      // 2. Release-date shift / counterprogramming when player clashes with rival's tentpole
-      if (playerMoviesSoon.isNotEmpty) {
+      // 2. Release-date shift / counterprogramming when ANY larger film clashes with overlapping markets
+      final activeUpcoming = state.movies
+          .where((m) =>
+              m.ownerCompanyId != comp.id &&
+              m.plannedReleaseDay > today &&
+              m.plannedReleaseDay <= today + 45 &&
+              m.phase != ProductionPhase.cancelled)
+          .toList();
+      final clashPool = playerMoviesSoon.isNotEmpty ? [...playerMoviesSoon, ...activeUpcoming] : activeUpcoming;
+      if (clashPool.isNotEmpty) {
         for (final rm in state.movies.where((m) => m.ownerCompanyId == comp.id && m.phase == ProductionPhase.ready && m.plannedReleaseDay > today)) {
-          final clash = playerMoviesSoon.where((pm) => (pm.plannedReleaseDay - rm.plannedReleaseDay).abs() <= 4 && pm.budgetM >= rm.budgetM * 1.15).toList();
+          final clash = clashPool.where((pm) =>
+              (pm.plannedReleaseDay - rm.plannedReleaseDay).abs() <= 4 &&
+              pm.budgetM >= rm.budgetM * 1.15 &&
+              pm.targetMarkets.any((mk) => rm.targetMarkets.contains(mk))).toList();
           if (clash.isNotEmpty && comp.cashM > 20) {
             final newDay = state.calendar.nextFridayOnOrAfter(rm.plannedReleaseDay + 14);
-            BoxOfficeSystem.scheduleRelease(
+            final moveRes = BoxOfficeSystem.scheduleRelease(
               state,
               movieId: rm.id,
               releaseDay: newDay,
@@ -116,13 +131,17 @@ class StrategicRivalSystem {
               targetMarkets: rm.targetMarkets,
               plfEnabled: rm.plfEnabled,
             );
-            prof.logDecision('Shifted "${rm.title}" +2w away from "${clash.first.title}" clash.');
-            break;
+            if (moveRes.ok) {
+              prof.logDecision('Shifted "${rm.title}" +2w away from "${clash.first.title}" clash.');
+              break;
+            }
           }
           // Financially justified marketing push when defending opening weekend!
           if (rm.plannedReleaseDay - today <= 21 && comp.cashM > 45 && rm.marketing.awareness < 0.55) {
-            MarketingCampaignSystem.runGatedStage(state, movieId: rm.id, stageId: 'digital_ads');
-            prof.logDecision('Escalated digital ads on "${rm.title}" against rival window.');
+            final mktRes = MarketingCampaignSystem.runGatedStage(state, movieId: rm.id, stageId: 'digital_ads');
+            if (mktRes.ok) {
+              prof.logDecision('Escalated digital ads on "${rm.title}" against rival window.');
+            }
           }
         }
       }
@@ -139,28 +158,34 @@ class StrategicRivalSystem {
             plat.currentChurnRateMonthly > 0.055 &&
             comp.cashM > 35) {
           final nextPx = SimMath.round2((myStd.first.monthlyPriceUsd - 0.75).clamp(4.99, 24.99));
-          OttSystem.configurePlan(state, platformId: plat.id, planType: SubscriptionPlanType.standard, active: true, monthlyPriceUsd: nextPx);
-          prof.logDecision('Cut Standard price to \$${nextPx.toStringAsFixed(2)} matching price pressure.');
+          final pxRes = OttSystem.configurePlan(state, platformId: plat.id, planType: SubscriptionPlanType.standard, active: true, monthlyPriceUsd: nextPx);
+          if (pxRes.ok) {
+            prof.logDecision('Cut Standard price to \$${nextPx.toStringAsFixed(2)} matching price pressure.');
+          }
         }
 
-        // Expand into underserved high-growth markets if flush with cash
+        // Expand into highest-growth unlaunched markets (contests player markets too!)
         if (comp.cashM > 140 && plat.currentOperatingProfitMonthlyM >= 0) {
           final missing = MarketsData.markets
               .where((m) => !(plat.territories[m.id]?.launched ?? false))
               .toList()
             ..sort((a, b) => b.growthRateAnnual.compareTo(a.growthRateAnnual));
-          if (missing.isNotEmpty && !(playerPlat.territories[missing.first.id]?.launched ?? false)) {
-            OttSystem.launchMarket(state, platformId: plat.id, marketId: missing.first.id, priceIndex: missing.first.affordabilityIndex);
-            prof.logDecision('Entered underserved ${missing.first.shortName} streaming market.');
+          if (missing.isNotEmpty) {
+            final launchRes = OttSystem.launchMarket(state, platformId: plat.id, marketId: missing.first.id, priceIndex: missing.first.affordabilityIndex);
+            if (launchRes.ok) {
+              prof.logDecision('Entered ${missing.first.shortName} streaming market.');
+            }
           }
         }
       }
 
-      // 4. Refresh deterministic next-year business plan
-      final gName = ContentData.genre(prof.genreStrengths.first).name;
-      prof.nextYearPlan = comp.cashM < 30
-          ? 'Preserve liquidity, draw low-risk debt only if needed, hold greenlights.'
-          : 'Target ${(prof.targetMarketShareBo * 100).round()}% BO share via $gName releases; defend ${MarketsData.byId(comp.homeMarketId).shortName}.';
+      // 4. Refresh deterministic next-year business plan (preserve pivot message!)
+      if (!pivotedThisQuarter) {
+        final gName = ContentData.genre(prof.genreStrengths.first).name;
+        prof.nextYearPlan = comp.cashM < 30
+            ? 'Preserve liquidity, draw low-risk debt only if needed, hold greenlights.'
+            : 'Target ${(prof.targetMarketShareBo * 100).round()}% BO share via $gName releases; defend ${MarketsData.byId(comp.homeMarketId).shortName}.';
+      }
     }
   }
 

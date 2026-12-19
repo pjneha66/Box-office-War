@@ -67,6 +67,8 @@ enum TxCategory {
   acquisition('acquisition', BusinessDivision.corporate, true),
   divestiture('divestiture', BusinessDivision.corporate, true),
   amortization('amortization', BusinessDivision.corporate, false),
+  corporateTax('corporate_tax', BusinessDivision.corporate, false),
+  talentResiduals('talent_residuals', BusinessDivision.movie, false),
   restructuring('restructuring', BusinessDivision.corporate, true),
   otherOperating('other_operating', BusinessDivision.corporate, false),
 

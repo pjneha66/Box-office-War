@@ -1,5 +1,9 @@
-/// Dual cinematic editorial themes (Dark & Light) with clear hierarchy,
-/// high-contrast typography, and reduced-motion support.
+/// Premium Cinematic Design System (v52.1).
+///
+/// Deep charcoal studio dark theme + refined editorial light theme, restrained
+/// gold / cinema-blue / ember accents, high-contrast readable typography with
+/// tabular numerals for statistics, and clean surface layering (fewer noisy
+/// heavy borders).
 library;
 
 import 'package:flutter/material.dart';
@@ -28,43 +32,45 @@ class BowColors extends ThemeExtension<BowColors> {
   final Color line;
   final Color text;
   final Color muted;
-  final Color accent; // Movie/theatrical ember
-  final Color ottAccent; // OTT streaming teal/indigo
+  final Color accent;
+  final Color ottAccent;
   final Color gold;
   final Color good;
   final Color warn;
   final Color bad;
   final bool isDark;
 
+  /// Deep charcoal cinematic dark palette (Apple TV+ / Criterion / studio screening room).
   static const dark = BowColors(
-    bg: Color(0xFF0B0908),
-    surface: Color(0xFF161210),
-    surfaceAlt: Color(0xFF211A16),
-    line: Color(0xFF342922),
-    text: Color(0xFFF4ECE0),
-    muted: Color(0xFFA89886),
-    accent: Color(0xFFE8663F),
-    ottAccent: Color(0xFF3FA9F5),
-    gold: Color(0xFFD9A952),
-    good: Color(0xFF52B788),
-    warn: Color(0xFFE9A84C),
-    bad: Color(0xFFE05A5A),
+    bg: Color(0xFF0A0A0E),
+    surface: Color(0xFF13141B),
+    surfaceAlt: Color(0xFF1C1E27),
+    line: Color(0xFF282B36),
+    text: Color(0xFFF3F0E9),
+    muted: Color(0xFF9EA2B0),
+    accent: Color(0xFFE56742),
+    ottAccent: Color(0xFF4CA6FF),
+    gold: Color(0xFFD8B064),
+    good: Color(0xFF4BC088),
+    warn: Color(0xFFEBB04E),
+    bad: Color(0xFFE55B61),
     isDark: true,
   );
 
+  /// Refined editorial light palette (trade magazine print edition).
   static const light = BowColors(
-    bg: Color(0xFFF6F1E9),
+    bg: Color(0xFFF4F1EC),
     surface: Color(0xFFFFFFFF),
-    surfaceAlt: Color(0xFFECE4D7),
-    line: Color(0xFFD5C8B5),
-    text: Color(0xFF1E1712),
-    muted: Color(0xFF6B5D4E),
-    accent: Color(0xFFC84620),
-    ottAccent: Color(0xFF116DB2),
-    gold: Color(0xFF9F6E16),
-    good: Color(0xFF237B54),
-    warn: Color(0xFF9E620D),
-    bad: Color(0xFFB72F2F),
+    surfaceAlt: Color(0xFFEAE5DC),
+    line: Color(0xFFD4CCC0),
+    text: Color(0xFF181920),
+    muted: Color(0xFF606472),
+    accent: Color(0xFFC44624),
+    ottAccent: Color(0xFF1468B5),
+    gold: Color(0xFF9A6B16),
+    good: Color(0xFF1E7E53),
+    warn: Color(0xFF9C5F0B),
+    bad: Color(0xFFB72D32),
     isDark: false,
   );
 
@@ -146,15 +152,28 @@ ThemeData buildAppTheme(BowColors c) {
     extensions: [c],
     dividerColor: c.line,
   );
+  const tabular = [FontFeature.tabularFigures()];
   return base.copyWith(
     textTheme: base.textTheme.apply(bodyColor: c.text, displayColor: c.text).copyWith(
-      headlineSmall: TextStyle(fontFamily: 'serif', fontSize: 22, fontWeight: FontWeight.w700, color: c.text),
-      titleLarge: TextStyle(fontFamily: 'serif', fontSize: 18, fontWeight: FontWeight.w700, color: c.text),
+      headlineSmall: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, letterSpacing: -0.3, color: c.text),
+      titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.2, color: c.text),
       titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: c.text),
-      bodyMedium: TextStyle(fontSize: 13.5, height: 1.38, color: c.text),
-      bodySmall: TextStyle(fontSize: 12, height: 1.35, color: c.muted),
-      labelMedium: TextStyle(fontFamily: 'monospace', fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: c.muted),
-      labelSmall: TextStyle(fontFamily: 'monospace', fontSize: 9.5, fontWeight: FontWeight.w600, letterSpacing: 0.6, color: c.muted),
+      bodyMedium: TextStyle(fontSize: 13.5, height: 1.4, color: c.text, fontFeatures: tabular),
+      bodySmall: TextStyle(fontSize: 12.2, height: 1.35, color: c.muted, fontFeatures: tabular),
+      labelMedium: TextStyle(fontSize: 11.0, fontWeight: FontWeight.w700, letterSpacing: 0.45, color: c.muted, fontFeatures: tabular),
+      labelSmall: TextStyle(fontSize: 10.2, fontWeight: FontWeight.w600, letterSpacing: 0.35, color: c.muted, fontFeatures: tabular),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: c.surfaceAlt,
+      selectedColor: c.accent.withValues(alpha: 0.22),
+      side: BorderSide(color: c.line.withValues(alpha: 0.65), width: 0.7),
+      labelStyle: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.text),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -162,7 +181,7 @@ ThemeData buildAppTheme(BowColors c) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.line)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.line)),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.accent, width: 1.5)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c.accent, width: 1.4)),
     ),
   );
 }

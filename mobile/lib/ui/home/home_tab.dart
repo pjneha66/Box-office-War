@@ -455,7 +455,11 @@ class _HomeTabState extends State<HomeTab> {
             PanelCard(
               child: Row(
                 children: [
-                  CompanyLogoMark(name: rm.headline, id: rm.sourceEntityId, size: 32),
+                  CompanyLogoMark(
+                    name: w.companyById(rm.sourceEntityId)?.name ?? rm.headline,
+                    id: rm.sourceEntityId,
+                    size: 34,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

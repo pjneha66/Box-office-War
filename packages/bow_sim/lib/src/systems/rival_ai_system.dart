@@ -15,7 +15,7 @@ import 'content_lifecycle_system.dart';
 import 'finance_system.dart';
 import 'gameplay_systems.dart';
 import 'ma_system.dart';
-import 'marketing_system.dart';
+import 'marketing_campaign_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
 import 'rights_system.dart';
@@ -35,27 +35,27 @@ class RivalAiSystem {
         continue;
       }
 
-      // 1. Movie slate decision
+      // 1. Movie slate decision (follows live RivalStrategyProfile!)
+      final prof = StrategicRivalSystem.profileFor(state, comp);
       final activeMovies = state.movies
           .where((m) => m.ownerCompanyId == comp.id &&
               (m.phase == ProductionPhase.preProduction ||
                   m.phase == ProductionPhase.shooting ||
                   m.phase == ProductionPhase.postProduction))
           .length;
-      final desiredSlate = comp.strategy == RivalStrategy.blockbuster ||
-              comp.strategy == RivalStrategy.family
+      final desiredSlate = prof.archetypeId == 'blockbuster' || prof.archetypeId == 'family' || prof.archetypeId == 'franchise'
           ? 2
-          : (comp.kind == CompanyKind.streamer ? 1 : 2);
-      if (activeMovies < desiredSlate && comp.cashM > 45 && state.rng.chance(0.18 + comp.aggression * 0.14)) {
+          : (comp.kind == CompanyKind.streamer ? 1 : (prof.archetypeId == 'horror' ? 2 : 1));
+      if (activeMovies < desiredSlate && comp.cashM > 45 && state.rng.chance(0.16 + prof.riskTolerance * 0.16)) {
         _aiGreenlightMovie(state, comp);
       }
 
-      // 2. Date ready movies & run light marketing
+      // 2. Date ready movies & run production-gated marketing (player parity!)
       for (final m in state.movies.where((x) => x.ownerCompanyId == comp.id && x.phase == ProductionPhase.ready && x.plannedReleaseDay <= 0)) {
         final targetDay = state.calendar.nextFridayOnOrAfter(today + state.rng.rangeInt(18, 49));
         if (comp.cashM > 14) {
-          MarketingSystem.runCampaignAction(state, movieId: m.id, actionId: 'trailer');
-          MarketingSystem.runCampaignAction(state, movieId: m.id, actionId: 'social_campaign');
+          MarketingCampaignSystem.runGatedStage(state, movieId: m.id, stageId: 'trailer');
+          MarketingCampaignSystem.runGatedStage(state, movieId: m.id, stageId: 'social_campaign');
         }
         final isStreamerOnly = comp.kind == CompanyKind.streamer && state.rng.chance(0.45);
         BoxOfficeSystem.scheduleRelease(
@@ -221,12 +221,19 @@ class RivalAiSystem {
         }
       }
 
-      // 6. Pivot strategy & executive leadership when distressed!
+      // 6. Pivot strategy & executive leadership when distressed (single source of truth!)
       if (comp.weeksInDistress >= 3 && state.rng.chance(0.25)) {
         comp.leadershipName = '${state.rng.pick(NamePools.firstNames)} ${state.rng.pick(NamePools.lastNames)}';
         comp.leadershipTenureYears = 0;
         comp.strategyChangesCount++;
         comp.strategy = RivalStrategy.horrorSpecialist; // Pivot to leaner ROI model!
+        prof.archetypeId = 'horror';
+        prof.genreStrengths = const ['horror', 'thriller'];
+        prof.riskTolerance = 0.28;
+        prof.contentBudgetPct = 0.24;
+        prof.lastPivotYear = state.calendar.year;
+        prof.nextYearPlan = 'Lean horror/thriller ROI slate under new CEO ${comp.leadershipName}.';
+        prof.logDecision('New CEO ${comp.leadershipName} pivoted to lean horror/thriller slate.');
         state.emitNews(
           category: NewsCategory.financialCrisis,
           headline: '${comp.name} replaces CEO, shifts to lean slate',
@@ -294,10 +301,11 @@ class RivalAiSystem {
     final genre = prof.genreStrengths.contains(hotGenre)
         ? hotGenre
         : prof.genreStrengths[state.calendar.weekIndex % prof.genreStrengths.length];
-    final scale = switch (comp.strategy) {
-      RivalStrategy.horrorSpecialist => MovieScale.indie,
-      RivalStrategy.prestige => MovieScale.indie,
-      RivalStrategy.blockbuster => comp.cashM > 220 ? MovieScale.event : MovieScale.mid,
+    final scale = switch (prof.archetypeId) {
+      'horror' => MovieScale.indie,
+      'prestige' => MovieScale.indie,
+      'blockbuster' => comp.cashM > 220 ? MovieScale.event : MovieScale.mid,
+      'franchise' => comp.cashM > 200 ? MovieScale.event : MovieScale.mid,
       _ => comp.cashM > 140 ? MovieScale.mid : MovieScale.indie,
     };
     final sDef = ContentData.scaleDef(scale);

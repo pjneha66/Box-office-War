@@ -82,6 +82,10 @@ class FinanceSystem {
     final activeBonds = comp.bonds.where((b) => !b.redeemed).length;
     if (activeBonds >= 5) return const SimResult.failure('Maximum 5 active bond series reached.');
     final face = SimMath.round2(faceValueM.clamp(10.0, 600.0));
+    if (!state.sandboxMode && comp.totalDebtM + face > comp.creditLimitM * 1.25) {
+      return SimResult.failure(
+          'Credit limit (${SimMath.formatMoney(comp.creditLimitM)}) prevents issuing ${SimMath.formatMoney(face)} bond.');
+    }
     if (comp.creditRating == 'CCC' || comp.creditRating == 'D') {
       return const SimResult.failure('Bond market closed to CCC/D rated issuers.');
     }
@@ -195,18 +199,23 @@ class FinanceSystem {
       final oh = SimMath.round2(comp.weeklyOverheadM * state.difficulty.costMult);
       comp.ledger.spend(TxCategory.overhead, oh, idempotencyKey: 'oh_${comp.id}_w$wIdx');
 
-      // 1b. Realistic back-catalog residual & syndication annuity from owned library
-      // (recalibrated in v52: no effortless runaway wealth on 25–50yr runs!)
+      // 1b. Modest back-catalog residual & syndication annuity (net of 12% guild/talent residuals!)
       final libVal = state.titles
           .where((t) => t.ownerCompanyId == comp.id)
           .fold(0.0, (s, t) => s + t.catalogValueM);
       if (libVal > 0.5) {
         final annuity = SimMath.round2(
-          (libVal * 0.00095 / state.difficulty.costMult).clamp(0.04, 3.2),
+          (libVal * 0.00028 / state.difficulty.costMult).clamp(0.02, 0.95),
         );
-        comp.ledger.earn(TxCategory.syndication, annuity, idempotencyKey: 'lib_${comp.id}_w$wIdx');
+        if (comp.ledger.earn(TxCategory.syndication, annuity, idempotencyKey: 'lib_${comp.id}_w$wIdx')) {
+          final residuals = SimMath.round2(annuity * 0.12);
+          if (residuals > 0.005) {
+            comp.ledger.spend(TxCategory.talentResiduals, residuals, idempotencyKey: 'res_${comp.id}_w$wIdx');
+          }
+        }
       }
 
+      var distressedThisWeek = false;
       // 2. Loan interest paid cleanly in cash (NOT added onto principal!)
       for (final loan in comp.loans) {
         if (loan.isRepaid) continue;
@@ -223,7 +232,10 @@ class FinanceSystem {
             // Forced refinancing at +2.5% penalty APR + distress tick!
             loan.annualRate = SimMath.clamp(loan.annualRate + 0.025, 0.05, 0.24);
             loan.maturityDay = day + 365;
-            comp.weeksInDistress++;
+            if (!distressedThisWeek) {
+              comp.weeksInDistress++;
+              distressedThisWeek = true;
+            }
           }
         }
       }
@@ -271,7 +283,7 @@ class FinanceSystem {
       }
       final netDebt = comp.totalDebtM - comp.cashM;
       if (netDebt > comp.creditLimitM * 1.25) {
-        comp.weeksInDistress++;
+        if (!distressedThisWeek) comp.weeksInDistress++;
         if (comp.weeksInDistress == 4 && comp.isPlayer) {
           state.emitNews(
             category: NewsCategory.financialCrisis,
@@ -300,6 +312,26 @@ class FinanceSystem {
         }
       } else {
         comp.weeksInDistress = 0;
+      }
+    }
+  }
+
+  /// Quarterly corporate income tax booked cleanly via the central ledger.
+  /// Taxes only positive quarterly operating profit (losses owe zero tax).
+  static void tickQuarterly(WorldState state) {
+    final qKey = '${state.calendar.year}_q${state.calendar.current.quarter}';
+    for (final comp in state.companies) {
+      if (!comp.isActive) continue;
+      final qNet = comp.ledger.currentQuarterOperatingNet;
+      if (qNet > 2.0) {
+        final tax = SimMath.round2(qNet * 0.18);
+        if (tax > 0.05) {
+          comp.ledger.spend(
+            TxCategory.corporateTax,
+            tax,
+            idempotencyKey: 'ctax_${comp.id}_$qKey',
+          );
+        }
       }
     }
   }
@@ -442,11 +474,22 @@ class FinanceSystem {
     var totalDebt = 0.0;
     var minDown = cashDown;
     final pts = <ForecastPeriodPoint>[];
+    final baseDay = state.calendar.dayIndex;
 
     for (var i = 1; i <= 12; i++) {
+      final winStart = monthly ? baseDay + (((i - 1) * 365) ~/ 12) : baseDay + (i - 1) * 7;
+      final winEnd = monthly ? baseDay + ((i * 365) ~/ 12) : baseDay + i * 7;
+      final maturingPrincipal = comp.loans
+              .where((l) => !l.isRepaid && l.maturityDay > winStart && l.maturityDay <= winEnd)
+              .fold(0.0, (s, l) => s + l.balanceM) +
+          comp.bonds
+              .where((b) => !b.redeemed && b.maturityDay > winStart && b.maturityDay <= winEnd)
+              .fold(0.0, (s, b) => s + b.faceValueM);
+      final debtThisPeriod = SimMath.round2(debtIntPer + maturingPrincipal);
+
       final decay = SimMath.powSafe(monthly ? 0.58 : 0.78, i - 1);
       final prodThis = i <= (monthly ? 4 : 8) ? prodPer : 0.0;
-      final firm = SimMath.round2(ohPer + debtIntPer + prodThis + licPer + mktPer + (ottCostBase * 0.65));
+      final firm = SimMath.round2(ohPer + debtThisPeriod + prodThis + licPer + mktPer + (ottCostBase * 0.65));
       final thLow = SimMath.round2(thRun * decay * 0.55);
       final thHigh = SimMath.round2(thRun * decay * 1.45);
       final ottLow = SimMath.round2(ottBase * 0.80);
@@ -457,14 +500,14 @@ class FinanceSystem {
       cashDown = SimMath.round2(cashDown + thLow + ottLow - firm * 1.08);
       if (cashDown < minDown) minDown = cashDown;
       totalFirm += firm;
-      totalDebt += debtIntPer;
+      totalDebt += debtThisPeriod;
 
       pts.add(ForecastPeriodPoint(
         label: monthly ? 'M+$i' : 'W+$i',
         cashBaseM: cashBase,
         cashDownsideM: cashDown,
         firmCommitmentsM: firm,
-        debtRepaymentsM: debtIntPer,
+        debtRepaymentsM: debtThisPeriod,
         licensingObligationsM: licPer,
         marketingObligationsM: mktPer,
         theatricalLowM: thLow,

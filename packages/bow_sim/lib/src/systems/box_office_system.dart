@@ -258,10 +258,9 @@ class BoxOfficeSystem {
       }
     }
 
-    // Capitalize production cost onto balance sheet for amortization (36 months)
-    if (m.totalCostM > 0) {
+    // Capitalize production cost basis (EXCLUDING already-expensed marketing!)
+    if (m.productionCostBasisM > 0) {
       comp.contentAssets.add(
-        // Handled cleanly through FinanceSystem capitalization
         _makeCapAsset(m),
       );
     }
@@ -345,11 +344,12 @@ class BoxOfficeSystem {
   }
 
   static CapitalizedContentAsset _makeCapAsset(MovieEntity m) {
+    final basis = m.productionCostBasisM.clamp(0.1, 2000.0);
     return CapitalizedContentAsset(
       contentId: m.id,
       title: m.title,
-      originalCostM: m.totalCostM.clamp(0.1, 2000.0),
-      remainingBookValueM: m.totalCostM.clamp(0.1, 2000.0),
+      originalCostM: basis,
+      remainingBookValueM: basis,
       amortizationMonthsTotal: 36,
       monthsElapsed: 0,
     );
@@ -371,6 +371,12 @@ class BoxOfficeSystem {
           (m.openingWeekendGrossM > 0 ? 1.0 : 1.15);
     }
 
+    // PASS 1: Compute raw daily demand per (movie, marketId) using PERSISTED
+    // cached cohort decision (never resets to 1.0 on days 1..6!) and collect
+    // requested viewing hours per market for SIMULTANEOUS attention allocation.
+    final pendingEntries = <String, List<({MovieEntity movie, MarketBoxOfficeRun run, bool isHome, DailyBoxOfficeResult res, double reqHoursM})>>{};
+    final marketReqTotal = <String, double>{};
+
     for (final m in activeMovies) {
       final comp = state.companyById(m.ownerCompanyId);
       if (comp == null || !comp.isActive) {
@@ -386,11 +392,6 @@ class BoxOfficeSystem {
       final franchise = state.franchiseById(m.franchiseId);
       final franchiseMult = franchise?.boxOfficeMultiplier ?? 1.0;
 
-      var dayGrossTotal = 0.0;
-      var dayScreensTotal = 0;
-      var occSum = 0.0;
-      var activeMarketCount = 0;
-
       m.marketRuns.forEach((marketId, run) {
         if (!run.active || run.screens <= 0) return;
         final mDef = MarketsData.byId(marketId);
@@ -399,7 +400,6 @@ class BoxOfficeSystem {
         if (marketId == 'india') {
           final regional = MarketsData.indiaLanguageById(m.language);
           if (regional != null) {
-            // Pan-India dubbed release captures multiple language belts!
             final dubMatchCount = m.postProduction.dubbingLanguages
                 .where((l) => MarketsData.indiaLanguageById(l) != null)
                 .length;
@@ -417,7 +417,6 @@ class BoxOfficeSystem {
               : (m.postProduction.dubbingLanguages.length >= 3 ? 0.80 : 0.56);
         }
 
-        // Real per-market competition weighted by rivals' remaining holdover freshness
         final marketRivalWeights = <double>[];
         for (final other in activeMovies) {
           if (other.id == m.id) continue;
@@ -431,24 +430,33 @@ class BoxOfficeSystem {
           marketRivalWeights,
         );
 
-        final cohortMult = (run.daysOut % 7 == 0)
-            ? AudienceCohortSystem.evaluateMovieDecision(
-                state,
-                marketId: marketId,
-                genreId: m.genreId,
-                language: m.language,
-                qualityScore: m.qualityOverall,
-                criticScore: m.criticScore,
-                ticketPriceUsd: run.ticketPrice,
-                starPowerSum: starPower,
-                awareness: m.marketing.awareness,
-                franchiseMult: franchiseMult,
-                strategy: m.releaseStrategy,
-                theatricalWindowDays: m.theatricalWindowDays,
-                dubbingLanguages: m.postProduction.dubbingLanguages,
-                competingMoviesCount: marketRivalWeights.length.toDouble(),
-              ).theaterAffinityMult
-            : 1.0;
+        // Refresh weekly AND persist onto MarketBoxOfficeRun so days 1..6 reuse it!
+        if (run.lastCohortRefreshDay < 0 || today - run.lastCohortRefreshDay >= 7) {
+          final dec = AudienceCohortSystem.evaluateMovieDecision(
+            state,
+            marketId: marketId,
+            genreId: m.genreId,
+            language: m.language,
+            qualityScore: m.qualityOverall,
+            criticScore: m.criticScore,
+            ticketPriceUsd: run.ticketPrice,
+            starPowerSum: starPower,
+            awareness: m.marketing.awareness,
+            franchiseMult: franchiseMult,
+            strategy: m.releaseStrategy,
+            theatricalWindowDays: m.theatricalWindowDays,
+            dubbingLanguages: m.postProduction.dubbingLanguages,
+            competingMoviesCount: marketRivalWeights.length.toDouble(),
+          );
+          final shareFactor = SimMath.clamp(dec.watchTheaterPct / 0.36, 0.58, 1.38);
+          run.lastCohortMult = SimMath.round4(SimMath.clamp(dec.theaterAffinityMult * 0.65 + shareFactor * 0.35, 0.50, 1.48));
+          run.lastWatchTheaterPct = dec.watchTheaterPct;
+          run.lastWaitStreamingPct = dec.waitStreamingPct;
+          run.lastBuyPvodPct = dec.buyPvodPct;
+          run.lastCohortRefreshDay = today;
+        }
+        final cohortMult = run.lastCohortMult;
+
         final res = BoxOfficeRules.computeDaily(DailyMarketDemandInput(
           screens: run.screens,
           plfScreens: run.plfScreens,
@@ -484,38 +492,69 @@ class BoxOfficeSystem {
           marketDailySeatCap: mDef.dailySeatCapacity * 0.35,
         ));
 
-        // Track finite monthly entertainment attention consumed in marketId
-        AudienceCohortSystem.consumeAttentionHours(state, marketId, res.ticketsSoldM * 2.1);
+        final reqHoursM = res.ticketsSoldM * 2.1;
+        pendingEntries.putIfAbsent(marketId, () => []).add((
+          movie: m,
+          run: run,
+          isHome: isHome,
+          res: res,
+          reqHoursM: reqHoursM,
+        ));
+        marketReqTotal[marketId] = (marketReqTotal[marketId] ?? 0.0) + reqHoursM;
+      });
+      if (gDef.id.isEmpty) continue;
+    }
 
-        // Update market totals (distinguishing GROSS vs STUDIO RENTAL vs EXHIBITION!)
-        run.lastDayGrossM = res.grossM;
-        run.avgOccupancy = res.occupancy;
-        run.totalGrossM = SimMath.round4(run.totalGrossM + res.grossM);
-        run.exhibitionIncomeM = SimMath.round4(run.exhibitionIncomeM + res.exhibitionIncomeM);
-        m.exhibitionIncomeM = SimMath.round4(m.exhibitionIncomeM + res.exhibitionIncomeM);
+    // PASS 2: Simultaneously allocate each market's finite monthly attention
+    // pool across ALL competing films — throttling tickets, occupancy, gross,
+    // studio rental, and exhibition income proportionally when capped!
+    final dayGrossByMovie = <int, double>{};
+    final dayScreensByMovie = <int, int>{};
+    final occSumByMovie = <int, double>{};
+    final marketCountByMovie = <int, int>{};
 
-        if (run.daysOut == 0) run.openingDayGrossM = res.grossM;
+    pendingEntries.forEach((marketId, entries) {
+      final totalReq = marketReqTotal[marketId] ?? 0.0;
+      final remaining = AudienceCohortSystem.remainingAttentionHours(state, marketId);
+      final attnScale = totalReq > 0.0001 ? SimMath.clamp(remaining / totalReq, 0.0, 1.0) : 1.0;
+      final consumed = totalReq * attnScale;
+      AudienceCohortSystem.consumeAttentionHours(state, marketId, consumed);
+
+      final mDef = MarketsData.byId(marketId);
+      for (final e in entries) {
+        final m = e.movie;
+        final run = e.run;
+        final comp = state.companyById(m.ownerCompanyId)!;
+        final grossM = SimMath.round4(e.res.grossM * attnScale);
+        final occupancy = SimMath.round4(SimMath.clamp(e.res.occupancy * attnScale, 0.0, 1.0));
+        final exhibitionM = SimMath.round4(e.res.exhibitionIncomeM * attnScale);
+        final studioRentalM = SimMath.round4(e.res.studioRentalM * attnScale);
+
+        run.lastDayGrossM = grossM;
+        run.avgOccupancy = occupancy;
+        run.totalGrossM = SimMath.round4(run.totalGrossM + grossM);
+        run.exhibitionIncomeM = SimMath.round4(run.exhibitionIncomeM + exhibitionM);
+        m.exhibitionIncomeM = SimMath.round4(m.exhibitionIncomeM + exhibitionM);
+
+        if (run.daysOut == 0) run.openingDayGrossM = grossM;
         if (date.isWeekend) {
-          run.currentWeekendAccumM = SimMath.round4(run.currentWeekendAccumM + res.grossM);
+          run.currentWeekendAccumM = SimMath.round4(run.currentWeekendAccumM + grossM);
         }
 
-        if (isHome) {
-          m.domesticGrossM = SimMath.round4(m.domesticGrossM + res.grossM);
+        if (e.isHome) {
+          m.domesticGrossM = SimMath.round4(m.domesticGrossM + grossM);
         } else {
-          // BUG FIX vs v49: Presales NEVER zero actual international gross!
-          // Buyers keep intl rental income while world gross remains factual.
-          m.intlGrossM = SimMath.round4(m.intlGrossM + res.grossM);
+          m.intlGrossM = SimMath.round4(m.intlGrossM + grossM);
         }
 
-        // Credit studio rentals ONLY if not presold off! Recoup MG advance before paying excess cash.
-        if (!run.presoldOff && res.studioRentalM > 0) {
-          final netRental = SimMath.round4(res.studioRentalM * (1.0 - m.coProdShare));
+        if (!run.presoldOff && studioRentalM > 0) {
+          final netRental = SimMath.round4(studioRentalM * (1.0 - m.coProdShare));
           final prevTotal = m.studioRentalsTotalM;
           final nextTotal = SimMath.round4(prevTotal + netRental);
           final cashPayable = (nextTotal - (prevTotal > m.minimumGuaranteeM ? prevTotal : m.minimumGuaranteeM))
               .clamp(0.0, netRental);
           if (cashPayable > 0) {
-            final cat = isHome ? TxCategory.theatricalDomestic : TxCategory.theatricalIntl;
+            final cat = e.isHome ? TxCategory.theatricalDomestic : TxCategory.theatricalIntl;
             comp.ledger.earn(
               cat,
               cashPayable,
@@ -527,7 +566,6 @@ class BoxOfficeSystem {
           m.distributorEarningsM = SimMath.round4(m.distributorEarningsM + netRental);
         }
 
-        // Dynamic weekly screen expansion / contraction on Sunday close
         if (date.isEndOfWeek) {
           if (run.openingWeekendGrossM <= 0 && run.currentWeekendAccumM > 0) {
             run.openingWeekendGrossM = run.currentWeekendAccumM;
@@ -552,16 +590,25 @@ class BoxOfficeSystem {
         }
 
         run.daysOut++;
-        dayGrossTotal += res.grossM;
-        dayScreensTotal += run.screens;
-        occSum += res.occupancy;
-        activeMarketCount++;
-      });
+        dayGrossByMovie[m.id] = (dayGrossByMovie[m.id] ?? 0.0) + grossM;
+        dayScreensByMovie[m.id] = (dayScreensByMovie[m.id] ?? 0) + run.screens;
+        occSumByMovie[m.id] = (occSumByMovie[m.id] ?? 0.0) + occupancy;
+        marketCountByMovie[m.id] = (marketCountByMovie[m.id] ?? 0) + 1;
+      }
+    });
+
+    for (final m in activeMovies) {
+      final comp = state.companyById(m.ownerCompanyId);
+      if (comp == null || !comp.isActive) continue;
+      final dayGrossTotal = dayGrossByMovie[m.id] ?? 0.0;
+      final dayScreensTotal = dayScreensByMovie[m.id] ?? 0;
+      final occSum = occSumByMovie[m.id] ?? 0.0;
+      final activeMarketCount = marketCountByMovie[m.id] ?? 0;
 
       comp.ytdBoxOfficeM = SimMath.round2(comp.ytdBoxOfficeM + dayGrossTotal);
       comp.lifetimeBoxOfficeM = SimMath.round2(comp.lifetimeBoxOfficeM + dayGrossTotal);
 
-      if (m.openingDayGrossM <= 0) m.openingDayGrossM = SimMath.round2(dayGrossTotal);
+      if (m.openingDayGrossM <= 0 && dayGrossTotal > 0) m.openingDayGrossM = SimMath.round2(dayGrossTotal);
       RecordTracker.checkMovie(state, m);
       if (date.isEndOfWeek) {
         final wkSum = m.marketRuns.values.fold(0.0, (s, r) => s + r.lastWeekendGrossM);
@@ -582,7 +629,6 @@ class BoxOfficeSystem {
         if (homeRun != null) m.lastWeekendDropPct = homeRun.lastDayDropPct;
       }
 
-      // Bounded daily history (first 60 days + weekly points after)
       if (m.dailyHistory.length < 120) {
         m.dailyHistory.add(DailyGrossPoint(
           dayIndex: today,
@@ -592,13 +638,9 @@ class BoxOfficeSystem {
         ));
       }
 
-      // Close theatrical run if zero active markets remain
       if (m.marketRuns.values.every((r) => !r.active)) {
         _closeTheatricalRun(state, m, comp);
       }
-
-      // Suppress unused warning on gDef
-      if (gDef.id.isEmpty) continue;
     }
   }
 
@@ -607,12 +649,11 @@ class BoxOfficeSystem {
     m.theatricalClosedDay = state.calendar.dayIndex;
     m.pvodWindowStartDay = state.calendar.dayIndex + m.theatricalWindowDays;
 
-    // Pay backend profit participation once on positive profit!
+    // Pay PER-MOVIE backend profit participation (NEVER reads global TalentMember.profitShareRate!)
     if (m.netProfitM > 0) {
       var shareRate = 0.0;
-      for (final tid in m.leadCastIds) {
-        final t = state.talentById(tid);
-        if (t != null) shareRate += t.profitShareRate;
+      for (final tid in m.allAttachedTalentIds) {
+        shareRate += m.profitShareByTalentId[tid] ?? 0.0;
       }
       shareRate = shareRate.clamp(0.0, 0.25);
       if (shareRate > 0) {

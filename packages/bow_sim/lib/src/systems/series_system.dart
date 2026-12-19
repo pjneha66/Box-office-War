@@ -12,6 +12,7 @@ import '../models/enums.dart';
 import '../models/rights.dart';
 import '../models/series.dart';
 import '../models/world_state.dart';
+import 'audience_cohort_system.dart';
 import 'content_lifecycle_system.dart';
 import 'rights_system.dart';
 import 'rules_ott.dart';
@@ -50,16 +51,32 @@ class SeriesSystem {
     }
 
     final showrunner = state.talentById(showrunnerId);
-    if (showrunner != null && (showrunner.retired || !showrunner.isAvailableOn(state.calendar.dayIndex))) {
+    if (showrunner != null && (showrunner.retired || showrunner.injuryDaysLeft > 0 || !showrunner.isAvailableOn(state.calendar.dayIndex))) {
       return SimResult.failure('${showrunner.name} is currently unavailable to showrun.');
+    }
+    if (showrunner != null &&
+        showrunner.contractedCompanyId.isNotEmpty &&
+        showrunner.contractedCompanyId != comp.id &&
+        showrunner.contractProjectsLeft > 0) {
+      return SimResult.failure('${showrunner.name} is under exclusive contract elsewhere.');
+    }
+    final validCast = <dynamic>[];
+    for (final cid in recurringCastIds) {
+      final ct = state.talentById(cid);
+      if (ct == null || ct.retired || ct.injuryDaysLeft > 0 || !ct.isAvailableOn(state.calendar.dayIndex)) {
+        continue;
+      }
+      if (ct.contractedCompanyId.isNotEmpty && ct.contractedCompanyId != comp.id && ct.contractProjectsLeft > 0) {
+        continue;
+      }
+      validCast.add(ct);
     }
     final writersRoom = SimMath.round1(
       SimMath.clamp(52 + (showrunner?.skill ?? 58) * 0.42 + state.rng.gauss(stdDev: 4.0), 30, 96),
     );
-    final validCast = recurringCastIds.map(state.talentById).where((t) => t != null && !t.retired).toList();
     final castSkill = validCast.isEmpty
         ? 58.0
-        : validCast.fold(0.0, (s, t) => s + t!.skill) / validCast.length;
+        : validCast.fold(0.0, (s, t) => s + (t.skill as double)) / validCast.length;
     final budgetFactor = (budgetPerEpisodeM / 4.5).clamp(0.65, 1.35);
     final seasonQuality = SimMath.round1(
       SimMath.clamp(writersRoom * 0.48 + castSkill * 0.34 + budgetFactor * 12.0 + state.rng.gauss(stdDev: 4.0), 25, 97),
@@ -67,6 +84,15 @@ class SeriesSystem {
 
     final id = state.ids.next();
     comp.ledger.spend(TxCategory.seriesProduction, upfront, idempotencyKey: 'ser_${id}_s1_up');
+    final shootDays = (eps * 5).clamp(21, 90);
+    if (showrunner != null) {
+      showrunner.bookedUntilDay = state.calendar.dayIndex + shootDays;
+      showrunner.bookedProjectTitle = cleanTitle;
+    }
+    for (final ct in validCast) {
+      ct.bookedUntilDay = state.calendar.dayIndex + shootDays;
+      ct.bookedProjectTitle = cleanTitle;
+    }
 
     final season = SeasonRecord(
       seasonNumber: 1,
@@ -353,6 +379,14 @@ class SeriesSystem {
     ));
     s.status = 'ended';
     s.buzz = SimMath.clamp(sn.renewalDemand * 1.4, 0.2, 2.5);
+    // Real post-finale cancellation risk for viewers who subscribed for this show!
+    final targetPlat = state.platformById(s.targetPlatformId);
+    if (targetPlat != null && sn.totalViewsM > 0.2) {
+      final showSubsM = (sn.episodes.isNotEmpty ? sn.episodes.first.viewsM * 0.14 : 0.05)
+          .clamp(0.02, targetPlat.totalPaidSubscribersM * 0.30);
+      final sev = s.format == SeriesFormat.limited ? 1.15 : (sn.renewalDemand < 0.65 ? 0.95 : 0.55);
+      AudienceCohortSystem.triggerPostFinaleChurnRisk(targetPlat, showSubsM: showSubsM, severity: sev);
+    }
     final comp = state.companyById(s.ownerCompanyId);
     if (comp != null && comp.isPlayer) {
       state.emitNews(

@@ -428,6 +428,16 @@ class ProgrammingCalendarSystem {
         sn.episodes.isNotEmpty &&
         sn.episodes.every((e) => e.delivered);
     final existingTitle = state.titles.where((t) => t.sourceSeriesId == s.id).toList();
+    if (existingTitle.isNotEmpty &&
+        state.contracts.any((c) =>
+            c.active &&
+            c.isExclusive &&
+            c.titleId == existingTitle.first.id &&
+            c.licenseePlatformId != platformId &&
+            c.overlapsTerritories(eligibleTerritories) &&
+            c.overlapsTime(scheduledDay, scheduledDay + 365))) {
+      return const SimResult.failure('Series is blocked by an active exclusivity conflict on another platform.');
+    }
     final titleId = existingTitle.isNotEmpty ? existingTitle.first.id : 0;
     final activeCtr = titleId > 0
         ? state.contracts.where((c) => c.active && c.titleId == titleId && c.licenseePlatformId == platformId).toList()
@@ -729,8 +739,13 @@ class ProgrammingCalendarSystem {
       if (list.isNotEmpty) ct = list.first;
     }
 
-    // 8b. Duplicate premiere check
-    if (slot.launched || (ct != null && ct.premiereExecuted && slot.sourceType != ProgrammingSourceType.series)) {
+    // 8b. Duplicate premiere check (allow new seasons of a series, never re-launch same ended slot!)
+    final sameSeasonAlreadyAired = slot.sourceType == ProgrammingSourceType.series &&
+        slot.productionId > 0 &&
+        (state.seriesById(slot.productionId)?.currentSeason?.allEpisodesAired ?? false);
+    if (slot.launched ||
+        sameSeasonAlreadyAired ||
+        (ct != null && ct.premiereExecuted && slot.sourceType != ProgrammingSourceType.series)) {
       blockers.add('Content premiere has already executed.');
       terminal = true;
     }

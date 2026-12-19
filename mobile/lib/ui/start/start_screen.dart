@@ -138,6 +138,7 @@ class _StartScreenState extends State<StartScreen> {
             kind: BowShaderKind.studioLot,
             warmth: 1.05,
             reducedMotion: widget.controller.reducedMotion,
+            batterySaver: widget.controller.batterySaver,
           ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -165,41 +166,33 @@ class _StartScreenState extends State<StartScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: BowShaderBackdrop(
-                              kind: BowShaderKind.titleRays,
-                              warmth: 1.35,
-                              opacity: 0.45,
-                              reducedMotion: widget.controller.reducedMotion,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(color: c.gold.withValues(alpha: 0.45)),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              color: c.surface.withValues(alpha: 0.72),
+                              border: Border.all(color: c.gold.withValues(alpha: 0.42), width: 0.9),
+                            ),
+                            child: Column(
+                              children: [
+                                Text(
+                                  'OFFLINE · MOVIE STUDIO & OTT SIMULATOR',
+                                  style: t.labelMedium?.copyWith(color: c.gold),
+                                  textAlign: TextAlign.center,
                                 ),
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      'OFFLINE · MOVIE STUDIO & OTT SIMULATOR',
-                                      style: t.labelMedium?.copyWith(color: c.gold),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      'BOX OFFICE WAR',
-                                      style: t.headlineSmall?.copyWith(fontSize: 32, letterSpacing: 1.8),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'v51 — Build a cinema empire, launch streaming wars, dominate global charts.',
-                                      style: t.bodySmall?.copyWith(color: c.text.withValues(alpha: 0.85)),
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
+                                const SizedBox(height: 6),
+                                Text(
+                                  'BOX OFFICE WAR',
+                                  style: t.headlineSmall?.copyWith(fontSize: 32, letterSpacing: 1.8),
+                                  textAlign: TextAlign.center,
                                 ),
-                              ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'v52.1 — Cinematic key art, living audiences, strategic rivals & streaming wars.',
+                                  style: t.bodySmall?.copyWith(color: c.text.withValues(alpha: 0.88)),
+                                  textAlign: TextAlign.center,
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 18),

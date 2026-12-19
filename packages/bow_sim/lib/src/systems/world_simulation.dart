@@ -17,6 +17,7 @@ import 'content_lifecycle_system.dart';
 import 'finance_system.dart';
 import 'franchise_system.dart';
 import 'gameplay_systems.dart';
+import 'marketing_campaign_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
 import 'rights_system.dart';
@@ -60,6 +61,7 @@ class WorldSimulation {
     RightsSystem.tickDaily(state);
     RightsNegotiationSystem.tickDaily(state);
     TalentNegotiationSystem.tickDaily(state);
+    MarketingCampaignSystem.tickDaily(state);
     ProgrammingCalendarSystem.tickDaily(state);
     WindowsSynergySystem.tickDaily(state);
     OttSystem.tickDaily(state);
@@ -96,6 +98,7 @@ class WorldSimulation {
 
     // ── Quarterly layer (ALWAYS executes on quarter-end, even non-Sunday!) ─
     if (date.isEndOfQuarter) {
+      FinanceSystem.tickQuarterly(state);
       RivalAiSystem.tickQuarterly(state);
       StrategicRivalSystem.evaluateCompetitiveResponses(state);
       _closeQuarterlyLedgers();
@@ -115,7 +118,7 @@ class WorldSimulation {
       ChartsSystem.resetPeriod(state, yearly: true);
     }
 
-    state.savedAtEpochMs = DateTime.now().millisecondsSinceEpoch;
+    // Determinism: do NOT write wall-clock DateTime.now() during simulation ticks!
     return true;
   }
 

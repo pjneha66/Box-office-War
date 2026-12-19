@@ -66,14 +66,18 @@ class SaveMigrations {
       if (env.version <= 51) {
         notes.addAll(_migrateLegacySlotsToV52(state));
         final errs = SaveValidator.validate(state).where((i) => i.severity == 'error').length;
-        notes.add('Upgraded v${env.version} save cleanly to v52.0 (schema ${WorldState.currentSchemaVersion}, $errs error(s)).');
+        notes.add('Upgraded v${env.version} save cleanly to v52.1 (schema ${WorldState.currentSchemaVersion}, $errs error(s)).');
       } else if (env.version == 52) {
-        notes.add('Upgraded v51.1 save cleanly to v52.0 (cohorts, rival profiles & talent contracts initialized).');
+        notes.add('Upgraded v51.1 save cleanly to v52.1 (cohorts, rival profiles, artwork seeds & talent contracts initialized).');
+      } else if (env.version == 53) {
+        notes.add('Upgraded v52.0 save cleanly to v52.1 (additive artwork, cohort & contract fields defaulted).');
       } else {
-        notes.add('Loaded native v52.0 save cleanly.');
+        notes.add('Loaded native v52.1 save cleanly.');
       }
       return MigrationReport(
-        sourceEdition: env.version >= 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50')),
+        sourceEdition: env.version >= 54
+            ? 'v52.1'
+            : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50'))),
         sourceVersion: env.version,
         state: state,
         notes: notes,

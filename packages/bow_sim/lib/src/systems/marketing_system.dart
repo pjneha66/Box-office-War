@@ -46,7 +46,7 @@ class MarketingSystem {
     }
 
     final cost = costForAction(m, def);
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+    if (!state.sandboxMode && comp.cashM < cost) {
       return SimResult.failure('${def.name} requires ${SimMath.formatMoney(cost)}.');
     }
 

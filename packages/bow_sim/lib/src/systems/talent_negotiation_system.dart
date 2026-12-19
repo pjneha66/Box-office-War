@@ -48,6 +48,8 @@ class TalentNegotiationSystem {
     WorldState state, {
     required int talentId,
     required String companyId,
+    int projectMovieId = 0,
+    int projectSeriesId = 0,
     required String movieTitle,
     required String genreId,
     required double scriptQuality,
@@ -82,20 +84,47 @@ class TalentNegotiationSystem {
     if (t.contractedCompanyId.isNotEmpty && t.contractedCompanyId != comp.id && t.contractProjectsLeft > 0) {
       return SimResult.failure('${t.name} is under exclusive contract elsewhere (${t.contractProjectsLeft} left).');
     }
+    // Reject duplicate open offers for the same (company, talent, project)
+    final dupOpen = state.talentOffers.any((o) =>
+        o.isOpen &&
+        o.companyId == comp.id &&
+        o.talentId == t.id &&
+        ((projectMovieId > 0 && o.projectMovieId == projectMovieId) ||
+            (projectSeriesId > 0 && o.projectSeriesId == projectSeriesId) ||
+            (projectMovieId == 0 && projectSeriesId == 0 && o.movieTitle.toLowerCase() == movieTitle.trim().toLowerCase())));
+    if (dupOpen) {
+      return SimResult.failure('An open negotiation already exists with ${t.name} for this project.');
+    }
+    // Verify bound project exists & is owned by this company
+    if (projectMovieId > 0) {
+      final m = state.movieById(projectMovieId);
+      if (m == null || m.ownerCompanyId != comp.id) {
+        return const SimResult.failure('Invalid or unowned target movie ID.');
+      }
+    }
+    if (projectSeriesId > 0) {
+      final sr = state.seriesById(projectSeriesId);
+      if (sr == null || sr.ownerCompanyId != comp.id) {
+        return const SimResult.failure('Invalid or unowned target series ID.');
+      }
+    }
 
-    // Rival competing offer if star power is high
+    // Rival competing offer picked deterministically from active studios with cash
     final rivalComp = state.companies
         .where((c) => !c.isPlayer && c.isActive && c.kind == CompanyKind.studio && c.cashM > t.salaryM * 4)
         .toList();
-    final rivalOfferM = (t.starPower >= 5.5 && rivalComp.isNotEmpty)
+    final pickedRival = rivalComp.isEmpty ? null : rivalComp[(t.id + today) % rivalComp.length];
+    final rivalOfferM = (t.starPower >= 5.5 && pickedRival != null)
         ? SimMath.round2(t.salaryM * (0.98 + state.rng.nextDouble() * 0.25))
         : 0.0;
-    final rivalName = rivalOfferM > 0 && rivalComp.isNotEmpty ? rivalComp.first.name : '';
+    final rivalName = rivalOfferM > 0 && pickedRival != null ? pickedRival.name : '';
 
     final offer = TalentOffer(
       id: state.ids.next(),
       talentId: t.id,
       companyId: comp.id,
+      projectMovieId: projectMovieId,
+      projectSeriesId: projectSeriesId,
       movieTitle: movieTitle.trim().isEmpty ? 'Untitled Project' : movieTitle.trim(),
       genreId: genreId,
       scriptQuality: scriptQuality.clamp(20, 99),
@@ -158,24 +187,50 @@ class TalentNegotiationSystem {
     final matches = state.talentOffers.where((o) => o.id == offerId && o.isOpen).toList();
     if (matches.isEmpty) return const SimResult.failure('Offer is closed.');
     final offer = matches.first;
+    final today = state.calendar.dayIndex;
+    if (today > offer.deadlineDay) {
+      offer.status = 'expired';
+      offer.lastMessage = 'Offer deadline expired.';
+      return const SimResult.failure('Offer deadline expired.');
+    }
     if (offer.status != 'countered' || offer.acceptanceScore < 0.72) {
       return const SimResult.failure('Talent has not accepted these terms yet — counter higher.');
     }
     final t = state.talentById(offer.talentId);
     final comp = state.companyById(offer.companyId);
-    if (t == null || comp == null) return const SimResult.failure('Missing party.');
+    if (t == null || t.retired || comp == null || !comp.isActive) return const SimResult.failure('Missing party.');
+    if (t.injuryDaysLeft > 0) {
+      return SimResult.failure('${t.name} is injured (${t.injuryDaysLeft}d remaining).');
+    }
+    if (!t.isAvailableOn(today)) {
+      return SimResult.failure('${t.name} became unavailable due to a scheduling conflict.');
+    }
+    if (t.contractedCompanyId.isNotEmpty && t.contractedCompanyId != comp.id && t.contractProjectsLeft > 0) {
+      return SimResult.failure('${t.name} signed an exclusive contract elsewhere.');
+    }
+    // Check overlapping active contracts for the same talent
+    final overlaps = state.talentContracts.any((c) =>
+        c.status == 'active' &&
+        c.talentId == t.id &&
+        !(offer.endDay < c.startDay || offer.startDay > c.endDay) &&
+        c.companyId != comp.id);
+    if (overlaps) {
+      return SimResult.failure('${t.name} already holds an overlapping active contract.');
+    }
     final fee = offer.counterUpfrontM > 0 ? offer.counterUpfrontM : offer.upfrontSalaryM;
     final ps = offer.counterProfitSharePct > 0 ? offer.counterProfitSharePct : offer.profitSharePct;
     final boB = offer.counterBoBonusM > 0 ? offer.counterBoBonusM : offer.boBonusM;
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < fee) {
+    final ottB = offer.counterOttBonusM > 0 ? offer.counterOttBonusM : offer.ottBonusM;
+    if (!state.sandboxMode && comp.cashM < fee) {
       return SimResult.failure('Signing upfront salary requires ${SimMath.formatMoney(fee)}.');
     }
     final contractId = state.ids.next();
+    final reservationId = state.ids.next();
     comp.ledger.spend(TxCategory.talentFee, fee, idempotencyKey: 'tctr_$contractId');
     t.bookedUntilDay = offer.endDay;
     t.bookedProjectTitle = offer.movieTitle;
     t.careerEarningsM = SimMath.round2(t.careerEarningsM + fee);
-    t.profitShareRate = ps;
+    // NEVER mutate global t.profitShareRate — bind strictly to the target project!
     if (offer.exclusive || offer.multiPictureCount > 1) {
       t.contractedCompanyId = comp.id;
       t.contractProjectsLeft = (t.contractProjectsLeft + offer.multiPictureCount).clamp(1, 5);
@@ -185,15 +240,19 @@ class TalentNegotiationSystem {
       id: contractId,
       talentId: t.id,
       companyId: comp.id,
+      projectMovieId: offer.projectMovieId,
+      projectSeriesId: offer.projectSeriesId,
+      reservationId: reservationId,
       roleId: t.role.id,
       upfrontSalaryM: fee,
       profitSharePct: ps,
       boBonusThresholdM: offer.boBonusThresholdM,
       boBonusM: boB,
       ottBonusViewsM: offer.ottBonusViewsM,
-      ottBonusM: offer.ottBonusM,
+      ottBonusM: ottB,
       sequelCommitted: offer.sequelCommitted,
       multiPictureCount: offer.multiPictureCount,
+      multiPictureUsed: (offer.projectMovieId > 0 || offer.projectSeriesId > 0) ? 1 : 0,
       exclusive: offer.exclusive,
       creativeControl: offer.creativeControl,
       startDay: offer.startDay,
@@ -202,6 +261,23 @@ class TalentNegotiationSystem {
       billingOrder: offer.billingOrder,
     );
     state.talentContracts.add(ctr);
+
+    if (offer.projectMovieId > 0) {
+      final m = state.movieById(offer.projectMovieId);
+      if (m != null && m.ownerCompanyId == comp.id) {
+        m.contractIds.add(contractId);
+        if (ps > 0) m.profitShareByTalentId[t.id] = ps;
+      }
+    }
+    // Reject competing open offers for the same talent with overlapping dates
+    for (final other in state.talentOffers) {
+      if (other.id != offer.id && other.isOpen && other.talentId == t.id) {
+        if (!(other.endDay < offer.startDay || other.startDay > offer.endDay)) {
+          other.status = 'rejected';
+          other.lastMessage = '${t.name} signed a conflicting production commitment.';
+        }
+      }
+    }
     offer.status = 'accepted';
     offer.lastMessage = 'Signed ${t.name} for ${SimMath.formatMoney(fee)}${ps > 0 ? ' + ${(ps * 100).toStringAsFixed(1)}% backend' : ''}.';
     return SimResult.success(ctr, offer.lastMessage);
@@ -262,35 +338,45 @@ class TalentNegotiationSystem {
       offer.counterUpfrontM = SimMath.round2((askUpfront * 0.65 + offer.upfrontSalaryM * 0.35).clamp(0.2, 80.0));
       offer.counterProfitSharePct = SimMath.round4(desiredPs > offer.profitSharePct ? desiredPs : offer.profitSharePct);
       offer.counterBoBonusM = prefs.careerGoal == 'blockbuster' ? SimMath.round2((askUpfront * 0.25).clamp(0.5, 10.0)) : offer.boBonusM;
+      offer.counterOttBonusM = prefs.careerGoal == 'versatile' ? SimMath.round2((askUpfront * 0.15).clamp(0.25, 6.0)) : offer.ottBonusM;
       offer.lastMessage = '${t.name} counters at ${SimMath.formatMoney(offer.counterUpfrontM)} + ${(offer.counterProfitSharePct * 100).toStringAsFixed(1)}% backend${offer.counterBoBonusM > 0 ? ' + ${SimMath.formatMoney(offer.counterBoBonusM)} BO bonus' : ''}.';
     }
   }
 
-  /// Settles conditional box-office & streaming bonuses ONCE (duplicate-proof!).
+  /// Settles conditional box-office & streaming bonuses strictly against the
+  /// bound production (`projectMovieId == m.id`, NEVER by loose talentId match!).
   static void settleConditionalBonuses(WorldState state, MovieEntity m) {
     for (final c in state.talentContracts) {
-      if (c.companyId != m.ownerCompanyId) continue;
-      final isAttached = m.allAttachedTalentIds.contains(c.talentId) || c.projectMovieId == m.id;
-      if (!isAttached) continue;
+      if (c.status != 'active' || c.companyId != m.ownerCompanyId) continue;
+      if (c.projectMovieId != m.id) continue;
       final comp = state.companyById(c.companyId);
       if (comp == null || !comp.isActive) continue;
 
       if (!c.boBonusPaid && c.boBonusM > 0 && c.boBonusThresholdM > 0 && m.worldwideGrossM >= c.boBonusThresholdM) {
-        if (comp.ledger.spend(TxCategory.profitParticipation, c.boBonusM, idempotencyKey: 'tbo_${c.id}_${m.id}')) {
-          c.boBonusPaid = true;
-          final t = state.talentById(c.talentId);
-          if (t != null) t.careerEarningsM = SimMath.round2(t.careerEarningsM + c.boBonusM);
+        if (state.sandboxMode || comp.cashM >= c.boBonusM || comp.totalDebtM < comp.creditLimitM) {
+          if (comp.ledger.spend(TxCategory.profitParticipation, c.boBonusM, idempotencyKey: 'tbo_${c.id}_${m.id}')) {
+            c.boBonusPaid = true;
+            final t = state.talentById(c.talentId);
+            if (t != null) t.careerEarningsM = SimMath.round2(t.careerEarningsM + c.boBonusM);
+          }
         }
       }
       if (!c.ottBonusPaid && c.ottBonusM > 0 && c.ottBonusViewsM > 0) {
         final ct = state.titles.where((x) => x.sourceMovieId == m.id).toList();
         if (ct.isNotEmpty && ct.first.totalViewsM >= c.ottBonusViewsM) {
-          if (comp.ledger.spend(TxCategory.profitParticipation, c.ottBonusM, idempotencyKey: 'tott_${c.id}_${m.id}')) {
-            c.ottBonusPaid = true;
-            final t = state.talentById(c.talentId);
-            if (t != null) t.careerEarningsM = SimMath.round2(t.careerEarningsM + c.ottBonusM);
+          if (state.sandboxMode || comp.cashM >= c.ottBonusM || comp.totalDebtM < comp.creditLimitM) {
+            if (comp.ledger.spend(TxCategory.profitParticipation, c.ottBonusM, idempotencyKey: 'tott_${c.id}_${m.id}')) {
+              c.ottBonusPaid = true;
+              final t = state.talentById(c.talentId);
+              if (t != null) t.careerEarningsM = SimMath.round2(t.careerEarningsM + c.ottBonusM);
+            }
           }
         }
+      }
+      final boDone = c.boBonusM <= 0 || c.boBonusPaid;
+      final ottDone = c.ottBonusM <= 0 || c.ottBonusPaid;
+      if (boDone && ottDone && !m.inTheaters) {
+        c.status = 'completed';
       }
     }
   }

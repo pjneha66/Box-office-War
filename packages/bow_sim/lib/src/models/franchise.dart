@@ -18,6 +18,8 @@ class FranchiseEntity {
     this.lastReleaseDay = 0,
     this.entriesCount = 0,
     this.totalGrossM = 0.0,
+    this.visualSeed = 0,
+    this.rebootStyleIndex = 0,
     Map<String, double>? ownershipShares,
     List<int>? canonContentIds,
   })  : ownershipShares = Map.of(ownershipShares ?? {ownerCompanyId: 1.0}),
@@ -35,6 +37,8 @@ class FranchiseEntity {
   int lastReleaseDay;
   int entriesCount;
   double totalGrossM;
+  int visualSeed;
+  int rebootStyleIndex;
   final Map<String, double> ownershipShares; // companyId -> 0..1
   final List<int> canonContentIds;
 
@@ -57,6 +61,8 @@ class FranchiseEntity {
         'last': lastReleaseDay,
         'ec': entriesCount,
         'tot': totalGrossM,
+        'vs': visualSeed,
+        'rsi': rebootStyleIndex,
         'shares': ownershipShares,
         'canon': canonContentIds,
       };
@@ -76,6 +82,8 @@ class FranchiseEntity {
       lastReleaseDay: j['last'] is num ? (j['last'] as num).toInt() : 0,
       entriesCount: j['ec'] is num ? (j['ec'] as num).toInt() : 0,
       totalGrossM: j['tot'] is num ? (j['tot'] as num).toDouble() : 0,
+      visualSeed: j['vs'] is num ? (j['vs'] as num).toInt() : 0,
+      rebootStyleIndex: j['rsi'] is num ? (j['rsi'] as num).toInt() : 0,
       ownershipShares: sharesRaw.map((k, v) => MapEntry(k.toString(), v is num ? v.toDouble() : 0.0)),
       canonContentIds: j['canon'] is List
           ? (j['canon'] as List).whereType<num>().map((e) => e.toInt()).toList()

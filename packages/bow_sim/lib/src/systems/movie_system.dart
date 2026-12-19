@@ -153,16 +153,35 @@ class MovieSystem {
     };
     var talentFeesM = 0.0;
     final bookedList = <TalentMember>[];
+    final boundContracts = <int, dynamic>{};
     for (final tid in attached) {
       final t = state.talentById(tid);
       if (t == null) continue;
-      if (!t.isAvailableOn(state.calendar.dayIndex)) {
-        return SimResult.failure('${t.name} is currently unavailable.');
+      if (t.retired) {
+        return SimResult.failure('${t.name} is retired.');
       }
       if (t.injuryDaysLeft > 0) {
         return SimResult.failure('${t.name} is unavailable due to injury (${t.injuryDaysLeft}d remaining).');
       }
-      talentFeesM += t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
+      if (t.contractedCompanyId.isNotEmpty && t.contractedCompanyId != comp.id && t.contractProjectsLeft > 0) {
+        return SimResult.failure('${t.name} is under exclusive contract elsewhere.');
+      }
+      // Recognize an already-signed, already-paid contract reservation for this company/talent!
+      final prepaidMatches = state.talentContracts.where((c) =>
+          c.status == 'active' &&
+          c.companyId == comp.id &&
+          c.talentId == t.id &&
+          c.projectMovieId == 0 &&
+          c.projectSeriesId == 0 &&
+          c.endDay >= state.calendar.dayIndex).toList();
+      if (prepaidMatches.isNotEmpty) {
+        boundContracts[t.id] = prepaidMatches.first;
+      } else {
+        if (!t.isAvailableOn(state.calendar.dayIndex)) {
+          return SimResult.failure('${t.name} is currently unavailable.');
+        }
+        talentFeesM += t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
+      }
       bookedList.add(t);
     }
 
@@ -174,7 +193,7 @@ class MovieSystem {
     final insuranceCost = spec.insured ? SimMath.round2(spec.budgetM * 0.022) : 0.0;
     final upfrontTotal = SimMath.round2(devCost + talentFeesM + cam.costM + insuranceCost);
 
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < upfrontTotal) {
+    if (!state.sandboxMode && comp.cashM < upfrontTotal) {
       return SimResult.failure(
           'Need ${SimMath.formatMoney(upfrontTotal)} upfront (dev, fees, camera, insurance).');
     }
@@ -196,15 +215,29 @@ class MovieSystem {
     final postW = sDef.postWeeks;
     final totalDays = (preW + shootW + postW) * 7;
 
+    final movieProfitShares = <int, double>{};
+    final movieContractIds = <int>[];
     for (final t in bookedList) {
+      final preCtr = boundContracts[t.id];
+      if (preCtr != null) {
+        // Bind reservation to this real movieId without double-charging upfront salary!
+        preCtr.projectMovieId = movieId;
+        preCtr.multiPictureUsed = (preCtr.multiPictureUsed + 1).clamp(1, preCtr.multiPictureCount);
+        movieContractIds.add(preCtr.id as int);
+        if ((preCtr.profitSharePct as double) > 0) {
+          movieProfitShares[t.id] = preCtr.profitSharePct as double;
+        }
+      } else {
+        final paid = t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
+        t.careerEarningsM = SimMath.round2(t.careerEarningsM + paid);
+      }
       t.bookedUntilDay = state.calendar.dayIndex + totalDays + 10;
       t.bookedProjectTitle = cleanTitle;
-      final paid = t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
-      t.careerEarningsM = SimMath.round2(t.careerEarningsM + paid);
       t.fatigue = SimMath.clamp(t.fatigue + 12, 0, 100);
       final overridePs = spec.profitShareOverrides[t.id];
       if (overridePs != null && overridePs >= 0) {
-        t.profitShareRate = SimMath.clamp(overridePs, 0.0, 0.20);
+        // Strictly per-movie backend share — NEVER mutates global TalentMember.profitShareRate!
+        movieProfitShares[t.id] = SimMath.clamp(overridePs, 0.0, 0.20);
       }
       if (t.contractedCompanyId == comp.id && t.contractProjectsLeft > 0) {
         t.contractProjectsLeft--;
@@ -228,6 +261,8 @@ class MovieSystem {
       language: spec.language,
       homeMarketId: spec.homeMarketId,
       ageRating: spec.ageRating,
+      profitShareByTalentId: movieProfitShares,
+      contractIds: movieContractIds,
       targetAudience: spec.targetAudience,
       storyStructure: spec.storyStructure,
       originSource: spec.originSource,
@@ -581,21 +616,29 @@ class MovieSystem {
       return const SimResult.failure('Recasting is only possible before post-production.');
     }
     final nextT = state.talentById(newTalentId);
-    if (nextT == null || nextT.retired || !nextT.isAvailableOn(state.calendar.dayIndex)) {
+    if (nextT == null || nextT.retired || nextT.injuryDaysLeft > 0 || !nextT.isAvailableOn(state.calendar.dayIndex)) {
       return const SimResult.failure('Replacement talent unavailable.');
     }
     final comp = state.companyById(m.ownerCompanyId)!;
+    if (nextT.contractedCompanyId.isNotEmpty && nextT.contractedCompanyId != comp.id && nextT.contractProjectsLeft > 0) {
+      return SimResult.failure('${nextT.name} is under exclusive contract elsewhere.');
+    }
     final penalty = SimMath.round2(nextT.salaryM * 1.15);
-    if (comp.isPlayer && !state.sandboxMode && comp.cashM < penalty) {
+    if (!state.sandboxMode && comp.cashM < penalty) {
       return SimResult.failure('Recasting fee requires ${SimMath.formatMoney(penalty)}.');
     }
     comp.ledger.spend(TxCategory.talentFee, penalty);
     m.leadCastIds.remove(oldTalentId);
     m.leadCastIds.add(newTalentId);
+    m.profitShareByTalentId.remove(oldTalentId);
     final oldT = state.talentById(oldTalentId);
-    if (oldT != null) oldT.bookedUntilDay = state.calendar.dayIndex;
+    if (oldT != null && oldT.bookedProjectTitle == m.title) {
+      oldT.bookedUntilDay = state.calendar.dayIndex;
+      oldT.bookedProjectTitle = '';
+    }
     nextT.bookedUntilDay = state.calendar.dayIndex + 70;
     nextT.bookedProjectTitle = m.title;
+    nextT.careerEarningsM = SimMath.round2(nextT.careerEarningsM + penalty);
     m.delaysDays += 7;
     m.phaseDaysElapsed -= 7;
     m.creativeConflictPenalty = (m.creativeConflictPenalty - 3.0).clamp(0.0, 12.0);
@@ -781,10 +824,10 @@ class MovieSystem {
           }
           m.postProduction.finalDelivered = true;
           m.phase = ProductionPhase.ready;
-          // Free attached talent cleanly
+          // Free attached talent only if booked to THIS movie (never clobber another!)
           for (final tid in m.allAttachedTalentIds) {
             final t = state.talentById(tid);
-            if (t != null && t.bookedUntilDay > day) {
+            if (t != null && t.bookedUntilDay > day && t.bookedProjectTitle == m.title) {
               t.bookedUntilDay = day;
               t.bookedProjectTitle = '';
             }

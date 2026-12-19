@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v52 — Audience Cohorts, Marketing Intelligence, Strategic Rival AI, Talent Negotiations & Unified Movie/OTT Simulator."
+description: "Box Office War v52.1 — Cinematic ArtworkEngine, Audience Attention Enforcement, Persistent OTT Cohorts & Production-Linked Talent Contracts."
 publish_to: 'none'
-version: 52.0.0+79
+version: 52.1.0+80
 
 environment:
   sdk: ^3.5.0
@@ -19,6 +19,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/artwork/genres/
   shaders:
     - shaders/title_rays.frag
     - shaders/studio_lot.frag

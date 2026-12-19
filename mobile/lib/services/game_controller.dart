@@ -9,6 +9,7 @@ import 'dart:isolate';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/foundation.dart';
 import '../services/game_io.dart';
+import '../ui/visuals/artwork_engine.dart';
 
 class GameController extends ChangeNotifier {
   WorldState? state;
@@ -32,6 +33,9 @@ class GameController extends ChangeNotifier {
   bool get hasGame => state != null && sim != null;
   bool get isDarkTheme => (state?.themeMode ?? 'dark') != 'light';
   bool get reducedMotion => state?.reducedMotion ?? false;
+  bool get batterySaver => state?.batterySaver ?? false;
+  String get artworkQuality => state?.artworkQuality ?? 'standard';
+  Map<String, dynamic> deviceInfo = const {};
 
   OttPlatform? get activeOttPlatform {
     final w = state;
@@ -92,13 +96,19 @@ class GameController extends ChangeNotifier {
 
   Future<void> init() async {
     final dir = await GameIO.baseDir();
+    try {
+      deviceInfo = await GameIO.deviceInfo();
+      ArtworkEngine.deviceManager.updateFromNative(deviceInfo);
+    } catch (_) {}
     repo = SaveRepository(FileSaveStorage('$dir/saves'));
     final loaded = await repo!.loadAutosave();
     if (loaded != null) {
       state = loaded.state;
       sim = WorldSimulation(loaded.state);
       activeOttPlatformId = loaded.state.playerPrimaryPlatform?.id ?? 0;
-      if (loaded.sourceEdition != 'v50') {
+      ArtworkEngine.deviceManager.preferred =
+          ArtworkQualityTier.fromId(loaded.state.artworkQuality);
+      if (loaded.sourceVersion < WorldState.currentSchemaVersion) {
         lastMigrationNotice = loaded.notes.join('\n');
         await repo!.saveAutosave(loaded.state);
       }
@@ -334,6 +344,25 @@ class GameController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void toggleBatterySaver() {
+    final w = state;
+    if (w == null) return;
+    w.batterySaver = !w.batterySaver;
+    ArtworkEngine.cache.clear();
+    _persist();
+    notifyListeners();
+  }
+
+  void setArtworkQuality(String qualityId) {
+    final w = state;
+    if (w == null) return;
+    w.artworkQuality = qualityId;
+    ArtworkEngine.deviceManager.preferred = ArtworkQualityTier.fromId(qualityId);
+    ArtworkEngine.cache.clear();
+    _persist();
+    notifyListeners();
+  }
+
   void toggleSound() {
     final w = state;
     if (w == null) return;
@@ -382,6 +411,7 @@ class GameController extends ChangeNotifier {
   Future<void> _persist() async {
     final w = state;
     if (w == null || repo == null) return;
+    w.savedAtEpochMs = DateTime.now().millisecondsSinceEpoch;
     await repo!.saveAutosave(w);
     try {
       await GameIO.channel.invokeMethod<bool>('backupSave', SaveRepository.autosaveKey);

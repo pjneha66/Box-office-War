@@ -107,6 +107,8 @@ class WorldState {
     this.savedAtEpochMs = 0,
     this.themeMode = 'dark',
     this.reducedMotion = false,
+    this.batterySaver = false,
+    this.artworkQuality = 'standard',
     this.soundEnabled = true,
     this.hapticsEnabled = true,
     this.autoPauseOnDecisions = true,
@@ -179,7 +181,7 @@ class WorldState {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 53;
+  static const int currentSchemaVersion = 54;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -198,6 +200,8 @@ class WorldState {
   int savedAtEpochMs;
   String themeMode; // dark, light
   bool reducedMotion;
+  bool batterySaver;
+  String artworkQuality; // battery, standard, cinematic
   bool soundEnabled;
   bool hapticsEnabled;
   bool autoPauseOnDecisions;
@@ -418,6 +422,8 @@ class WorldState {
         'savedAt': savedAtEpochMs,
         'theme': themeMode,
         'rm': reducedMotion,
+        'bs': batterySaver,
+        'awQ': artworkQuality,
         'snd': soundEnabled,
         'hap': hapticsEnabled,
         'pause': autoPauseOnDecisions,
@@ -505,6 +511,8 @@ class WorldState {
       savedAtEpochMs: j['savedAt'] is num ? (j['savedAt'] as num).toInt() : 0,
       themeMode: j['theme'] is String ? j['theme'] as String : 'dark',
       reducedMotion: j['rm'] == true,
+      batterySaver: j['bs'] == true,
+      artworkQuality: j['awQ'] is String ? j['awQ'] as String : 'standard',
       soundEnabled: j['snd'] != false,
       hapticsEnabled: j['hap'] != false,
       autoPauseOnDecisions: j['pause'] != false,

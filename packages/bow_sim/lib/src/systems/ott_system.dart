@@ -353,9 +353,9 @@ class OttSystem {
             t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + titleHours);
             usedHours += titleHours;
 
-            // Track unique, day-1, week-1 & repeat viewing
+            // Track unique, day-1, week-1 & repeat viewing (bounded <= 1.25x activeUsersM)
             final uniqueSlice = views * (ageFromPremiere <= 14 ? 0.85 : 0.42);
-            t.uniqueViewersM = SimMath.round4((t.uniqueViewersM + uniqueSlice).clamp(0.0, activeUsersM * 3.0));
+            t.uniqueViewersM = SimMath.round4((t.uniqueViewersM + uniqueSlice).clamp(0.0, activeUsersM * 1.25));
             t.repeatViewsM = SimMath.round4(t.repeatViewsM + (views - uniqueSlice).clamp(0.0, views));
             if (ageFromPremiere == 0) t.firstDayViewersM = SimMath.round4(t.firstDayViewersM + views);
             if (ageFromPremiere >= 0 && ageFromPremiere < 7) {
@@ -450,13 +450,19 @@ class OttSystem {
       var totalAddressableM = 0.0;
       final reasons = <String>{};
 
-      final boostEach = p.pendingSubscribersBoostM / totalLaunchedCount;
+      final pendingBoostPoolM = p.pendingSubscribersBoostM;
       p.pendingSubscribersBoostM = 0.0;
+      final launchedAddrSum = activeMarkets.fold(0.0, (s, tm) {
+        final md = MarketsData.byId(tm.marketId);
+        final dm = AudienceCohortSystem.marketState(state, tm.marketId);
+        return s + md.householdsMillions * dm.populationMult * dm.streamingAdoption;
+      });
 
       for (final t in activeMarkets) {
         final mDef = MarketsData.byId(t.marketId);
         final dm = AudienceCohortSystem.marketState(state, t.marketId);
         final dynamicCapHH = mDef.householdsMillions * dm.populationMult * dm.streamingAdoption;
+        final boostHere = launchedAddrSum > 0.01 ? pendingBoostPoolM * (dynamicCapHH / launchedAddrSum) : 0.0;
         totalAddressableM += dynamicCapHH;
         final rivalPaidSum = activePlatforms
             .where((o) => o.id != p.id)
@@ -498,18 +504,23 @@ class OttSystem {
           rivalAvgPriceUsd: rivalAvgPrice,
           crackdownActive: p.sharingCrackdownActive,
           householdSharingRate: p.householdSharingRate,
-          eventSubBoostM: boostEach,
+          eventSubBoostM: boostHere,
         ));
 
+        // Apply post-finale cancellation spike from ended flagship series
+        final finaleExtraChurnM = (res.nextPaidSubsM * p.subscriberCohorts.postFinaleChurnBoost).clamp(0.0, res.nextPaidSubsM * 0.14);
+        final adjPaidSubsM = (res.nextPaidSubsM - finaleExtraChurnM).clamp(0.0, res.nextPaidSubsM);
+        final adjChurnedM = SimMath.round4(res.churnedM + finaleExtraChurnM);
+
         totalSubsPrev += t.paidSubscribersM;
-        t.paidSubscribersM = res.nextPaidSubsM;
+        t.paidSubscribersM = SimMath.round4(adjPaidSubsM);
         t.freeUsersM = res.nextFreeUsersM;
         t.monthlyGrossAddsM = res.grossAddsM;
         t.monthlyReturningM = res.returningAddsM;
-        t.monthlyChurnM = res.churnedM;
+        t.monthlyChurnM = adjChurnedM;
         t.monthlyUpgradesM = res.upgradesM;
         t.monthlyDowngradesM = res.downgradesM;
-        t.marketShare = res.marketShare;
+        t.marketShare = dynamicCapHH > 0 ? SimMath.round4((adjPaidSubsM / dynamicCapHH).clamp(0.0, 1.0)) : res.marketShare;
         t.monthlyWatchHoursM = res.watchHoursM;
         t.monthlyAdRevenueM = res.adRevenueM;
         t.monthlySubRevenueM = res.subRevenueM;
@@ -520,8 +531,8 @@ class OttSystem {
         totalWatchHrsM += res.watchHoursM;
         totalGrossAddsM += res.grossAddsM;
         totalNetAddsM += t.monthlyNetAddsM;
-        churnWeightedSum += res.churnRateMonthly * res.nextPaidSubsM;
-        compWeightedSum += res.completionRate * (res.nextPaidSubsM + 0.01);
+        churnWeightedSum += (res.churnRateMonthly + p.subscriberCohorts.postFinaleChurnBoost) * adjPaidSubsM;
+        compWeightedSum += res.completionRate * (adjPaidSubsM + 0.01);
         reasons.addAll(res.drivers.take(2));
       }
 
@@ -545,13 +556,16 @@ class OttSystem {
         }
       }
 
-      // Realistic streaming P&L (target ~14–24% operating margin at scale, NOT 95%!)
+      // Realistic streaming P&L net of already-booked contracts/series spend (no double-charge!)
       final grossRevM = totalSubRevM + totalAdRevM;
       final bandwidthCostM = SimMath.round2(totalWatchHrsM * 0.018 * p.maxQuality.bandwidthMult);
       final billingAndSupportM = SimMath.round2(
         totalSubRevM * 0.08 + newTotalPaid * 1.15 + p.totalFreeUsersM * 0.16,
       );
-      final contentReplenishM = SimMath.round2(grossRevM * 0.44);
+      final actualContentSpendM =
+          (comp.ledger.currentMonthTx[TxCategory.ottContentLicenseIn.id] ?? 0.0).abs() +
+              (comp.ledger.currentMonthTx[TxCategory.seriesProduction.id] ?? 0.0).abs();
+      final contentReplenishM = SimMath.round2((grossRevM * 0.44 - actualContentSpendM * 0.75).clamp(0.0, grossRevM * 0.44));
       final techCostM = SimMath.round2(p.monthlyTechInvestmentM + newTotalPaid * 0.22);
       final territoryMktSum = activeMarkets.fold(0.0, (s, tm) => s + tm.marketingBudgetMonthlyM);
       final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + territoryMktSum + grossRevM * 0.07);
@@ -583,7 +597,8 @@ class OttSystem {
       final totalUsersM = newTotalPaid + p.totalFreeUsersM;
       p.currentArpuUsd = totalUsersM > 0 ? SimMath.round2(totalRevM / totalUsersM) : 0.0;
       p.currentCacUsd = OttRules.cacUsd(mktCostM, totalGrossAddsM);
-      p.currentLtvUsd = OttRules.ltvUsd(p.currentArpuUsd, p.currentChurnRateMonthly);
+      final realMargin = totalRevM > 0.01 ? SimMath.clamp(opProfitM / totalRevM, 0.12, 0.72) : 0.42;
+      p.currentLtvUsd = OttRules.ltvUsd(p.currentArpuUsd, p.currentChurnRateMonthly, grossMargin: realMargin);
       p.currentMauM = SimMath.round2((newTotalPaid + p.totalFreeUsersM) * 0.88);
       p.currentOperatingProfitMonthlyM = opProfitM;
       p.currentCashBurnMonthlyM = opProfitM < 0 ? opProfitM.abs() : 0.0;

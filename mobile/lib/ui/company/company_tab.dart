@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
+import '../visuals/artwork_engine.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
@@ -503,7 +504,7 @@ class _CompanyTabState extends State<CompanyTab> {
                 showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Offline Save Code (v51)'),
+                    title: const Text('Offline Save Code (v52.1)'),
                     content: SelectableText(code.length > 160 ? '${code.substring(0, 160)}… (${code.length} chars)' : code),
                     actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
                   ),
@@ -703,9 +704,45 @@ class _CompanyTabState extends State<CompanyTab> {
                 onChanged: (_) => widget.controller.toggleHaptics(),
               ),
               SwitchListTile(
+                title: const Text('Battery Saver (static art, shaders off)'),
+                value: widget.controller.batterySaver,
+                onChanged: (_) => widget.controller.toggleBatterySaver(),
+              ),
+              SwitchListTile(
                 title: const Text('Reduced Motion (static GLSL frames)'),
                 value: widget.controller.reducedMotion,
                 onChanged: (_) => widget.controller.toggleReducedMotion(),
+              ),
+              ListTile(
+                title: const Text('Artwork Quality Tier'),
+                subtitle: Text(
+                  'Device: ${ArtworkEngine.deviceManager.tier.toUpperCase()} · '
+                  'Cache: ${ArtworkEngine.cache.length}/${ArtworkEngine.cache.maxEntries} '
+                  '(${ArtworkEngine.cache.hits} hits, ${ArtworkEngine.cache.evictions} evictions)',
+                ),
+                trailing: DropdownButton<String>(
+                  value: widget.controller.artworkQuality,
+                  items: const [
+                    DropdownMenuItem(value: 'battery', child: Text('Battery')),
+                    DropdownMenuItem(value: 'standard', child: Text('Standard')),
+                    DropdownMenuItem(value: 'cinematic', child: Text('Cinematic')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) widget.controller.setArtworkQuality(v);
+                  },
+                ),
+              ),
+              ListTile(
+                title: const Text('Artwork Cache & Offline Engine'),
+                subtitle: const Text('Hybrid library: 13 key-art plates + 4 graded variants · 0 MB neural runtime'),
+                trailing: TextButton(
+                  onPressed: () {
+                    ArtworkEngine.cache.clear();
+                    showFeedback(context, 'Cleared composited artwork cache.');
+                    setState(() {});
+                  },
+                  child: const Text('Clear'),
+                ),
               ),
               SwitchListTile(
                 title: const Text('Auto-pause on Urgent Decisions'),

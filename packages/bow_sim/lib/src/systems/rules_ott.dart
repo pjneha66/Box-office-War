@@ -147,13 +147,14 @@ class OttRules {
         .clamp(0.05, 4.0);
     final competitiveShare = SimMath.clamp(myPower / (myPower + rivalPower * 2.2), 0.02, 0.68);
 
-    // Unclaimed finite pool (note: households can stack ~1.8 paid services avg!).
+    // Unclaimed finite pool (no artificial positive floor once saturated!).
     final maxStackedSlots = capHH * 1.65;
     final usedSlots = i.currentPaidSubsM + i.totalRivalPaidSubsM;
-    final headroom = (maxStackedSlots - usedSlots).clamp(capHH * 0.04, maxStackedSlots);
+    final headroom = (maxStackedSlots - usedSlots).clamp(0.0, maxStackedSlots);
+    final platformMaxByPool = (maxStackedSlots - i.totalRivalPaidSubsM).clamp(0.0, capHH * 0.85);
 
     // Natural target share prevents unbounded explosive growth.
-    final targetPaidSubs = (capHH * competitiveShare * 0.85).clamp(0.0, capHH * 0.72);
+    final targetPaidSubs = (capHH * competitiveShare * 0.85).clamp(0.0, platformMaxByPool);
     final pullGap = (targetPaidSubs - i.currentPaidSubsM);
     var grossAdds = 0.0;
     if (pullGap > 0) {
@@ -203,7 +204,7 @@ class OttRules {
 
     final churned = (i.currentPaidSubsM * churnRate).clamp(0.0, i.currentPaidSubsM);
     final nextPaid = (i.currentPaidSubsM + grossAdds + returning - churned)
-        .clamp(0.0, capHH * 0.85);
+        .clamp(0.0, platformMaxByPool);
 
     // 6. Free ad-supported users (FAST) — scales strongly in price-sensitive markets.
     var nextFree = i.currentFreeUsersM;
@@ -285,8 +286,8 @@ class OttRules {
     return SimMath.round2(SimMath.clamp(marketingSpendM / grossAddsM, 0.0, 999.0));
   }
 
-  /// Customer lifetime value in USD assuming gross margin ~55%.
-  static double ltvUsd(double arpuUsd, double monthlyChurnRate, {double grossMargin = 0.55}) {
+  /// Customer lifetime value in USD using realistic streaming margin (~42% default).
+  static double ltvUsd(double arpuUsd, double monthlyChurnRate, {double grossMargin = 0.42}) {
     final ch = SimMath.clamp(monthlyChurnRate, 0.015, 0.40);
     return SimMath.round2(SimMath.clamp((arpuUsd * grossMargin) / ch, 0.0, 5000.0));
   }

@@ -90,6 +90,9 @@ class OttSubscriberCohorts {
     this.joinedReason = '',
     this.stayedReason = '',
     this.churnReason = '',
+    this.cohortsInitialized = false,
+    this.showDrivenSubsM = 0.0,
+    this.postFinaleChurnBoost = 0.0,
   });
 
   double newSubsM;
@@ -105,6 +108,20 @@ class OttSubscriberCohorts {
   String joinedReason;
   String stayedReason;
   String churnReason;
+  bool cohortsInitialized;
+  double showDrivenSubsM;
+  double postFinaleChurnBoost;
+
+  double get totalPaidM => SimMath.round4(
+        newSubsM +
+            longTermSubsM +
+            franchiseFansM +
+            priceSensitiveM +
+            familySubsM +
+            sportsViewersM +
+            regionalViewersM +
+            casualViewersM,
+      );
 
   Map<String, dynamic> toJson() => {
         'n': newSubsM,
@@ -120,6 +137,9 @@ class OttSubscriberCohorts {
         'jr': joinedReason,
         'sr': stayedReason,
         'cr': churnReason,
+        'ci': cohortsInitialized,
+        'sds': showDrivenSubsM,
+        'pfc': postFinaleChurnBoost,
       };
 
   factory OttSubscriberCohorts.fromJson(Map<String, dynamic> j) => OttSubscriberCohorts(
@@ -136,6 +156,9 @@ class OttSubscriberCohorts {
         joinedReason: j['jr'] is String ? j['jr'] as String : '',
         stayedReason: j['sr'] is String ? j['sr'] as String : '',
         churnReason: j['cr'] is String ? j['cr'] as String : '',
+        cohortsInitialized: j['ci'] == true,
+        showDrivenSubsM: _d(j['sds']),
+        postFinaleChurnBoost: SimMath.clamp(_d(j['pfc']), 0.0, 0.25),
       );
 }
 
@@ -396,7 +419,7 @@ class RivalStrategyProfile {
   String archetypeId;
   double riskTolerance;
   double contentBudgetPct;
-  final List<String> genreStrengths;
+  List<String> genreStrengths;
   final List<String> regionalPriorities;
   double targetMarketShareBo;
   double targetMarketShareOtt;
@@ -497,6 +520,7 @@ class TalentContract {
     required this.companyId,
     this.projectMovieId = 0,
     this.projectSeriesId = 0,
+    this.reservationId = 0,
     required this.roleId,
     required this.upfrontSalaryM,
     this.profitSharePct = 0.0,
@@ -508,7 +532,7 @@ class TalentContract {
     this.ottBonusPaid = false,
     this.sequelCommitted = false,
     this.multiPictureCount = 1,
-    this.multiPictureUsed = 1,
+    this.multiPictureUsed = 0,
     this.exclusive = false,
     this.creativeControl = 0.4,
     this.startDay = 1,
@@ -521,8 +545,9 @@ class TalentContract {
   final int id;
   final int talentId;
   final String companyId;
-  final int projectMovieId;
-  final int projectSeriesId;
+  int projectMovieId;
+  int projectSeriesId;
+  final int reservationId;
   final String roleId;
   final double upfrontSalaryM;
   final double profitSharePct;
@@ -549,6 +574,7 @@ class TalentContract {
         'cid': companyId,
         'mid': projectMovieId,
         'sid': projectSeriesId,
+        'res': reservationId,
         'r': roleId,
         'up': upfrontSalaryM,
         'ps': profitSharePct,
@@ -576,6 +602,7 @@ class TalentContract {
         companyId: j['cid'] is String ? j['cid'] as String : '',
         projectMovieId: _i(j['mid']),
         projectSeriesId: _i(j['sid']),
+        reservationId: _i(j['res']),
         roleId: j['r'] is String ? j['r'] as String : 'lead_actor',
         upfrontSalaryM: _d(j['up']),
         profitSharePct: SimMath.clamp(_d(j['ps']), 0, 0.25),
@@ -587,7 +614,7 @@ class TalentContract {
         ottBonusPaid: j['op'] == true,
         sequelCommitted: j['sq'] == true,
         multiPictureCount: _i(j['mp'], 1).clamp(1, 5),
-        multiPictureUsed: _i(j['mu'], 1).clamp(0, 5),
+        multiPictureUsed: _i(j['mu'], 0).clamp(0, 5),
         exclusive: j['ex'] == true,
         creativeControl: SimMath.clamp(_d(j['cc'], 0.4), 0, 1),
         startDay: _i(j['sd'], 1),
@@ -603,6 +630,8 @@ class TalentOffer {
     required this.id,
     required this.talentId,
     required this.companyId,
+    this.projectMovieId = 0,
+    this.projectSeriesId = 0,
     required this.movieTitle,
     required this.genreId,
     required this.scriptQuality,
@@ -632,12 +661,15 @@ class TalentOffer {
     this.counterUpfrontM = 0.0,
     this.counterProfitSharePct = 0.0,
     this.counterBoBonusM = 0.0,
+    this.counterOttBonusM = 0.0,
     this.acceptanceScore = 0.5,
   });
 
   final int id;
   final int talentId;
   final String companyId;
+  final int projectMovieId;
+  final int projectSeriesId;
   final String movieTitle;
   final String genreId;
   final double scriptQuality;
@@ -667,6 +699,7 @@ class TalentOffer {
   double counterUpfrontM;
   double counterProfitSharePct;
   double counterBoBonusM;
+  double counterOttBonusM;
   double acceptanceScore;
 
   bool get isOpen => status == 'open' || status == 'countered';
@@ -675,6 +708,8 @@ class TalentOffer {
         'id': id,
         'tid': talentId,
         'cid': companyId,
+        'mid': projectMovieId,
+        'sid': projectSeriesId,
         'mt': movieTitle,
         'g': genreId,
         'sq': scriptQuality,
@@ -704,6 +739,7 @@ class TalentOffer {
         'cup': counterUpfrontM,
         'cps': counterProfitSharePct,
         'cbm': counterBoBonusM,
+        'com': counterOttBonusM,
         'acc': acceptanceScore,
       };
 
@@ -711,6 +747,8 @@ class TalentOffer {
         id: _i(j['id']),
         talentId: _i(j['tid']),
         companyId: j['cid'] is String ? j['cid'] as String : '',
+        projectMovieId: _i(j['mid']),
+        projectSeriesId: _i(j['sid']),
         movieTitle: j['mt'] is String ? j['mt'] as String : '',
         genreId: j['g'] is String ? j['g'] as String : 'drama',
         scriptQuality: _d(j['sq'], 65),
@@ -740,6 +778,7 @@ class TalentOffer {
         counterUpfrontM: _d(j['cup']),
         counterProfitSharePct: _d(j['cps']),
         counterBoBonusM: _d(j['cbm']),
+        counterOttBonusM: _d(j['com']),
         acceptanceScore: _d(j['acc'], 0.5),
       );
 }

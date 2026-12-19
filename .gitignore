@@ -29,6 +29,9 @@ game_screenshot.png
 .*/._*
 **/._*
 
+# Dart/Flutter generated tool state
+.dart_tool/
+
 # ── local AI tool scratch dirs ──
 .dsh/
 .zcode/

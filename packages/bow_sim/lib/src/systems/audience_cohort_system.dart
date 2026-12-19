@@ -284,7 +284,31 @@ class AudienceCohortSystem {
     return allowed;
   }
 
-  /// Recomputes distinct OTT subscriber cohorts & multi-homing household bounds!
+  /// Remaining finite attention hours in [marketId] this month.
+  static double remainingAttentionHours(WorldState state, String marketId) {
+    final dm = marketState(state, marketId);
+    return (dm.maxMonthlyAttentionHoursM - dm.monthlyAttentionUsedHoursM)
+        .clamp(0.0, dm.maxMonthlyAttentionHoursM);
+  }
+
+  /// Marks elevated post-finale cancellation risk when a major series ends.
+  static void triggerPostFinaleChurnRisk(
+    OttPlatform plat, {
+    required double showSubsM,
+    required double severity,
+  }) {
+    final c = plat.subscriberCohorts;
+    c.showDrivenSubsM = SimMath.round4((c.showDrivenSubsM + showSubsM).clamp(0.0, plat.totalPaidSubscribersM));
+    final frac = plat.totalPaidSubscribersM > 0.01
+        ? (showSubsM / plat.totalPaidSubscribersM).clamp(0.0, 0.45)
+        : 0.05;
+    c.postFinaleChurnBoost = SimMath.round4((c.postFinaleChurnBoost + frac * severity * 0.08).clamp(0.0, 0.14));
+  }
+
+  /// Persistent decision-making OTT subscriber cohort evolution.
+  /// Seeds initial cohort composition once; thereafter each cohort evolves
+  /// independently based on price sensitivity, content supply, satisfaction,
+  /// churn, and post-finale cancellation risk!
   static void updateOttCohorts(
     WorldState state,
     OttPlatform plat, {
@@ -301,33 +325,92 @@ class AudienceCohortSystem {
     final hasSports = activeCatalog.any((t) => t.contentType == ContentType.sportsBroadcast);
     final hasFamily = activeCatalog.any((t) => t.genreId == 'animation' || t.genreId == 'family');
     final hasRegional = activeCatalog.any((t) => t.language != 'English');
-    final hasFranchise = state.movies.any((m) => m.franchiseId > 0 && m.directOttPlatformId == plat.id);
+    final hasFranchise = state.movies.any((m) => m.franchiseId > 0 && m.directOttPlatformId == plat.id) ||
+        activeCatalog.any((t) => t.sourceMovieId > 0 && (state.movieById(t.sourceMovieId)?.franchiseId ?? 0) > 0);
 
-    // Multi-homing household constraint: compute share of household entertainment budget
     final avgPrice = plat.weightedAvgPaidPriceUsd <= 0 ? 9.99 : plat.weightedAvgPaidPriceUsd;
     final launched = plat.territories.values.where((t) => t.launched).toList();
     final avgBudget = launched.isEmpty
         ? 24.0
         : launched.fold(0.0, (s, t) => s + SimMath.clamp(MarketsData.byId(t.marketId).affordabilityIndex * 28.0, 3.2, 42.0)) / launched.length;
+    final pricePressure = SimMath.clamp(avgPrice / (avgBudget * 0.45), 0.5, 2.2);
     final maxSlotsPerHh = SimMath.clamp(avgBudget / avgPrice, 0.5, 3.5);
-    final multiHomeShare = SimMath.clamp((maxSlotsPerHh - 1.0) * 0.25, 0.05, 0.65);
+    final multiHomeShare = SimMath.clamp((maxSlotsPerHh - 1.0) * 0.25, 0.04, 0.65);
 
     final c = plat.subscriberCohorts;
-    c.newSubsM = SimMath.round4(grossAddsM.clamp(0.0, paid));
-    final remain = (paid - c.newSubsM).clamp(0.0, paid);
-    c.franchiseFansM = SimMath.round4(remain * (hasFranchise ? 0.16 : 0.06));
-    c.familySubsM = SimMath.round4(remain * (hasFamily ? 0.18 : 0.08));
-    c.sportsViewersM = SimMath.round4(remain * (hasSports ? 0.14 : 0.04));
-    c.regionalViewersM = SimMath.round4(remain * (hasRegional ? 0.17 : 0.06));
-    c.priceSensitiveM = SimMath.round4(remain * (avgPrice <= 9.5 ? 0.22 : 0.10));
-    final allocated = c.franchiseFansM + c.familySubsM + c.sportsViewersM + c.regionalViewersM + c.priceSensitiveM;
-    final rest = (remain - allocated).clamp(0.0, remain);
-    c.longTermSubsM = SimMath.round4(rest * (1.0 - plat.currentChurnRateMonthly * 4).clamp(0.35, 0.85));
-    c.casualViewersM = SimMath.round4((rest - c.longTermSubsM).clamp(0.0, rest));
-    c.adSupportedUsersM = SimMath.round4(free + c.priceSensitiveM * 0.6);
+    if (!c.cohortsInitialized || c.totalPaidM <= 0.001) {
+      // Initial seed based on current catalog composition (runs once!).
+      c.newSubsM = SimMath.round4(grossAddsM.clamp(0.0, paid));
+      final remain = (paid - c.newSubsM).clamp(0.0, paid);
+      c.franchiseFansM = SimMath.round4(remain * (hasFranchise ? 0.16 : 0.06));
+      c.familySubsM = SimMath.round4(remain * (hasFamily ? 0.18 : 0.08));
+      c.sportsViewersM = SimMath.round4(remain * (hasSports ? 0.14 : 0.04));
+      c.regionalViewersM = SimMath.round4(remain * (hasRegional ? 0.17 : 0.06));
+      c.priceSensitiveM = SimMath.round4(remain * (avgPrice <= 9.5 ? 0.20 : 0.10));
+      final allocated = c.franchiseFansM + c.familySubsM + c.sportsViewersM + c.regionalViewersM + c.priceSensitiveM;
+      final rest = (remain - allocated).clamp(0.0, remain);
+      c.longTermSubsM = SimMath.round4(rest * 0.65);
+      c.casualViewersM = SimMath.round4((rest - c.longTermSubsM).clamp(0.0, rest));
+      c.cohortsInitialized = true;
+    } else {
+      // Persistent cohort evolution: graduate 35% of last month's new subs -> long-term/core
+      final graduated = c.newSubsM * 0.35;
+      c.longTermSubsM += graduated * (plat.satisfaction >= 0.65 ? 0.72 : 0.45);
+      c.casualViewersM += graduated * (plat.satisfaction >= 0.65 ? 0.28 : 0.55);
+      c.newSubsM = (c.newSubsM - graduated).clamp(0.0, 1500.0);
+
+      // Cohort-specific retention weights (price-sensitive & casual churn faster!)
+      final chRate = plat.currentChurnRateMonthly;
+      final finaleHit = c.postFinaleChurnBoost;
+      c.franchiseFansM *= (1.0 - (chRate * (hasFranchise ? 0.55 : 1.35)).clamp(0.0, 0.35));
+      c.familySubsM *= (1.0 - (chRate * (hasFamily ? 0.65 : 1.25)).clamp(0.0, 0.35));
+      c.sportsViewersM *= (1.0 - (chRate * (hasSports ? 0.60 : 1.55)).clamp(0.0, 0.40));
+      c.regionalViewersM *= (1.0 - (chRate * (hasRegional ? 0.65 : 1.25)).clamp(0.0, 0.35));
+      c.priceSensitiveM *= (1.0 - (chRate * pricePressure * 1.35).clamp(0.0, 0.45));
+      c.longTermSubsM *= (1.0 - (chRate * 0.48).clamp(0.0, 0.25));
+      c.casualViewersM *= (1.0 - (chRate * 1.45 + finaleHit).clamp(0.0, 0.48));
+      c.showDrivenSubsM = SimMath.round4((c.showDrivenSubsM * (1.0 - chRate - finaleHit * 2.0)).clamp(0.0, paid));
+
+      // Distribute this month's gross additions into matching cohorts
+      c.newSubsM += grossAddsM * 0.48;
+      final themed = grossAddsM * 0.52;
+      final wFr = hasFranchise ? 1.6 : 0.4;
+      final wFa = hasFamily ? 1.5 : 0.5;
+      final wSp = hasSports ? 1.4 : 0.3;
+      final wRg = hasRegional ? 1.5 : 0.4;
+      final wPs = avgPrice <= 9.5 ? 2.0 : 0.7;
+      final wSum = wFr + wFa + wSp + wRg + wPs;
+      c.franchiseFansM += themed * (wFr / wSum);
+      c.familySubsM += themed * (wFa / wSum);
+      c.sportsViewersM += themed * (wSp / wSum);
+      c.regionalViewersM += themed * (wRg / wSum);
+      c.priceSensitiveM += themed * (wPs / wSum);
+
+      // Reconcile cohort sum cleanly to authoritative paid subscriber total
+      final curSum = c.totalPaidM;
+      if (curSum > 0.0001) {
+        final scale = paid / curSum;
+        c.newSubsM = SimMath.round4(c.newSubsM * scale);
+        c.longTermSubsM = SimMath.round4(c.longTermSubsM * scale);
+        c.franchiseFansM = SimMath.round4(c.franchiseFansM * scale);
+        c.familySubsM = SimMath.round4(c.familySubsM * scale);
+        c.sportsViewersM = SimMath.round4(c.sportsViewersM * scale);
+        c.regionalViewersM = SimMath.round4(c.regionalViewersM * scale);
+        c.priceSensitiveM = SimMath.round4(c.priceSensitiveM * scale);
+        c.casualViewersM = SimMath.round4((paid - (c.newSubsM + c.longTermSubsM + c.franchiseFansM + c.familySubsM + c.sportsViewersM + c.regionalViewersM + c.priceSensitiveM)).clamp(0.0, paid));
+      } else {
+        c.casualViewersM = SimMath.round4(paid);
+      }
+      // Decay post-finale shock smoothly month over month
+      c.postFinaleChurnBoost = SimMath.round4(c.postFinaleChurnBoost * 0.45);
+    }
+
+    c.adSupportedUsersM = SimMath.round4(free + c.priceSensitiveM * 0.55);
     c.multiHomeHouseholdsM = SimMath.round4(paid * multiHomeShare);
     c.joinedReason = primaryJoinReason;
     c.stayedReason = plat.satisfaction >= 0.7 ? 'Strong satisfaction & delivered originals' : 'Price/value balance retained core cohort';
-    c.churnReason = churnedM > grossAddsM ? primaryChurnReason : 'Normal seasonal rotation';
+    c.churnReason = c.postFinaleChurnBoost > 0.015
+        ? 'Post-finale cancellation spike after major season ended'
+        : (churnedM > grossAddsM ? primaryChurnReason : 'Normal seasonal rotation');
   }
 }

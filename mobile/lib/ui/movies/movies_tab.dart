@@ -11,7 +11,6 @@ import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
-import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import '../v52_sheets.dart';
@@ -794,7 +793,7 @@ class _MoviesTabState extends State<MoviesTab> {
                 ),
               ),
             ),
-            if (w.releaseResults.isNotEmpty) ...[
+            if (w.releaseResults.any((r) => r.isMovie && r.entityId == selected.id)) ...[
               const SizedBox(width: 8),
               ActionButton(
                 label: 'Release Report',
@@ -802,7 +801,7 @@ class _MoviesTabState extends State<MoviesTab> {
                 color: c.accent,
                 onPressed: () => showReleaseDayResultSheet(
                   context: context,
-                  result: w.releaseResults.first,
+                  result: w.releaseResults.firstWhere((r) => r.isMovie && r.entityId == selected.id),
                   reducedMotion: widget.controller.reducedMotion,
                 ),
               ),
@@ -889,35 +888,31 @@ class _MoviesTabState extends State<MoviesTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: BowShaderBackdrop(
-            kind: BowShaderKind.boxOfficeGlow,
-            warmth: 1.0,
-            opacity: 0.45,
-            reducedMotion: widget.controller.reducedMotion,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: c.accent.withValues(alpha: 0.5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('BOX OFFICE WARS · ALL-TIME RECORDS', style: t.labelSmall?.copyWith(color: c.gold)),
-                  const SizedBox(height: 6),
-                  Text(
-                    rec.biggestOpeningWeekendM > 0
-                        ? 'OW Record: ${rec.biggestOpeningWeekendTitle} (${SimMath.formatMoney(rec.biggestOpeningWeekendM)})'
-                        : 'Advance releases to establish opening records!',
-                    style: t.titleMedium,
-                  ),
-                  if (rec.highestWorldwideM > 0)
-                    Text('WW Record: ${rec.highestWorldwideTitle} (${SimMath.formatMoney(rec.highestWorldwideM)})', style: t.bodySmall),
-                ],
-              ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [c.accent.withValues(alpha: 0.22), c.surface],
             ),
+            border: Border.all(color: c.accent.withValues(alpha: 0.40), width: 0.8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('BOX OFFICE WARS · ALL-TIME RECORDS', style: t.labelSmall?.copyWith(color: c.gold)),
+              const SizedBox(height: 6),
+              Text(
+                rec.biggestOpeningWeekendM > 0
+                    ? 'OW Record: ${rec.biggestOpeningWeekendTitle} (${SimMath.formatMoney(rec.biggestOpeningWeekendM)})'
+                    : 'Advance releases to establish opening records!',
+                style: t.titleMedium,
+              ),
+              if (rec.highestWorldwideM > 0)
+                Text('WW Record: ${rec.highestWorldwideTitle} (${SimMath.formatMoney(rec.highestWorldwideM)})', style: t.bodySmall),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -987,7 +982,15 @@ class _MoviesTabState extends State<MoviesTab> {
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text(f.name, style: t.titleLarge)),
+                    Expanded(
+                      child: FranchiseEmblem(
+                        name: f.name,
+                        genreId: f.primaryGenreId,
+                        seed: f.visualSeed != 0 ? f.visualSeed : f.id,
+                        rebootIndex: f.rebootStyleIndex,
+                        entriesCount: f.entriesCount,
+                      ),
+                    ),
                     if (f.isSharedUniverse)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

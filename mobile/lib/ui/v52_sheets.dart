@@ -398,6 +398,57 @@ Future<void> showMovieCampaignBuilderSheet({
                     Text('Budget: ${SimMath.formatMoney(budget)} · Duration: ${duration}d', style: t.bodySmall),
                     Slider(min: 1.0, max: 60.0, value: budget, onChanged: (v) => setModal(() => budget = SimMath.round1(v))),
                     Slider(min: 7, max: 60, value: duration.toDouble(), onChanged: (v) => setModal(() => duration = v.round())),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('camp_reg_$region'),
+                            isExpanded: true,
+                            initialValue: region,
+                            decoration: const InputDecoration(labelText: 'Region'),
+                            items: [
+                              const DropdownMenuItem(value: 'ALL', child: Text('Global (ALL)')),
+                              for (final mk in MarketsData.markets)
+                                DropdownMenuItem(value: mk.id, child: Text(mk.shortName)),
+                            ],
+                            onChanged: (v) => setModal(() => region = v ?? 'ALL'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            key: ValueKey('camp_aud_$audience'),
+                            isExpanded: true,
+                            initialValue: audience,
+                            decoration: const InputDecoration(labelText: 'Audience'),
+                            items: const [
+                              DropdownMenuItem(value: 'four_quadrant', child: Text('4-Quadrant')),
+                              DropdownMenuItem(value: 'young_adult', child: Text('Young Adult')),
+                              DropdownMenuItem(value: 'family', child: Text('Family')),
+                              DropdownMenuItem(value: 'adult_prestige', child: Text('Prestige')),
+                              DropdownMenuItem(value: 'regional', child: Text('Regional')),
+                            ],
+                            onChanged: (v) => setModal(() => audience = v ?? movie.targetAudience),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('camp_dir_$creative'),
+                      isExpanded: true,
+                      initialValue: creative,
+                      decoration: const InputDecoration(labelText: 'Creative Strategy'),
+                      items: const [
+                        DropdownMenuItem(value: 'mass_spectacle', child: Text('Mass Spectacle')),
+                        DropdownMenuItem(value: 'critics_prestige', child: Text('Critics & Prestige')),
+                        DropdownMenuItem(value: 'fan_nostalgia', child: Text('Fan & Franchise')),
+                        DropdownMenuItem(value: 'viral_mystery', child: Text('Viral / Mystery')),
+                      ],
+                      onChanged: (v) => setModal(() => creative = v ?? 'mass_spectacle'),
+                    ),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,

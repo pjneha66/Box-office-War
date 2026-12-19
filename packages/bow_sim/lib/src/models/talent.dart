@@ -73,6 +73,7 @@ class TalentMember {
     this.trait = '',
     this.injuryDaysLeft = 0,
     this.careerStateLabel = '',
+    this.identitySeed = 0,
     Map<String, double>? relationships,
     List<FilmographyCredit>? filmography,
   })  : relationships = Map.of(relationships ?? const {}),
@@ -104,6 +105,7 @@ class TalentMember {
   String trait;
   int injuryDaysLeft;
   String careerStateLabel;
+  int identitySeed;
   final Map<String, double> relationships; // key: talentId or companyId -> -100..100
   final List<FilmographyCredit> filmography;
 
@@ -154,6 +156,7 @@ class TalentMember {
         'trait': trait,
         'inj': injuryDaysLeft,
         'cst': careerStateLabel,
+        'idS': identitySeed,
         'rel': relationships,
         'credits': filmography.map((c) => c.toJson()).toList(),
       };
@@ -189,6 +192,7 @@ class TalentMember {
       trait: j['trait'] is String ? j['trait'] as String : '',
       injuryDaysLeft: j['inj'] is num ? (j['inj'] as num).toInt() : 0,
       careerStateLabel: j['cst'] is String ? j['cst'] as String : '',
+      identitySeed: j['idS'] is num ? (j['idS'] as num).toInt() : 0,
       relationships: relRaw.map((k, v) => MapEntry(k.toString(), v is num ? v.toDouble() : 0)),
       filmography: creditsRaw
           .whereType<Map<dynamic, dynamic>>()

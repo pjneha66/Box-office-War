@@ -1431,6 +1431,185 @@ Future<void> main() async {
     });
   }
 
+  // ── v52.1 Regression Suite ───────────────────────────────────────────────
+  await _test('v52.1 [1] Simultaneous attention clamping scales competing movies proportionally', () async {
+    final w = WorldFactory.createWorld(companyName: 'AttnCap Studio', origin: CareerOrigin.establishedStudio, seed: 'ATTN521');
+    final m1 = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Alpha', genreId: 'action', scale: MovieScale.mid, budgetM: 25, scriptQuality: 78)).value!;
+    final m2 = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Beta', genreId: 'action', scale: MovieScale.mid, budgetM: 25, scriptQuality: 78)).value!;
+    for (final m in [m1, m2]) {
+      m.phase = ProductionPhase.ready;
+      m.postProduction.finalDelivered = true;
+      BoxOfficeSystem.scheduleRelease(w, movieId: m.id, releaseDay: w.calendar.dayIndex, strategy: ReleaseStrategy.wide, theatricalWindowDays: 45, targetMarkets: const ['us_ca']);
+    }
+    final dm = AudienceCohortSystem.marketState(w, 'us_ca');
+    dm.maxMonthlyAttentionHoursM = 1.0;
+    dm.monthlyAttentionUsedHoursM = 0.0;
+    BoxOfficeSystem.launchScheduledReleases(w);
+    BoxOfficeSystem.tickDaily(w);
+    _expect(dm.monthlyAttentionUsedHoursM <= dm.maxMonthlyAttentionHoursM + 0.01, 'market attention never exceeded');
+    _expect((m1.domesticGrossM > 0) && (m2.domesticGrossM > 0), 'simultaneous allocation shares remaining budget across both films');
+  });
+
+  await _test('v52.1 [2] MarketBoxOfficeRun caches lastCohortMult across days 1..6', () async {
+    final w = WorldFactory.createWorld(companyName: 'Cache Cohort', origin: CareerOrigin.establishedStudio, seed: 'COH521');
+    final m = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Holdover', genreId: 'horror', scale: MovieScale.indie, budgetM: 8, scriptQuality: 80)).value!;
+    m.phase = ProductionPhase.ready;
+    m.postProduction.finalDelivered = true;
+    BoxOfficeSystem.scheduleRelease(w, movieId: m.id, releaseDay: w.calendar.dayIndex, strategy: ReleaseStrategy.wide, theatricalWindowDays: 45, targetMarkets: const ['us_ca']);
+    BoxOfficeSystem.launchScheduledReleases(w);
+    BoxOfficeSystem.tickDaily(w);
+    final d0Mult = m.marketRuns['us_ca']!.lastCohortMult;
+    final d0Day = m.marketRuns['us_ca']!.lastCohortRefreshDay;
+    w.calendar.advanceOneDay();
+    BoxOfficeSystem.tickDaily(w);
+    _expect(m.marketRuns['us_ca']!.lastCohortRefreshDay == d0Day, 'day 1 reuses cached cohort refresh day');
+    _expect(m.marketRuns['us_ca']!.lastCohortMult == d0Mult, 'day 1 keeps cached cohort multiplier instead of resetting to 1.0');
+  });
+
+  await _test('v52.1 [3] Persistent OTT subscriber cohorts evolve & reconcile to paid subs', () async {
+    final w = WorldFactory.createWorld(companyName: 'CohortOTT', origin: CareerOrigin.establishedStreamer, seed: 'OTTCOH521');
+    final p = w.playerPrimaryPlatform!;
+    final sim = WorldSimulation(w);
+    sim.advanceDays(35, respectAutoPause: false);
+    _expect(p.subscriberCohorts.cohortsInitialized, 'cohorts initialized persistently');
+    final diff1 = (p.subscriberCohorts.totalPaidM - p.totalPaidSubscribersM).abs();
+    _expect(diff1 < 0.05, 'cohort sum reconciles to totalPaidSubscribersM (diff=$diff1)');
+    final m1Long = p.subscriberCohorts.longTermSubsM;
+    sim.advanceDays(60, respectAutoPause: false);
+    _expect(p.subscriberCohorts.longTermSubsM != m1Long, 'persistent cohorts evolve month over month');
+  });
+
+  await _test('v52.1 [4] Post-finale churn risk elevates after flagship series ends', () async {
+    final w = WorldFactory.createWorld(companyName: 'FinaleOTT', origin: CareerOrigin.establishedStreamer, seed: 'FIN521');
+    final p = w.playerPrimaryPlatform!;
+    final before = p.subscriberCohorts.postFinaleChurnBoost;
+    AudienceCohortSystem.triggerPostFinaleChurnRisk(p, showSubsM: p.totalPaidSubscribersM * 0.20, severity: 1.15);
+    _expect(p.subscriberCohorts.postFinaleChurnBoost > before, 'post-finale churn boost increases');
+    _expect(p.subscriberCohorts.showDrivenSubsM > 0, 'show-driven subs tracked');
+  });
+
+  await _test('v52.1 [5] TalentContract binds movieId, prevents double salary charge & rejects expired offers', () async {
+    final w = WorldFactory.createWorld(companyName: 'Bind Studio', origin: CareerOrigin.establishedStudio, seed: 'BIND521');
+    final star = w.talent.firstWhere((t) => !t.retired && t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    final cash0 = w.playerCompany.cashM;
+    final off = TalentNegotiationSystem.submitOffer(
+      w,
+      talentId: star.id,
+      companyId: w.playerCompanyId,
+      movieTitle: 'Bound Film',
+      genreId: 'action',
+      scriptQuality: 85,
+      directorReputation: 78,
+      isFranchise: false,
+      upfrontSalaryM: star.salaryM * 1.4,
+      profitSharePct: 0.05,
+    ).value!;
+    final ctr = TalentNegotiationSystem.acceptOffer(w, off.id).value!;
+    final afterSign = w.playerCompany.cashM;
+    final feePaid = cash0 - afterSign;
+    _expect(feePaid > 0, 'signing charges upfront salary once');
+    final mRes = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: MovieCreationSpec(title: 'Bound Film', genreId: 'action', scale: MovieScale.mid, budgetM: 24, leadCastIds: [star.id]),
+    );
+    _expect(mRes.ok, 'pre-signed actor is NOT self-blocked at greenlight');
+    final m = mRes.value!;
+    _expect(ctr.projectMovieId == m.id, 'contract bound to real movieId on greenlight');
+    _expect(m.profitShareByTalentId[star.id] == ctr.profitSharePct, 'backend share stored per movie');
+    _expect(star.profitShareRate == 0.0, 'global TalentMember.profitShareRate untouched');
+    // Check expired offer rejection
+    final star2 = w.talent.firstWhere((t) => t.id != star.id && !t.retired && t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    final off2 = TalentNegotiationSystem.submitOffer(w, talentId: star2.id, companyId: w.playerCompanyId, movieTitle: 'Late Film', genreId: 'drama', scriptQuality: 86, directorReputation: 80, isFranchise: false, upfrontSalaryM: star2.salaryM * 1.5).value!;
+    off2.deadlineDay = w.calendar.dayIndex - 1;
+    _expect(!TalentNegotiationSystem.acceptOffer(w, off2.id).ok, 'expired offer rejected');
+  });
+
+  await _test('v52.1 [6] Conditional bonuses pay strictly for bound projectMovieId (not loose talent match)', () async {
+    final w = WorldFactory.createWorld(companyName: 'BonusGuard', origin: CareerOrigin.establishedStudio, seed: 'BON521');
+    final star = w.talent.firstWhere((t) => !t.retired && t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    final mA = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: MovieCreationSpec(title: 'Movie A', genreId: 'action', scale: MovieScale.mid, budgetM: 20, leadCastIds: [star.id])).value!;
+    final mB = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Movie B', genreId: 'drama', scale: MovieScale.mid, budgetM: 20)).value!;
+    mB.leadCastIds.add(star.id);
+    mB.domesticGrossM = 300.0;
+    final ctr = TalentContract(
+      id: w.ids.next(),
+      talentId: star.id,
+      companyId: w.playerCompanyId,
+      projectMovieId: mA.id,
+      roleId: 'lead_actor',
+      upfrontSalaryM: 2.0,
+      boBonusThresholdM: 100.0,
+      boBonusM: 5.0,
+    );
+    w.talentContracts.add(ctr);
+    TalentNegotiationSystem.settleConditionalBonuses(w, mB);
+    _expect(!ctr.boBonusPaid, 'bonus for Movie A NOT paid on unrelated Movie B even with same actor');
+    mA.domesticGrossM = 200.0;
+    TalentNegotiationSystem.settleConditionalBonuses(w, mA);
+    _expect(ctr.boBonusPaid, 'bonus paid once Movie A itself crosses threshold');
+  });
+
+  await _test('v52.1 [7] StrategicRivalSystem pivot syncs archetypeId, comp.strategy & preserves nextYearPlan', () async {
+    final w = WorldFactory.createWorld(companyName: 'RivalSync', origin: CareerOrigin.establishedStudio, seed: 'RSY521');
+    final rival = w.companies.firstWhere((c) => !c.isPlayer && c.kind == CompanyKind.studio);
+    final prof = StrategicRivalSystem.profileFor(w, rival);
+    rival.weeksInDistress = 5;
+    prof.lastPivotYear = w.calendar.year - 1;
+    StrategicRivalSystem.evaluateCompetitiveResponses(w);
+    _expect(prof.archetypeId == 'horror' && rival.strategy == RivalStrategy.horrorSpecialist, 'pivot synchronizes both strategy fields');
+    _expect(prof.nextYearPlan.contains('Pivot'), 'pivot plan message preserved (not overwritten)');
+  });
+
+  await _test('v52.1 [8] MarketingCampaignSystem.tickDaily paces active campaigns & counts promoCost in spentM', () async {
+    final w = WorldFactory.createWorld(companyName: 'MktPace', origin: CareerOrigin.establishedStreamer, seed: 'MKP521');
+    final p = w.playerPrimaryPlatform!;
+    p.currentSubRevenueMonthlyM = 40.0;
+    final res = MarketingCampaignSystem.launchCampaign(
+      w,
+      entityType: 'ott',
+      platformId: p.id,
+      objective: 'promo_pricing',
+      targetAudience: 'four_quadrant',
+      targetRegion: 'us_ca',
+      budgetM: 5.0,
+      durationDays: 10,
+      channels: const ['digital'],
+      creativeDirection: 'value',
+      discountPct: 0.30,
+    );
+    _expect(res.ok, 'promo campaign launched');
+    final camp = res.value!;
+    _expect(camp.active && camp.remainingDays == 10, 'campaign stays active across duration');
+    _expect(camp.spentM > 5.0, 'promoCost folded into camp.spentM');
+    for (var i = 0; i < 10; i++) {
+      MarketingCampaignSystem.tickDaily(w);
+    }
+    _expect(!camp.active && camp.remainingDays == 0, 'campaign completes after durationDays');
+  });
+
+  await _test('v52.1 [9] Quarterly corporate tax & debt maturing principal forecast', () async {
+    final w = WorldFactory.createWorld(companyName: 'TaxCo', origin: CareerOrigin.establishedStudio, seed: 'TAX521');
+    w.playerCompany.ledger.earn(TxCategory.theatricalDomestic, 40.0, idempotencyKey: 'tax_test_rev');
+    final beforeTax = w.playerCompany.cashM;
+    FinanceSystem.tickQuarterly(w);
+    _expect(w.playerCompany.cashM < beforeTax, 'quarterly corporate tax booked via ledger on positive operating net');
+    FinanceSystem.takeLoan(w, companyId: w.playerCompanyId, amountM: 12.0, termYears: 1);
+    final fc = FinanceSystem.structuredForecast(w, w.playerCompanyId, monthly: true);
+    _expect(fc.totalDebtDueM >= 12.0, '12M forecast includes maturing loan principal, not interest only');
+  });
+
+  await _test('v52.1 [10] v52.0 (schema 53) save migrates cleanly to v52.1 (schema 54) with deterministic ticks', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig521', origin: CareerOrigin.conglomerate, seed: 'MIG521');
+    final raw53 = w.toJson()..['v'] = 53;
+    final rep = SaveMigrations.loadOrMigrate(jsonEncode(raw53));
+    _expect(rep.sourceEdition == 'v52' && rep.sourceVersion == 53, 'identifies schema 53 as v52');
+    _expect(SaveValidator.isValid(rep.state), 'migrated v52.1 state validates cleanly');
+    final savedBefore = rep.state.savedAtEpochMs;
+    WorldSimulation(rep.state).advanceDay();
+    _expect(rep.state.savedAtEpochMs == savedBefore, 'advanceDay does NOT mutate wall-clock savedAtEpochMs');
+  });
+
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');
   if (_failed > 0) exit(1);
 }

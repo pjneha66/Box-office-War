@@ -256,8 +256,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: BowShaderBackdrop(
                       kind: BowShaderKind.titleRays,
                       warmth: colors.isDark ? 1.0 : 0.25,
-                      opacity: colors.isDark ? 0.30 : 0.08,
+                      opacity: colors.isDark ? 0.24 : 0.06,
                       reducedMotion: c.reducedMotion,
+                      batterySaver: c.batterySaver,
                       child: Container(
                         padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
                         decoration: BoxDecoration(
@@ -315,7 +316,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                     child: IndexedStack(
                       key: ValueKey('stack_${c.careerEpoch}'),
                       index: _tab,
-                      children: pages,
+                      children: [
+                        for (var i = 0; i < pages.length; i++)
+                          TickerMode(enabled: _tab == i, child: pages[i]),
+                      ],
                     ),
                   ),
                   // Unified calendar fast-forward bar (true calendar end-of-month!)

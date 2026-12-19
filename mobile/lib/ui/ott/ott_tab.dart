@@ -11,7 +11,6 @@ import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
-import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import '../v52_sheets.dart';
@@ -176,30 +175,26 @@ class _OttTabState extends State<OttTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 16, 14, 28),
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: BowShaderBackdrop(
-            kind: BowShaderKind.boxOfficeGlow,
-            warmth: 0.0,
-            opacity: 0.55,
-            reducedMotion: widget.controller.reducedMotion,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.ottAccent.withValues(alpha: 0.5)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('STREAMING EXPANSION', style: t.labelMedium?.copyWith(color: c.ottAccent)),
-                  const SizedBox(height: 4),
-                  Text('Launch Your OTT Platform', style: t.headlineSmall),
-                  const SizedBox(height: 4),
-                  Text('Build a first-class streaming service equal to your theatrical studio.', style: t.bodySmall),
-                ],
-              ),
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [c.ottAccent.withValues(alpha: 0.24), c.surface],
             ),
+            border: Border.all(color: c.ottAccent.withValues(alpha: 0.42), width: 0.8),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('STREAMING EXPANSION', style: t.labelMedium?.copyWith(color: c.ottAccent)),
+              const SizedBox(height: 4),
+              Text('Launch Your OTT Platform', style: t.headlineSmall),
+              const SizedBox(height: 4),
+              Text('Build a first-class streaming service equal to your theatrical studio.', style: t.bodySmall),
+            ],
           ),
         ),
         const SizedBox(height: 12),
@@ -273,157 +268,265 @@ class _OttTabState extends State<OttTab> {
     );
   }
 
-  /// Mode B: Simulated Streaming Storefront showing ONLY delivered rights-cleared catalog!
+  /// Mode B: Premium Simulated Streaming Storefront (14 curated real-catalog sections!).
+  /// Every shelf strictly reflects delivered rights-cleared titles or scheduled slots —
+  /// NEVER creates fictional catalog records through UI shortcuts.
   Widget _buildStorefrontPreview(BuildContext context, WorldState w, OttPlatform p) {
     final c = context.bow;
     final t = Theme.of(context).textTheme;
+    final today = w.calendar.dayIndex;
+    final bs = widget.controller.batterySaver;
     final catalog = RightsSystem.activeCatalogForPlatform(w, p.id)
       ..sort((a, b) => b.trendingScore.compareTo(a.trendingScore));
-    final originals = catalog.where((x) => x.isOriginal).toList();
-    final movies = catalog.where((x) => x.contentType == ContentType.movie).toList();
-    final series = catalog.where((x) => x.contentType != ContentType.movie).toList();
-    final hero = catalog.isNotEmpty ? catalog.first : null;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: BowShaderBackdrop(
-            kind: BowShaderKind.boxOfficeGlow,
-            warmth: 0.0,
-            opacity: 0.65,
-            reducedMotion: widget.controller.reducedMotion,
-            child: Container(
-              height: 158,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.ottAccent.withValues(alpha: 0.45)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      CompanyLogoMark(name: p.name, id: 'plat_${p.id}', isStreamer: true, size: 30),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          p.name.toUpperCase(),
-                          style: t.labelMedium?.copyWith(color: Colors.white),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          p.brandIdentity.replaceAll('_', ' ').toUpperCase(),
-                          style: t.labelSmall?.copyWith(color: c.ottAccent),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Text(hero?.title ?? 'Empty Storefront', style: t.headlineSmall?.copyWith(color: Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(
-                    hero != null
-                        ? '#1 Trending · ${SimMath.formatMillions(hero.totalViewsM)} views · Q${hero.quality.round()} · ${hero.language}'
-                        : 'Produce, commission, or license delivered titles to fill your catalog.',
-                    style: t.bodySmall?.copyWith(color: Colors.white70),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (catalog.isNotEmpty) ...[
-          const SectionHeader('Top 10 trending now'),
+    LicenseContract? contractFor(ContentTitle item) {
+      for (final ct in w.contracts) {
+        if (ct.active && ct.titleId == item.id && ct.licenseePlatformId == p.id) return ct;
+      }
+      return null;
+    }
+
+    const indiaLangs = {
+      'hindi', 'telugu', 'tamil', 'malayalam', 'kannada',
+      'marathi', 'bengali', 'punjabi', 'gujarati',
+    };
+
+    final hero = catalog.isNotEmpty ? catalog.first : null;
+    final continueWatching = catalog.where((x) => x.completionRate > 0.15 && x.completionRate < 0.92).take(10).toList();
+    final topMovies = catalog.where((x) => x.contentType == ContentType.movie).take(10).toList();
+    final topSeries = catalog.where((x) => x.contentType != ContentType.movie).take(10).toList();
+    final originals = catalog.where((x) => x.isOriginal).toList();
+    final newlyReleased = List.of(catalog)
+      ..sort((a, b) => (b.premiereDayActual > 0 ? b.premiereDayActual : b.releaseDay)
+          .compareTo(a.premiereDayActual > 0 ? a.premiereDayActual : a.releaseDay));
+    final upcomingSlots = w.programmingSlots
+        .where((s) => s.platformId == p.id && !s.launched && s.scheduledDay >= today)
+        .take(10)
+        .toList();
+    final regional = catalog.where((x) => x.language.toLowerCase() != 'english').toList();
+    final indianTitles = catalog.where((x) => indiaLangs.contains(x.language.toLowerCase())).toList();
+    final genreCounts = <String, int>{};
+    for (final x in catalog) {
+      genreCounts[x.genreId] = (genreCounts[x.genreId] ?? 0) + 1;
+    }
+    final topGenreEntry = genreCounts.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final genreFocus = topGenreEntry.isEmpty
+        ? const <ContentTitle>[]
+        : catalog.where((x) => x.genreId == topGenreEntry.first.key).toList();
+    final awardWinners = catalog.where((x) {
+      if (x.sourceMovieId > 0) {
+        final m = w.movieById(x.sourceMovieId);
+        if (m != null && (m.awardsWinsCount > 0 || m.criticScore >= 82)) return true;
+      }
+      return x.quality >= 82;
+    }).toList();
+    final exclusiveTitles = catalog.where((x) => contractFor(x)?.isExclusive ?? false).toList();
+    final franchiseTitles = catalog.where((x) {
+      if (x.sourceMovieId > 0 && (w.movieById(x.sourceMovieId)?.franchiseId ?? 0) > 0) return true;
+      if (x.sourceSeriesId > 0 && (w.seriesById(x.sourceSeriesId)?.franchiseId ?? 0) > 0) return true;
+      return false;
+    }).toList();
+    final leavingSoon = catalog.where((x) {
+      final ct = contractFor(x);
+      return ct != null && ct.expiryDay > 0 && ct.expiryDay - today <= 90;
+    }).toList();
+
+    Widget posterShelf(String title, List<ContentTitle> items, {String? trailing, bool ranked = false}) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 14),
+          SectionHeader(title, trailing: trailing ?? '${items.length}'),
           SizedBox(
-            height: 154,
+            height: 158,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: catalog.take(10).length,
+              itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (_, i) {
-                final item = catalog[i];
-                final cts = w.contracts.where((x) => x.active && x.titleId == item.id && x.licenseePlatformId == p.id).toList();
-                final ct = cts.isEmpty ? null : cts.first;
+                final item = items[i];
+                final ct = contractFor(item);
                 return MoviePosterCard(
                   title: item.title,
                   genreId: item.genreId,
                   seed: item.id,
-                  badge: '#${i + 1}',
+                  batterySaver: bs,
+                  badge: ranked ? '#${i + 1}' : (item.isOriginal ? 'ORIG' : (ct?.isExclusive == true ? 'EXCL' : '')),
                   score: item.quality,
-                  subtitle: '${SimMath.formatMillions(item.totalViewsM)} views',
+                  subtitle: '${item.language} · ${SimMath.formatMillions(item.totalViewsM)}',
                   onTap: () => showTitleStorefrontSheet(context: context, world: w, title: item, contract: ct),
                 );
               },
             ),
           ),
         ],
-        if (originals.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          SectionHeader('${p.name} originals', trailing: '${originals.length} titles'),
+      );
+    }
+
+    Widget wideShelf(String title, List<ContentTitle> items, {bool showProgress = false, String? trailing}) {
+      if (items.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 14),
+          SectionHeader(title, trailing: trailing ?? '${items.length}'),
           SizedBox(
-            height: 112,
+            height: 124,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: originals.length,
+              itemCount: items.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => SeriesArtworkCard(
-                title: originals[i].title,
-                genreId: originals[i].genreId,
-                meta: '${originals[i].language} · Q${originals[i].quality.round()}',
-                onTap: () => showTitleStorefrontSheet(context: context, world: w, title: originals[i]),
-              ),
+              itemBuilder: (_, i) {
+                final item = items[i];
+                final ct = contractFor(item);
+                return SeriesArtworkCard(
+                  title: item.title,
+                  genreId: item.genreId,
+                  seed: item.id,
+                  batterySaver: bs,
+                  isOriginal: item.isOriginal,
+                  badge: ct != null && ct.expiryDay > 0 && ct.expiryDay - today <= 90
+                      ? '${ct.expiryDay - today}d left'
+                      : 'Q${item.quality.round()}',
+                  progress: showProgress ? item.completionRate : null,
+                  meta: '${item.contentType.label} · ${item.language}',
+                  onTap: () => showTitleStorefrontSheet(context: context, world: w, title: item, contract: ct),
+                );
+              },
             ),
           ),
         ],
-        if (movies.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          SectionHeader('Movies library', trailing: '${movies.length}'),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 28),
+      children: [
+        // 1. Featured Premiere — real title-specific 21:9 key-art hero banner (NO chart shader!)
+        HeroBannerArtwork(
+          title: hero?.title ?? p.name,
+          genreId: hero?.genreId ?? 'scifi',
+          seed: hero?.id ?? p.id,
+          height: 214,
+          batterySaver: bs,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    CompanyLogoMark(name: p.name, id: 'plat_${p.id}', isStreamer: true, size: 30),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        p.name.toUpperCase(),
+                        style: t.labelMedium?.copyWith(color: Colors.white, letterSpacing: 1.1),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        hero != null ? '#1 FEATURED' : 'STOREFRONT',
+                        style: t.labelSmall?.copyWith(color: c.gold),
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text(
+                  hero?.title ?? 'Empty Storefront',
+                  style: t.headlineSmall?.copyWith(color: Colors.white, shadows: const [Shadow(color: Colors.black87, blurRadius: 8)]),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  hero != null
+                      ? '${ContentData.genre(hero.genreId).name} · ${hero.language} · ${SimMath.formatMillions(hero.totalViewsM)} views · Q${hero.quality.round()}'
+                      : 'Produce, commission, or license delivered titles to populate your streaming catalog.',
+                  style: t.bodySmall?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (hero != null) ...[
+                  const SizedBox(height: 10),
+                  ActionButton(
+                    label: 'View Title Details',
+                    icon: Icons.info_outline,
+                    color: c.ottAccent,
+                    onPressed: () => showTitleStorefrontSheet(
+                      context: context,
+                      world: w,
+                      title: hero,
+                      contract: contractFor(hero),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        // 2. Continue watching simulation
+        wideShelf('Continue watching', continueWatching, showProgress: true),
+        // 3. Top 10 trending movies
+        posterShelf('Top 10 trending movies', topMovies, ranked: true),
+        // 4. Top 10 trending series
+        wideShelf('Top 10 trending series', topSeries),
+        // 5. Platform originals
+        wideShelf('${p.name} originals', originals),
+        // 6. Newly released
+        posterShelf('Newly released', newlyReleased.take(10).toList()),
+        // 7. Upcoming releases (real scheduled programming slots!)
+        if (upcomingSlots.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          SectionHeader('Upcoming releases', trailing: '${upcomingSlots.length} slated'),
           SizedBox(
-            height: 146,
+            height: 124,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: movies.length,
+              itemCount: upcomingSlots.length,
               separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => MoviePosterCard(
-                title: movies[i].title,
-                genreId: movies[i].genreId,
-                seed: movies[i].id,
-                width: 96,
-                height: 140,
-                badge: movies[i].isOriginal ? 'ORIG' : 'LIC',
-                onTap: () => showTitleStorefrontSheet(context: context, world: w, title: movies[i]),
-              ),
+              itemBuilder: (_, i) {
+                final sl = upcomingSlots[i];
+                final ct = sl.contentId > 0 ? w.titleById(sl.contentId) : null;
+                final mv = sl.sourceType == ProgrammingSourceType.movie && sl.productionId > 0
+                    ? w.movieById(sl.productionId)
+                    : null;
+                return SeriesArtworkCard(
+                  title: ct?.title ?? mv?.title ?? sl.title,
+                  genreId: ct?.genreId ?? mv?.genreId ?? sl.genreId,
+                  seed: sl.id,
+                  batterySaver: bs,
+                  badge: w.calendar.resolve(sl.scheduledDay).shortLabel,
+                  meta: '${sl.premiereStatus.label} · ${sl.releaseStrategy}',
+                );
+              },
             ),
           ),
         ],
-        if (series.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          SectionHeader('Series & specials', trailing: '${series.length}'),
-          SizedBox(
-            height: 112,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: series.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 10),
-              itemBuilder: (_, i) => SeriesArtworkCard(
-                title: series[i].title,
-                genreId: series[i].genreId,
-                isOriginal: series[i].isOriginal,
-                meta: '${series[i].contentType.label} · ${series[i].language}',
-                onTap: () => showTitleStorefrontSheet(context: context, world: w, title: series[i]),
-              ),
-            ),
-          ),
-        ],
+        // 8. Regional cinema
+        posterShelf('Regional cinema', regional),
+        // 9. Indian language collections
+        posterShelf('Indian language collections', indianTitles),
+        // 10. Genre collections
+        if (topGenreEntry.isNotEmpty)
+          posterShelf('${ContentData.genre(topGenreEntry.first.key).name} collection', genreFocus),
+        // 11. Award-winning & acclaimed titles
+        posterShelf('Award-winning & acclaimed', awardWinners),
+        // 12. Exclusively licensed content
+        wideShelf('Exclusively licensed', exclusiveTitles),
+        // 13. Franchise collections
+        posterShelf('Franchise collections', franchiseTitles),
+        // 14. Leaving soon (<= 90 days)
+        wideShelf('Leaving soon', leavingSoon),
       ],
     );
   }

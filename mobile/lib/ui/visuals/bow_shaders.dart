@@ -1,11 +1,13 @@
-/// Lightweight GLSL backdrop host wiring all 4 bundled FragmentShaders:
-/// - `title_rays.frag`: CEO masthead & Start hero sunburst
-/// - `studio_lot.frag`: Golden-hour studio backlot (Start / Movie Production)
-/// - `boxoffice_glow.frag`: Market / Box Office Wars / Streaming hero bars
-/// - `print_ink.frag`: Trade publication headlines & release result sheets
+/// Optimized GLSL backdrop host (v52.1).
 ///
-/// Honors `reducedMotion` and gracefully falls back to a multi-stop cinematic
-/// gradient when shaders are unavailable (e.g. headless widget tests).
+/// Key optimizations:
+/// - Wrapped in [RepaintBoundary] so shader repaints don't dirty sibling layers.
+/// - Reuses a single cached [ui.FragmentShader] instance instead of allocating
+///   `program.fragmentShader()` on every frame.
+/// - Stops ticking automatically when hidden (`TickerMode.of(context) == false`),
+///   when `reducedMotion` is enabled, or when `batterySaver` is active.
+/// - Falls back smoothly to a refined cinematic gradient when shaders are off
+///   or unavailable (e.g., headless tests or low-tier Battery Saver mode).
 library;
 
 import 'dart:ui' as ui;
@@ -48,13 +50,15 @@ class BowShaderBackdrop extends StatefulWidget {
     required this.kind,
     this.warmth = 1.0,
     this.reducedMotion = false,
+    this.batterySaver = false,
     this.opacity = 1.0,
     this.child,
   });
 
   final BowShaderKind kind;
-  final double warmth; // 0=cool teal, 1=ember/frontpage, 2=gold rush
+  final double warmth;
   final bool reducedMotion;
+  final bool batterySaver;
   final double opacity;
   final Widget? child;
 
@@ -65,7 +69,14 @@ class BowShaderBackdrop extends StatefulWidget {
 class _BowShaderBackdropState extends State<BowShaderBackdrop>
     with SingleTickerProviderStateMixin {
   ui.FragmentProgram? _program;
+  ui.FragmentShader? _shader;
   late final AnimationController _ticker;
+
+  bool get _shouldAnimate =>
+      _shader != null &&
+      !widget.reducedMotion &&
+      !widget.batterySaver &&
+      TickerMode.of(context);
 
   @override
   void initState() {
@@ -74,27 +85,36 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
       vsync: this,
       duration: const Duration(seconds: 60),
     );
-    _loadProgram();
+    if (!widget.batterySaver) _loadProgram();
   }
 
   @override
   void didUpdateWidget(covariant BowShaderBackdrop old) {
     super.didUpdateWidget(old);
-    if (old.kind != widget.kind) _loadProgram();
-    if (old.reducedMotion != widget.reducedMotion) {
-      if (widget.reducedMotion || _program == null) {
+    if (old.kind != widget.kind && !widget.batterySaver) {
+      _shader = null;
+      _loadProgram();
+    } else if (old.batterySaver != widget.batterySaver) {
+      if (widget.batterySaver) {
         _ticker.stop();
+      } else if (_program == null) {
+        _loadProgram();
       } else {
-        _ticker.repeat();
+        _syncTicker();
       }
+    } else if (old.reducedMotion != widget.reducedMotion) {
+      _syncTicker();
     }
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final enabled = TickerMode.of(context);
-    if (_program != null && !widget.reducedMotion && enabled) {
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    if (_shouldAnimate) {
       if (!_ticker.isAnimating) _ticker.repeat();
     } else if (_ticker.isAnimating) {
       _ticker.stop();
@@ -104,13 +124,11 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
   Future<void> _loadProgram() async {
     final p = await _ShaderCache.load(widget.kind);
     if (!mounted) return;
-    setState(() => _program = p);
-    final enabled = TickerMode.of(context);
-    if (p != null && !widget.reducedMotion && enabled) {
-      _ticker.repeat();
-    } else {
-      _ticker.stop();
-    }
+    setState(() {
+      _program = p;
+      _shader = p?.fragmentShader();
+    });
+    _syncTicker();
   }
 
   @override
@@ -121,18 +139,18 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
 
   List<Color> _fallbackColors() {
     if (widget.warmth < 0.5) {
-      return const [Color(0xFF0A1B2A), Color(0xFF12324A), Color(0xFF08121B)];
+      return const [Color(0xFF0A1624), Color(0xFF13293E), Color(0xFF070D14)];
     }
     if (widget.warmth > 1.4) {
-      return const [Color(0xFF281808), Color(0xFF4A2B0E), Color(0xFF140B06)];
+      return const [Color(0xFF21160A), Color(0xFF3E2912), Color(0xFF100B06)];
     }
-    return const [Color(0xFF1E100C), Color(0xFF3A1A12), Color(0xFF0E0908)];
+    return const [Color(0xFF151214), Color(0xFF251A18), Color(0xFF0B0A0C)];
   }
 
   @override
   Widget build(BuildContext context) {
-    final prog = _program;
-    final bg = prog == null
+    final sh = widget.batterySaver ? null : _shader;
+    final bg = sh == null
         ? DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -142,15 +160,17 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
               ),
             ),
           )
-        : Opacity(
-            opacity: widget.opacity,
-            child: AnimatedBuilder(
-              animation: _ticker,
-              builder: (_, __) => CustomPaint(
-                painter: _BowShaderPainter(
-                  program: prog,
-                  timeSec: widget.reducedMotion ? 8.0 : _ticker.value * 60.0,
-                  warmth: widget.warmth,
+        : RepaintBoundary(
+            child: Opacity(
+              opacity: widget.opacity,
+              child: AnimatedBuilder(
+                animation: _ticker,
+                builder: (_, __) => CustomPaint(
+                  painter: _BowShaderPainter(
+                    shader: sh,
+                    timeSec: widget.reducedMotion ? 8.0 : _ticker.value * 60.0,
+                    warmth: widget.warmth,
+                  ),
                 ),
               ),
             ),
@@ -169,19 +189,18 @@ class _BowShaderBackdropState extends State<BowShaderBackdrop>
 
 class _BowShaderPainter extends CustomPainter {
   _BowShaderPainter({
-    required this.program,
+    required this.shader,
     required this.timeSec,
     required this.warmth,
   });
 
-  final ui.FragmentProgram program;
+  final ui.FragmentShader shader;
   final double timeSec;
   final double warmth;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
-    final shader = program.fragmentShader();
     shader.setFloat(0, size.width);
     shader.setFloat(1, size.height);
     shader.setFloat(2, timeSec);
@@ -191,5 +210,5 @@ class _BowShaderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _BowShaderPainter old) =>
-      old.timeSec != timeSec || old.warmth != warmth || old.program != program;
+      old.timeSec != timeSec || old.warmth != warmth || old.shader != shader;
 }

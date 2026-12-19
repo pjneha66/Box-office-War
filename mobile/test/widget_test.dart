@@ -5,15 +5,17 @@ import 'package:box_office_war_native/app.dart';
 import 'package:box_office_war_native/services/game_controller.dart';
 import 'package:box_office_war_native/ui/app_shell.dart';
 import 'package:box_office_war_native/ui/theme/app_theme.dart';
+import 'package:box_office_war_native/ui/visuals/artwork_engine.dart';
 
 void main() {
   testWidgets('App launches StartScreen cleanly', (WidgetTester tester) async {
     await tester.pumpWidget(const BoxOfficeApp());
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(MaterialApp), findsOneWidget);
+    expect(find.text('BOX OFFICE WAR'), findsOneWidget);
   });
 
-  testWidgets('All 5 tabs render cleanly across 320/360/390/412 portraits and 900x700 tablet', (WidgetTester tester) async {
+  testWidgets('All 5 tabs & OTT Storefront render across 320/360/390/412 portraits and 900x700 tablet', (WidgetTester tester) async {
     final c = GameController();
     await c.startNewCareer(
       companyName: 'Test Studio',
@@ -21,66 +23,94 @@ void main() {
       difficulty: DifficultyLevel.normal,
       startYear: 2025,
       primaryMarketId: 'us_ca',
-      seed: 'UI52',
+      seed: 'UI521',
     );
 
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    // Check every required Android portrait resolution (§38)
     for (final sz in const [Size(320, 640), Size(360, 800), Size(390, 844), Size(412, 915)]) {
       tester.view.physicalSize = sz;
       await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: AppShell(controller: c)));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 180));
+      await tester.pump(const Duration(milliseconds: 160));
       for (final label in ['Movies', 'OTT', 'Market', 'Company', 'Home']) {
         await tester.tap(find.text(label));
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump(const Duration(milliseconds: 100));
       }
     }
 
-    // Exercise redesigned OTT Console sub-tabs + Storefront at 360px
+    // Exercise OTT Console sub-tabs + redesigned 14-section Storefront at 360px
     tester.view.physicalSize = const Size(360, 800);
     await tester.tap(find.text('OTT'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 120));
     for (final sub in ['Content Studio', 'Productions', 'Programming', 'Library', 'Analytics', 'Finances']) {
       final f = find.text(sub);
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 90));
       }
     }
     await tester.tap(find.text('Storefront'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 120));
+
+    // Toggle Battery Saver & Artwork Quality in Company -> Settings
+    await tester.tap(find.text('Company'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final settings = find.text('Settings');
+    if (settings.evaluate().isNotEmpty) {
+      await tester.tap(settings.first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    c.toggleBatterySaver();
+    c.setArtworkQuality('cinematic');
+    expect(c.batterySaver, isTrue);
+    expect(c.artworkQuality, 'cinematic');
 
     // Light theme toggle
     c.toggleTheme();
     await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.light), home: AppShell(controller: c)));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 120));
 
     // Tablet / landscape (900x700) switches to NavigationRail
     tester.view.physicalSize = const Size(900, 700);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 120));
     expect(find.byType(NavigationRail), findsOneWidget);
     c.dispose();
   });
 
-  test('bow_sim package links and executes deterministically', () {
-    final w = WorldFactory.createWorld(
-      companyName: 'WidgetTest Pictures',
-      origin: CareerOrigin.conglomerate,
-      seed: 'CI50',
-    );
-    final sim = WorldSimulation(w);
-    sim.advanceDays(30, respectAutoPause: false);
-    expect(SaveValidator.isValid(w), isTrue);
-    expect(w.playerPrimaryPlatform!.monthlyHistory, isNotEmpty);
+  test('ArtworkEngine LRU eviction, celebrity identity consistency & sim RNG isolation', () {
+    final cache = ArtworkCache(maxEntries: 3);
+    for (var i = 0; i < 5; i++) {
+      cache.put('k$i', ArtworkEngine.resolveRecipe(title: 'Film $i', genreId: 'scifi', explicitSeed: i + 10));
+    }
+    expect(cache.length, 3);
+    expect(cache.evictions, 2);
+
+    final idA = CelebrityIdentity.derive(id: 42, name: 'Maya Kapoor', age: 31, isElite: true);
+    final idB = CelebrityIdentity.derive(id: 42, name: 'Maya Kapoor', age: 31, isElite: true);
+    expect(idA.seed, idB.seed);
+    expect(idA.hairStyle, idB.hairStyle);
+    expect(idA.skinColor, idB.skinColor);
+
+    // Regenerating artwork never mutates bow_sim SeededRng
+    final w1 = WorldFactory.createWorld(companyName: 'DetA', origin: CareerOrigin.establishedStudio, seed: 'ISO521');
+    final w2 = WorldFactory.createWorld(companyName: 'DetA', origin: CareerOrigin.establishedStudio, seed: 'ISO521');
+    ArtworkEngine.cache.clear();
+    ArtworkEngine.resolveRecipe(title: 'Starlight', genreId: 'action', explicitSeed: 99);
+    ArtworkEngine.resolveRecipe(title: 'Starlight', genreId: 'horror', explicitSeed: 100);
+    WorldSimulation(w1).advanceDays(30, respectAutoPause: false);
+    WorldSimulation(w2).advanceDays(30, respectAutoPause: false);
+    expect(w1.rng.toJson(), w2.rng.toJson());
+    expect(w1.playerCompany.cashM, w2.playerCompany.cashM);
   });
 }

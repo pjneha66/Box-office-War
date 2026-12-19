@@ -106,6 +106,18 @@ class SaveValidator {
       if (tc.upfrontSalaryM < 0 || tc.boBonusM < 0 || tc.ottBonusM < 0) {
         issues.add(ValidationIssue('error', 'Talent contract #${tc.id} contains negative fee/bonus.'));
       }
+      if (state.talentById(tc.talentId) == null) {
+        issues.add(ValidationIssue('warning', 'Talent contract #${tc.id} references missing talent #${tc.talentId}.'));
+      }
+      if (state.companyById(tc.companyId) == null) {
+        issues.add(ValidationIssue('warning', 'Talent contract #${tc.id} references missing company "${tc.companyId}".'));
+      }
+      if (tc.projectMovieId > 0 && state.movieById(tc.projectMovieId) == null) {
+        issues.add(ValidationIssue('warning', 'Talent contract #${tc.id} references missing movie #${tc.projectMovieId}.'));
+      }
+      if (tc.projectSeriesId > 0 && state.seriesById(tc.projectSeriesId) == null) {
+        issues.add(ValidationIssue('warning', 'Talent contract #${tc.id} references missing series #${tc.projectSeriesId}.'));
+      }
     }
 
     // Check dangling contract references & overlapping exclusive license contracts

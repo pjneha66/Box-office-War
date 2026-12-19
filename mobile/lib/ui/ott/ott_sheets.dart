@@ -368,49 +368,181 @@ Future<void> showTitleStorefrontSheet({
   required ContentTitle title,
   LicenseContract? contract,
 }) async {
+  final movie = title.sourceMovieId > 0 ? world.movieById(title.sourceMovieId) : null;
+  final series = title.sourceSeriesId > 0 ? world.seriesById(title.sourceSeriesId) : null;
+  final castIds = movie != null
+      ? movie.leadCastIds
+      : (series != null ? series.recurringCastIds : const <int>[]);
+  final cast = castIds.map(world.talentById).whereType<TalentMember>().take(6).toList();
+  final topRegions = title.regionalPopularity.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  final estAttribRev = title.estimatedAdContributionM + title.estimatedSubRevAttributionM;
+  final basisCost = movie?.totalCostM ?? series?.lifetimeCostM ?? title.catalogValueM;
+  final roi = basisCost > 0.05 ? estAttribRev / basisCost : 0.0;
+  final releaseYr = world.calendar.resolve(title.releaseDay > 0 ? title.releaseDay : 1).year;
+
   await showModalBottomSheet<void>(
     context: context,
+    isScrollControlled: true,
     showDragHandle: true,
     builder: (ctx) {
       final t = Theme.of(ctx).textTheme;
       final c = ctx.bow;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
+      return DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.78,
+        maxChildSize: 0.94,
+        builder: (_, scroll) => ListView(
+          controller: scroll,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
           children: [
-            SeriesArtworkCard(
+            HeroBannerArtwork(
               title: title.title,
               genreId: title.genreId,
-              isOriginal: title.isOriginal,
-              meta: '${title.contentType.label} · ${ContentData.genre(title.genreId).name} · ${title.language}',
-              badge: 'Q${title.quality.round()}',
-              width: double.infinity,
-              height: 112,
+              seed: title.id,
+              height: 196,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    MoviePosterCard(
+                      title: title.title,
+                      genreId: title.genreId,
+                      seed: title.id,
+                      width: 78,
+                      height: 114,
+                      badge: title.isOriginal ? 'ORIG' : 'LIC',
+                      score: title.quality,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.title,
+                            style: t.titleLarge?.copyWith(color: Colors.white),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${title.contentType.label} · ${ContentData.genre(title.genreId).name} · $releaseYr · ${title.language}${movie != null ? ' · ${movie.ageRating}' : ''}',
+                            style: t.bodySmall?.copyWith(color: Colors.white70),
+                          ),
+                          if (series != null)
+                            Text(
+                              '${series.seasons.length} Season(s) · ${series.seasons.fold(0, (s, sn) => s + sn.episodes.length)} Episodes · ${series.status.toUpperCase()}',
+                              style: t.labelSmall?.copyWith(color: c.ottAccent),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 8,
-              children: [
-                StatChip(label: 'Total Views', value: SimMath.formatMillions(title.totalViewsM)),
-                StatChip(label: 'Watch Hours', value: '${title.totalWatchHoursM.toStringAsFixed(1)}M'),
-                StatChip(label: 'Completion', value: '${(title.completionRate * 100).round()}%'),
-                StatChip(label: 'Demand', value: '${title.audienceDemand.round()}'),
-                StatChip(label: 'Catalog Val', value: SimMath.formatMoney(title.catalogValueM)),
-                StatChip(label: 'Peak Day', value: SimMath.formatMillions(title.everPremierePeakM)),
-              ],
-            ),
-            if (contract != null) ...[
-              const SizedBox(height: 10),
-              Text(
-                'Rights: ${contract.scope.label} · ${contract.expiryDay <= 0 ? 'Permanent' : 'Expires ${world.calendar.resolve(contract.expiryDay).shortLabel}'} · Auto-Renew ${contract.autoRenew ? 'ON' : 'OFF'}',
-                style: t.bodySmall?.copyWith(color: c.gold),
+            if (movie != null && movie.logline.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(movie.logline, style: t.bodyMedium),
+            ],
+            if (cast.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const SectionHeader('Featured cast'),
+              SizedBox(
+                height: 76,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: cast.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 12),
+                  itemBuilder: (_, i) => SizedBox(
+                    width: 60,
+                    child: Column(
+                      children: [
+                        CelebrityPortrait(
+                          name: cast[i].name,
+                          id: cast[i].id,
+                          age: cast[i].age,
+                          starPower: cast[i].starPower,
+                          awards: cast[i].awardsCount,
+                          size: 46,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          cast[i].name.split(' ').first,
+                          style: t.labelSmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ],
-            const SizedBox(height: 6),
-            Text('Territories: ${title.availableTerritories.join(', ')}', style: t.labelSmall),
+            const SizedBox(height: 12),
+            const SectionHeader('Performance & attribution'),
+            PanelCard(
+              child: Wrap(
+                spacing: 14,
+                runSpacing: 10,
+                children: [
+                  StatChip(label: 'Audience Q', value: '${title.quality.round()}/100'),
+                  StatChip(label: 'Total Views', value: SimMath.formatMillions(title.totalViewsM)),
+                  StatChip(label: 'Watch Hours', value: '${title.totalWatchHoursM.toStringAsFixed(1)}M'),
+                  StatChip(label: 'Completion', value: '${(title.completionRate * 100).round()}%'),
+                  StatChip(label: 'Demand', value: '${title.audienceDemand.round()}'),
+                  StatChip(label: 'Subs Retained', value: SimMath.formatMillions(title.estimatedSubsRetainedM)),
+                  StatChip(label: 'Attr. Rev', value: SimMath.formatMoney(estAttribRev)),
+                  StatChip(label: 'Catalog Val', value: SimMath.formatMoney(title.catalogValueM)),
+                  StatChip(label: 'Est. ROI', value: '${roi.toStringAsFixed(2)}×', color: roi >= 1.0 ? c.good : c.warn),
+                ],
+              ),
+            ),
+            if (topRegions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              const SectionHeader('Regional popularity'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final e in topRegions.take(5))
+                    Chip(label: Text('${MarketsData.byId(e.key).shortName}: ${SimMath.formatMillions(e.value)}')),
+                ],
+              ),
+            ],
+            const SizedBox(height: 10),
+            const SectionHeader('Licensing & recommendation'),
+            PanelCard(
+              borderColor: (contract != null && contract.expiryDay > 0 && contract.expiryDay - world.calendar.dayIndex <= 60)
+                  ? c.warn
+                  : c.line,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    contract != null
+                        ? 'Rights: ${contract.scope.label} · ${contract.expiryDay <= 0 ? 'Permanent' : 'Expires ${world.calendar.resolve(contract.expiryDay).shortLabel}'} · Auto-Renew ${contract.autoRenew ? 'ON' : 'OFF'}'
+                        : 'Owned catalog title (${title.isOriginal ? 'Original' : 'Direct Rights'}).',
+                    style: t.bodySmall?.copyWith(color: c.gold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('Territories: ${title.availableTerritories.join(', ')}', style: t.labelSmall),
+                  const SizedBox(height: 6),
+                  Text(
+                    series != null && series.currentSeason != null
+                        ? (series.currentSeason!.renewalDemand >= 0.65
+                            ? 'Renewal Advice: RENEW — strong retention & demand.'
+                            : 'Renewal Advice: HOLD / EVALUATE — monitor churn after finale.')
+                        : (roi >= 1.15
+                            ? 'Strategy Advice: Retain exclusively or greenlight sequel.'
+                            : 'Strategy Advice: Consider non-exclusive licensing to recover cost.'),
+                    style: t.bodySmall?.copyWith(color: roi >= 1.0 ? c.good : c.warn),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       );

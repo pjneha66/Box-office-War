@@ -11,7 +11,6 @@ import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../movies/movie_sheets.dart';
 import '../theme/app_theme.dart';
-import '../visuals/bow_shaders.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import '../v52_sheets.dart';
@@ -67,37 +66,37 @@ class _MarketTabState extends State<MarketTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(14),
-          child: BowShaderBackdrop(
-            kind: BowShaderKind.boxOfficeGlow,
-            warmth: 1.3,
-            opacity: 0.45,
-            reducedMotion: widget.controller.reducedMotion,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('GLOBAL BOX OFFICE', style: t.labelSmall?.copyWith(color: c.gold)),
-                        Text(_boLifetime ? 'All-Time Worldwide Top 10' : 'Live In-Theaters Top 10', style: t.titleLarge),
-                      ],
-                    ),
-                  ),
-                  SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('Live')),
-                      ButtonSegment(value: true, label: Text('All')),
-                    ],
-                    selected: {_boLifetime},
-                    onSelectionChanged: (s) => setState(() => _boLifetime = s.first),
-                  ),
-                ],
-              ),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [c.surfaceAlt, c.surface],
             ),
+            border: Border.all(color: c.gold.withValues(alpha: 0.28), width: 0.8),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('GLOBAL BOX OFFICE', style: t.labelSmall?.copyWith(color: c.gold)),
+                    Text(_boLifetime ? 'All-Time Worldwide Top 10' : 'Live In-Theaters Top 10', style: t.titleLarge),
+                  ],
+                ),
+              ),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(value: false, label: Text('Live')),
+                  ButtonSegment(value: true, label: Text('All')),
+                ],
+                selected: {_boLifetime},
+                onSelectionChanged: (s) => setState(() => _boLifetime = s.first),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 10),
@@ -113,16 +112,26 @@ class _MarketTabState extends State<MarketTab> {
               },
               child: Row(
                 children: [
-                  SizedBox(width: 28, child: Text('#${e.rank}', style: t.titleMedium?.copyWith(color: c.gold))),
+                  SizedBox(width: 26, child: Text('#${e.rank}', style: t.titleMedium?.copyWith(color: c.gold))),
+                  MoviePosterCard(
+                    title: e.title,
+                    genreId: w.movieById(e.titleId)?.genreId ?? 'drama',
+                    seed: e.titleId,
+                    width: 40,
+                    height: 58,
+                    batterySaver: widget.controller.batterySaver,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(e.title, style: t.titleMedium),
-                        Text(e.ownerName, style: t.bodySmall),
+                        Text(e.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        Text(e.ownerName, style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 6),
                   Text(SimMath.formatMoney(e.metricValue), style: t.titleMedium?.copyWith(color: e.isPlayer ? c.gold : c.text)),
                 ],
               ),
@@ -188,16 +197,27 @@ class _MarketTabState extends State<MarketTab> {
             borderColor: e.isPlayer ? c.ottAccent : null,
             child: Row(
               children: [
-                SizedBox(width: 28, child: Text('#${e.rank}', style: t.titleMedium?.copyWith(color: c.ottAccent))),
+                SizedBox(width: 26, child: Text('#${e.rank}', style: t.titleMedium?.copyWith(color: c.ottAccent))),
+                SeriesArtworkCard(
+                  title: e.title,
+                  genreId: w.titleById(e.titleId)?.genreId ?? 'drama',
+                  meta: e.contentType,
+                  seed: e.titleId,
+                  width: 72,
+                  height: 44,
+                  batterySaver: widget.controller.batterySaver,
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(e.title, style: t.titleMedium),
-                      Text('${e.ownerName} · ${e.contentType}', style: t.bodySmall),
+                      Text(e.title, style: t.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text('${e.ownerName} · ${e.contentType}', style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ],
                   ),
                 ),
+                const SizedBox(width: 6),
                 Text(
                   _chartType == 'completion'
                       ? '${e.metricValue.round()}%'
