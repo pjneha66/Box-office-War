@@ -5,7 +5,7 @@ on:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['v50*']
+    tags: ['native-v50*']
   workflow_dispatch:
 
 permissions:
@@ -83,8 +83,8 @@ jobs:
           name: BoxOfficeWar-v50-apk
           path: dist/BoxOfficeWar-v50.0.0.apk
           retention-days: 30
-      - name: Publish GitHub Release on v50* tag
-        if: startsWith(github.ref, 'refs/tags/v50')
+      - name: Publish GitHub Release on native-v50* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
