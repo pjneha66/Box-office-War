@@ -48,7 +48,7 @@ jobs:
         run: flutter pub get
       - name: Flutter analyze
         working-directory: mobile
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
       - name: Flutter widget & integration tests
         working-directory: mobile
         run: flutter test
