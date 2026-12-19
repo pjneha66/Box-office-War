@@ -1,15 +1,19 @@
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:box_office_war_native/app.dart';
 import 'package:box_office_war_native/services/game_controller.dart';
 import 'package:box_office_war_native/ui/app_shell.dart';
+import 'package:box_office_war_native/ui/start/start_screen.dart';
 import 'package:box_office_war_native/ui/theme/app_theme.dart';
 import 'package:box_office_war_native/ui/visuals/artwork_engine.dart';
 
 void main() {
   testWidgets('App launches StartScreen cleanly', (WidgetTester tester) async {
-    await tester.pumpWidget(const BoxOfficeApp());
+    // Render StartScreen directly: BoxOfficeApp kicks off GameController.init(),
+    // whose real file I/O never settles inside flutter_test's fake-async zone.
+    final c = GameController()..ready = true;
+    addTearDown(c.dispose);
+    await tester.pumpWidget(MaterialApp(theme: buildAppTheme(BowColors.dark), home: StartScreen(controller: c)));
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(MaterialApp), findsOneWidget);
     expect(find.text('BOX OFFICE WAR'), findsOneWidget);
