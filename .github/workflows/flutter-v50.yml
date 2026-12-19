@@ -5,7 +5,7 @@ on:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['native-v50*']
+    tags: ['native-v50*', 'native-v51*']
   workflow_dispatch:
 
 permissions:
@@ -78,20 +78,24 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp mobile/build/app/outputs/flutter-apk/app-release.apk dist/BoxOfficeWar-v50.0.0.apk
-          ls -lh dist/BoxOfficeWar-v50.0.0.apk
+          VER=$(grep -m1 '^version:' mobile/pubspec.yaml | awk '{print $2}' | cut -d+ -f1)
+          APK_NAME="BoxOfficeWar-v${VER}.apk"
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "dist/${APK_NAME}"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          echo "APP_VER=${VER}" >> "$GITHUB_ENV"
+          ls -lh "dist/${APK_NAME}"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BoxOfficeWar-v50-apk
-          path: dist/BoxOfficeWar-v50.0.0.apk
+          name: BoxOfficeWar-flutter-apk
+          path: dist/${{ env.APK_NAME }}
           retention-days: 30
-      - name: Publish GitHub Release on native-v50* tag
-        if: startsWith(github.ref, 'refs/tags/native-v50')
+      - name: Publish GitHub Release on native-v50* / native-v51* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/BoxOfficeWar-v50.0.0.apk \
-            --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v50)" \
-            --notes "Pure Dart simulation (bow_sim) + responsive Flutter UI + Kotlin NativeVault + GLSL backdrops. Fully offline."
+          gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
+            --title "${GITHUB_REF_NAME} — Movie & OTT Simulator (Flutter v${APP_VER})" \
+            --notes "Pure Dart simulation (bow_sim) + procedural posters/portraits/logos + 4 GLSL shaders + 8-stage Movie Wizard + Dual-Mode OTT Storefront + Rights Negotiation Room + 12-Month Programming Calendar. Signed & fully offline."

@@ -43,6 +43,7 @@ class FranchiseSystem {
       f.fatigue = SimMath.clamp(f.fatigue + 0.08, 0, 1.5);
     }
     f.entriesCount++;
+    f.totalGrossM = SimMath.round2(f.totalGrossM + movie.worldwideGrossM);
     f.lastReleaseDay = state.calendar.dayIndex;
     if (!f.canonContentIds.contains(movie.id)) {
       f.canonContentIds.add(movie.id);

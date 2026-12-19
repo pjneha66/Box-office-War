@@ -90,8 +90,16 @@ class SaveValidator {
       });
     }
 
-    // Check overlapping exclusive license contracts
+    // Check dangling contract references & overlapping exclusive license contracts
     final activeContracts = state.contracts.where((c) => c.active).toList();
+    for (final c in activeContracts) {
+      if (state.titleById(c.titleId) == null) {
+        issues.add(ValidationIssue('error', 'Contract #${c.id} references missing title #${c.titleId}.'));
+      }
+      if (state.platformById(c.licenseePlatformId) == null) {
+        issues.add(ValidationIssue('error', 'Contract #${c.id} references missing platform #${c.licenseePlatformId}.'));
+      }
+    }
     for (var i = 0; i < activeContracts.length; i++) {
       final a = activeContracts[i];
       if (!a.isExclusive) continue;

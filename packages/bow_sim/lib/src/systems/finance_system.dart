@@ -122,7 +122,7 @@ class FinanceSystem {
     comp.equity.priceHistory.add(comp.equity.sharePrice);
     comp.ledger.earn(TxCategory.equityIssuance, raiseM, idempotencyKey: 'ipo_${comp.id}');
     state.emitNews(
-      category: NewsCategory.financialCrisis,
+      category: NewsCategory.acquisition,
       headline: '${comp.name} goes public in ${SimMath.formatMoney(raiseM)} IPO',
       detail: 'Opened at \$${comp.equity.sharePrice.toStringAsFixed(2)}/share (${floatShares.toInt()}% public float).',
       sourceEntityType: 'company',
@@ -142,8 +142,9 @@ class FinanceSystem {
     }
     final sharesBought = (budgetM / (comp.equity.sharePrice * 1.05))
         .clamp(0.0, comp.equity.sharesTotalM * 0.15);
+    final buyFrac = sharesBought / comp.equity.sharesTotalM;
     comp.equity.sharesTotalM = SimMath.round2((comp.equity.sharesTotalM - sharesBought).clamp(20.0, 1000.0));
-    comp.equity.sharePrice = SimMath.round2(comp.equity.sharePrice * 1.03);
+    comp.equity.sharePrice = SimMath.round2(comp.equity.sharePrice * (1.0 + buyFrac * 0.75));
     comp.ledger.spend(TxCategory.shareBuyback, budgetM);
     return SimResult.success(budgetM, 'Bought back ${sharesBought.toStringAsFixed(2)}M shares.');
   }
@@ -161,14 +162,23 @@ class FinanceSystem {
     return SimResult.success(totalPayoutM, 'Distributed ${SimMath.formatMoney(totalPayoutM)} dividend.');
   }
 
-  /// Raises emergency private equity investment (dilutes ownership).
+  /// Raises private equity investment (cooldown + ownership floor prevents unlimited minting!).
   static SimResult<double> raisePrivateInvestorRound(WorldState state, String companyId, double targetM) {
     final comp = state.companyById(companyId);
     if (comp == null || !comp.isActive) return const SimResult.failure('Company not active.');
-    final amount = SimMath.round2(targetM.clamp(5.0, 250.0));
+    if (!state.sandboxMode && comp.equity.founderOwnership <= 0.25) {
+      return const SimResult.failure('Founder stake at 25% floor — no further private dilution available.');
+    }
+    if (!state.sandboxMode && state.calendar.dayIndex - state.lastPrivateRoundDay < 180) {
+      final wait = 180 - (state.calendar.dayIndex - state.lastPrivateRoundDay);
+      return SimResult.failure('Investors need a cooling period ($wait days remaining).');
+    }
+    final maxAppetite = SimMath.round2((comp.reputation * 2.2 + 25.0).clamp(25.0, 220.0));
+    final amount = SimMath.round2(targetM.clamp(5.0, maxAppetite));
     comp.equity.investorCount++;
     comp.equity.founderOwnership = SimMath.round4((comp.equity.founderOwnership * 0.90).clamp(0.25, 1.0));
-    comp.ledger.earn(TxCategory.equityIssuance, amount);
+    state.lastPrivateRoundDay = state.calendar.dayIndex;
+    comp.ledger.earn(TxCategory.equityIssuance, amount, idempotencyKey: 'pe_${comp.id}_${state.calendar.dayIndex}');
     return SimResult.success(amount, 'Raised ${SimMath.formatMoney(amount)} investor equity (10% dilution).');
   }
 
@@ -201,10 +211,17 @@ class FinanceSystem {
         if (weeklyInt > 0) {
           comp.ledger.spend(TxCategory.interest, weeklyInt, idempotencyKey: 'li_${loan.id}_w$wIdx');
         }
-        if (day >= loan.maturityDay && comp.cashM >= loan.balanceM) {
-          final pay = loan.balanceM;
-          loan.balanceM = 0;
-          comp.ledger.spend(TxCategory.loanRepayment, pay, idempotencyKey: 'lm_${loan.id}');
+        if (day >= loan.maturityDay) {
+          if (comp.cashM >= loan.balanceM) {
+            final pay = loan.balanceM;
+            loan.balanceM = 0;
+            comp.ledger.spend(TxCategory.loanRepayment, pay, idempotencyKey: 'lm_${loan.id}');
+          } else {
+            // Forced refinancing at +2.5% penalty APR + distress tick!
+            loan.annualRate = SimMath.clamp(loan.annualRate + 0.025, 0.05, 0.24);
+            loan.maturityDay = day + 365;
+            comp.weeksInDistress++;
+          }
         }
       }
       comp.loans.removeWhere((l) => l.isRepaid);
@@ -313,7 +330,11 @@ class FinanceSystem {
         final targetPx = SimMath.clamp(fairVal / comp.equity.sharesTotalM, 0.5, 999.0);
         comp.equity.prevSharePrice = comp.equity.sharePrice;
         comp.equity.sharePrice = SimMath.round2(
-          comp.equity.sharePrice + (targetPx - comp.equity.sharePrice) * 0.25 + state.rng.gauss(stdDev: 0.2),
+          SimMath.clamp(
+            comp.equity.sharePrice + (targetPx - comp.equity.sharePrice) * 0.25 + state.rng.gauss(stdDev: 0.2),
+            0.5,
+            1999.0,
+          ),
         );
         comp.equity.priceHistory.add(comp.equity.sharePrice);
         if (comp.equity.priceHistory.length > 60) comp.equity.priceHistory.removeAt(0);
@@ -321,19 +342,36 @@ class FinanceSystem {
     }
   }
 
-  /// 12-week consolidated cashflow forecast derived from real trailing history + active runs.
+  /// Forward 12-week consolidated cashflow forecast incorporating scheduled
+  /// production burn, corporate overhead, debt interest, theatrical run rate,
+  /// and active OTT monthly profitability.
   static List<double> cashflowForecast12Weeks(WorldState state, String companyId) {
     final comp = state.companyById(companyId);
     if (comp == null) return const [];
     final out = <double>[comp.cashM];
     var cash = comp.cashM;
-    final hist = comp.ledger.weeklyHistory;
-    final recent = hist.length > 6 ? hist.sublist(hist.length - 6) : hist;
-    final baselineNet = recent.isEmpty
-        ? -comp.weeklyOverheadM
-        : recent.fold(0.0, (s, e) => s + e.operatingProfit) / recent.length;
+    final weeklyOh = comp.weeklyOverheadM * state.difficulty.costMult;
+    final weeklyDebt = comp.loans.fold(0.0, (s, l) => s + l.balanceM * l.annualRate / 52.0) +
+        comp.bonds.where((b) => !b.redeemed).fold(0.0, (s, b) => s + b.weeklyCouponM);
+    final ottWeekly = state.platformsOwnedBy(companyId).fold(0.0, (s, p) => s + p.currentOperatingProfitMonthlyM / 4.33);
+    final activeMovies = state.movies.where((m) =>
+        m.ownerCompanyId == companyId &&
+        (m.phase == ProductionPhase.preProduction ||
+            m.phase == ProductionPhase.shooting ||
+            m.phase == ProductionPhase.postProduction)).toList();
+    final weeklyProd = activeMovies.fold(0.0, (s, m) {
+      final share = m.phase == ProductionPhase.shooting ? 0.66 : (m.phase == ProductionPhase.postProduction ? 0.22 : 0.12);
+      final weeks = (m.phase == ProductionPhase.shooting ? m.shootWeeks : (m.phase == ProductionPhase.postProduction ? m.postWeeks : m.preWeeks)).clamp(1, 30);
+      return s + m.budgetBaselineM * share / weeks;
+    });
+    final runningTheatrical = state.movies
+        .where((m) => m.ownerCompanyId == companyId && m.inTheaters)
+        .fold(0.0, (s, m) => s + (m.studioRentalsTotalM > 0 ? m.studioRentalsTotalM * 0.22 : m.budgetM * 0.12));
+
     for (var w = 1; w <= 12; w++) {
-      cash = SimMath.round2(cash + baselineNet);
+      final decay = SimMath.powSafe(0.76, w - 1);
+      final net = ottWeekly + runningTheatrical * decay - weeklyOh - weeklyDebt - (w <= 8 ? weeklyProd : 0);
+      cash = SimMath.round2(cash + net);
       out.add(cash);
     }
     return out;

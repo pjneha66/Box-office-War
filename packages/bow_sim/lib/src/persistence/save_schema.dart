@@ -69,7 +69,7 @@ class SaveEnvelope {
       return (
         version: ver,
         data: payload,
-        checksumOk: storedChk.isEmpty || storedChk == computedChk,
+        checksumOk: storedChk.isNotEmpty && storedChk == computedChk,
         isEnvelope: true,
       );
     }

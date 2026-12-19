@@ -437,6 +437,9 @@ class WorldFactory {
     for (var i = 0; i < 3; i++) {
       fit[rng.pick(ContentData.genres).id] = SimMath.round2(1.12 + rng.nextDouble() * 0.22);
     }
+    final assignedAgency = market.id == 'india'
+        ? 'kestrel_mgmt'
+        : rng.pick(const ['crest_talent', 'marlowe_agency']);
     return TalentMember(
       id: state.ids.next(),
       name: name,
@@ -449,6 +452,7 @@ class WorldFactory {
       salaryM: salary,
       homeMarketId: market.id,
       language: lang,
+      agencyId: assignedAgency,
       genreCompatibility: fit,
     );
   }
@@ -476,6 +480,10 @@ class WorldFactory {
       final title = (customTitles != null && customTitles.isNotEmpty && rng.chance(0.4))
           ? rng.pick(customTitles)
           : '${rng.pick(NamePools.rivalMoviePrefixes)} ${rng.pick(NamePools.rivalMovieNouns)}';
+      final mDef = MarketsData.byId(state.primaryMarketId);
+      final lang = mDef.languages.isNotEmpty && rng.chance(0.65)
+          ? rng.pick(mDef.languages)
+          : 'English';
       state.scriptMarket.add(ScreenplayOpportunity(
         id: state.ids.next(),
         title: title,
@@ -486,7 +494,7 @@ class WorldFactory {
         sourceType: src,
         scriptQuality: q,
         rightsCostM: cost,
-        language: 'English',
+        language: lang,
         homeMarketId: state.primaryMarketId,
         logline: rng.pick(NamePools.loglines),
         expiresDay: state.calendar.dayIndex + rng.rangeInt(35, 95),

@@ -15,6 +15,7 @@ import 'ott.dart';
 import 'rights.dart';
 import 'series.dart';
 import 'talent.dart';
+import 'v51_models.dart';
 
 class ScreenplayOpportunity {
   ScreenplayOpportunity({
@@ -125,6 +126,11 @@ class WorldState {
     List<PendingDecision>? pendingDecisions,
     Map<String, List<String>>? customDatabase,
     Map<String, double>? marketExpansionBonus,
+    List<RightsNegotiation>? negotiations,
+    List<ProgrammingSlot>? programmingSlots,
+    IndustryRecords? records,
+    int? lastPrivateRoundDay,
+    int? lastAdCampaignDay,
   })  : companies = List.of(companies ?? const []),
         movies = List.of(movies ?? const []),
         series = List.of(series ?? const []),
@@ -142,11 +148,16 @@ class WorldState {
         news = List.of(news ?? const []),
         pendingDecisions = List.of(pendingDecisions ?? const []),
         customDatabase = Map.of(customDatabase ?? const {}),
-        marketExpansionBonus = Map.of(marketExpansionBonus ?? const {}) {
+        marketExpansionBonus = Map.of(marketExpansionBonus ?? const {}),
+        negotiations = List.of(negotiations ?? const []),
+        programmingSlots = List.of(programmingSlots ?? const []),
+        records = records ?? IndustryRecords(),
+        lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
+        lastAdCampaignDay = lastAdCampaignDay ?? -999 {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 50;
+  static const int currentSchemaVersion = 51;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -187,6 +198,11 @@ class WorldState {
   final List<PendingDecision> pendingDecisions;
   final Map<String, List<String>> customDatabase;
   final Map<String, double> marketExpansionBonus;
+  final List<RightsNegotiation> negotiations;
+  final List<ProgrammingSlot> programmingSlots;
+  final IndustryRecords records;
+  int lastPrivateRoundDay;
+  int lastAdCampaignDay;
 
   // Fast O(1) lookup indexes (rebuilt on load / structural add)
   final Map<String, CompanyEntity> _companyIdx = {};
@@ -368,6 +384,11 @@ class WorldState {
         'dec': pendingDecisions.map((d) => d.toJson()).toList(),
         'cdb': customDatabase,
         'meb': marketExpansionBonus,
+        'neg': negotiations.map((n) => n.toJson()).toList(),
+        'prog': programmingSlots.map((p) => p.toJson()).toList(),
+        'rec': records.toJson(),
+        'lpr': lastPrivateRoundDay,
+        'lac': lastAdCampaignDay,
       };
 
   factory WorldState.fromJson(Map<String, dynamic> j) {
@@ -440,6 +461,14 @@ class WorldState {
       pendingDecisions: decodeList('dec', PendingDecision.fromJson),
       customDatabase: cdb,
       marketExpansionBonus: meb,
+      negotiations: decodeList('neg', RightsNegotiation.fromJson),
+      programmingSlots: decodeList('prog', ProgrammingSlot.fromJson),
+      records: j['rec'] is Map
+          ? IndustryRecords.fromJson((j['rec'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : IndustryRecords(),
+      lastPrivateRoundDay: j['lpr'] is num ? (j['lpr'] as num).toInt() : -999,
+      lastAdCampaignDay: j['lac'] is num ? (j['lac'] as num).toInt() : -999,
     );
   }
 }

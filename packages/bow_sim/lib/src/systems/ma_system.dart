@@ -37,7 +37,7 @@ class AcquisitionQuote {
 class MaSystem {
   MaSystem._();
 
-  static AcquisitionQuote quoteCompany(WorldState state, String targetCompanyId) {
+  static AcquisitionQuote quoteCompany(WorldState state, String targetCompanyId, {String? buyerCompanyId}) {
     final target = state.companyById(targetCompanyId);
     if (target == null) {
       return const AcquisitionQuote(
@@ -62,8 +62,9 @@ class MaSystem {
       controlPremium: target.bankrupt ? -0.35 : 0.18,
     );
     final integ = FinanceRules.integrationCostM(offer);
-    final playerShare = state.playerCompany.marketShareBo + state.playerCompany.marketShareOtt;
-    final regOdds = SimMath.clamp(0.92 - playerShare * 0.65, 0.35, 0.96);
+    final buyer = state.companyById(buyerCompanyId ?? state.playerCompanyId) ?? state.playerCompany;
+    final buyerShare = buyer.marketShareBo + buyer.marketShareOtt;
+    final regOdds = SimMath.clamp(0.92 - buyerShare * 0.65, 0.35, 0.96);
     return AcquisitionQuote(
       targetId: target.id,
       targetName: target.name,
@@ -88,9 +89,9 @@ class MaSystem {
     if (buyer == null || target == null || buyer.id == target.id || !target.isActive) {
       return const SimResult.failure('Invalid acquisition target.');
     }
-    final q = quoteCompany(state, target.id);
+    final q = quoteCompany(state, target.id, buyerCompanyId: buyer.id);
     final totalCashNeeded = SimMath.round2(q.offerPriceM + q.integrationCostM);
-    if (buyer.isPlayer && !state.sandboxMode && buyer.cashM < totalCashNeeded) {
+    if (!state.sandboxMode && buyer.cashM < totalCashNeeded) {
       return SimResult.failure(
           'Need ${SimMath.formatMoney(totalCashNeeded)} (${SimMath.formatMoney(q.offerPriceM)} + ${SimMath.formatMoney(q.integrationCostM)} integration).');
     }
@@ -102,9 +103,9 @@ class MaSystem {
     }
 
     buyer.ledger.spend(TxCategory.acquisition, q.offerPriceM, idempotencyKey: 'ma_${target.id}');
-    buyer.ledger.spend(TxCategory.overhead, q.integrationCostM, idempotencyKey: 'ma_int_${target.id}');
+    buyer.ledger.spend(TxCategory.acquisition, q.integrationCostM, idempotencyKey: 'ma_int_${target.id}');
 
-    // Transfer assets, owned platforms, titles, franchises & assume liabilities!
+    // Transfer assets, cash, receivables, facilities, platforms, titles, franchises & liabilities!
     // Existing LicenseContracts keep their exact licensee/expiry (respects granted rights!).
     for (final p in state.platforms.where((x) => x.ownerCompanyId == target.id)) {
       p.ownerCompanyId = buyer.id;
@@ -122,6 +123,23 @@ class MaSystem {
       f.ownerCompanyId = buyer.id;
       f.ownershipShares[buyer.id] = 1.0;
     }
+    for (final d in state.outputDeals.where((x) => x.studioCompanyId == target.id)) {
+      d.studioCompanyId = buyer.id;
+    }
+    if (target.cashM > 0) {
+      final acquiredCash = target.cashM;
+      target.ledger.spend(TxCategory.divestiture, acquiredCash, idempotencyKey: 'ma_cash_out_${target.id}');
+      buyer.ledger.earn(TxCategory.divestiture, acquiredCash, idempotencyKey: 'ma_cash_in_${target.id}');
+    }
+    buyer.receivables.addAll(target.receivables);
+    target.receivables.clear();
+    target.facilities.forEach((k, v) {
+      if ((buyer.facilities[k] ?? 0) < v) buyer.facilities[k] = v;
+    });
+    target.expansions.forEach((k, v) {
+      final cur = buyer.expansions[k] ?? 0;
+      if (v > cur) buyer.expansions[k] = v;
+    });
     buyer.loans.addAll(target.loans);
     target.loans.clear();
     buyer.bonds.addAll(target.bonds);
@@ -163,6 +181,7 @@ class MaSystem {
     buyer.ledger.spend(TxCategory.acquisition, chain.valuationM, idempotencyKey: 'chain_${chain.id}');
     chain.ownerCompanyId = buyer.id;
     buyer.ownedCinemaScreens += chain.screens;
+    buyer.fixedAssetValueM = SimMath.round2(buyer.fixedAssetValueM + chain.valuationM);
     buyer.expansions[ExpansionType.cinemaOwnership.id] =
         (buyer.expansions[ExpansionType.cinemaOwnership.id] ?? 0) + 1;
     state.emitNews(

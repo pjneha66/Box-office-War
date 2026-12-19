@@ -48,16 +48,16 @@ class SeriesSystem {
     }
 
     final showrunner = state.talentById(showrunnerId);
+    if (showrunner != null && (showrunner.retired || !showrunner.isAvailableOn(state.calendar.dayIndex))) {
+      return SimResult.failure('${showrunner.name} is currently unavailable to showrun.');
+    }
     final writersRoom = SimMath.round1(
       SimMath.clamp(52 + (showrunner?.skill ?? 58) * 0.42 + state.rng.gauss(stdDev: 4.0), 30, 96),
     );
-    final castSkill = recurringCastIds.isEmpty
+    final validCast = recurringCastIds.map(state.talentById).where((t) => t != null && !t.retired).toList();
+    final castSkill = validCast.isEmpty
         ? 58.0
-        : recurringCastIds
-                .map(state.talentById)
-                .where((t) => t != null)
-                .fold(0.0, (s, t) => s + t!.skill) /
-            recurringCastIds.length;
+        : validCast.fold(0.0, (s, t) => s + t!.skill) / validCast.length;
     final budgetFactor = (budgetPerEpisodeM / 4.5).clamp(0.65, 1.35);
     final seasonQuality = SimMath.round1(
       SimMath.clamp(writersRoom * 0.48 + castSkill * 0.34 + budgetFactor * 12.0 + state.rng.gauss(stdDev: 4.0), 25, 97),
@@ -211,7 +211,15 @@ class SeriesSystem {
             sourceSeriesId: s.id,
             runtimeHours: sn.episodeCount * 0.82,
           );
-    if (existing.isEmpty) state.registerTitle(ct);
+    // Refresh quality/catalog value when Season 2+ premieres!
+    if (existing.isEmpty) {
+      state.registerTitle(ct);
+    } else {
+      ct.quality = SimMath.round1(SimMath.clamp((ct.quality + sn.quality) / 2.0, 20, 98));
+      ct.audienceDemand = SimMath.round1(SimMath.clamp(ct.quality * 0.88, 20, 98));
+      ct.catalogValueM = SimMath.round2(ct.catalogValueM + sn.totalBudgetM * 0.35);
+      ct.releaseDay = state.calendar.dayIndex;
+    }
 
     if (s.targetPlatformId > 0) {
       final plat = state.platformById(s.targetPlatformId);
@@ -269,17 +277,25 @@ class SeriesSystem {
     s.lifetimeViewsM = SimMath.round4(s.lifetimeViewsM + views);
     s.lifetimeWatchHoursM = SimMath.round4(s.lifetimeWatchHoursM + ep.watchHoursM);
 
-    // Licensing revenue per aired episode if sold to a third-party streamer
+    // Licensing revenue per aired episode if sold to a third-party streamer (charges buyer too!)
     final comp = state.companyById(s.ownerCompanyId);
     if (comp != null && plat != null && plat.ownerCompanyId != comp.id) {
+      final buyer = state.companyById(plat.ownerCompanyId);
       final fee = SimMath.round2(ep.budgetM * 1.18 * (0.75 + ep.quality / 150.0));
-      if (comp.ledger.earn(
-        TxCategory.seriesLicensing,
-        fee,
-        idempotencyKey: 'ep_lic_${s.id}_s${sn.seasonNumber}_e${ep.episodeNumber}',
-      )) {
-        sn.revenueM = SimMath.round2(sn.revenueM + fee);
-        s.lifetimeRevenueM = SimMath.round2(s.lifetimeRevenueM + fee);
+      if (buyer != null && buyer.isActive && (!buyer.isPlayer || state.sandboxMode || buyer.cashM >= fee)) {
+        if (buyer.ledger.spend(
+          TxCategory.ottContentLicenseIn,
+          fee,
+          idempotencyKey: 'ep_buy_${s.id}_s${sn.seasonNumber}_e${ep.episodeNumber}',
+        )) {
+          comp.ledger.earn(
+            TxCategory.seriesLicensing,
+            fee,
+            idempotencyKey: 'ep_lic_${s.id}_s${sn.seasonNumber}_e${ep.episodeNumber}',
+          );
+          sn.revenueM = SimMath.round2(sn.revenueM + fee);
+          s.lifetimeRevenueM = SimMath.round2(s.lifetimeRevenueM + fee);
+        }
       }
     }
   }

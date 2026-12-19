@@ -27,6 +27,7 @@ export 'src/models/ott.dart';
 export 'src/models/rights.dart';
 export 'src/models/series.dart';
 export 'src/models/talent.dart';
+export 'src/models/v51_models.dart';
 export 'src/models/world_state.dart';
 
 // Pure rule modules
@@ -39,6 +40,7 @@ export 'src/systems/box_office_system.dart';
 export 'src/systems/charts_system.dart';
 export 'src/systems/finance_system.dart';
 export 'src/systems/franchise_system.dart';
+export 'src/systems/gameplay_systems.dart';
 export 'src/systems/ma_system.dart';
 export 'src/systems/marketing_system.dart';
 export 'src/systems/movie_system.dart';

@@ -26,17 +26,21 @@ class TalentAwardsEventsSystem {
     if (comp == null || t == null || t.retired) {
       return const SimResult.failure('Talent unavailable.');
     }
+    if (t.contractedCompanyId.isNotEmpty && t.contractedCompanyId != comp.id && t.contractProjectsLeft > 0) {
+      return SimResult.failure('${t.name} is under exclusive contract elsewhere (${t.contractProjectsLeft} projects left).');
+    }
     final retainer = SimMath.round2(t.salaryM * projectsCount * 0.45);
     if (comp.isPlayer && !state.sandboxMode && comp.cashM < retainer) {
       return SimResult.failure('Retainer requires ${SimMath.formatMoney(retainer)}.');
     }
     comp.ledger.spend(TxCategory.talentFee, retainer);
+    if (t.contractedCompanyId != comp.id) t.contractProjectsLeft = 0;
     t.contractedCompanyId = comp.id;
     t.contractProjectsLeft += projectsCount.clamp(1, 5);
     return SimResult.success(t.name, 'Signed ${t.name} to a $projectsCount-project contract.');
   }
 
-  /// Partners with a talent agency (e.g., Crestline) for packaging & fee discounts.
+  /// Partners with a talent agency for packaging & fee discounts (once/year, non-compounding).
   static SimResult<String> signAgencyPartnership(WorldState state, String agencyCompanyId) {
     final agency = state.companyById(agencyCompanyId);
     final player = state.playerCompany;
@@ -47,21 +51,28 @@ class TalentAwardsEventsSystem {
     if (!state.sandboxMode && player.cashM < fee) {
       return const SimResult.failure('Agency packaging retainer requires \$6.0M.');
     }
-    player.ledger.spend(TxCategory.talentFee, fee, idempotencyKey: 'ag_deal_${agency.id}_y${state.calendar.year}');
+    if (!player.ledger.spend(TxCategory.talentFee, fee, idempotencyKey: 'ag_deal_${agency.id}_y${state.calendar.year}')) {
+      return SimResult.failure('Already partnered with ${agency.name} for ${state.calendar.year}.');
+    }
     agency.ledger.earn(TxCategory.otherOperating, fee, idempotencyKey: 'ag_rev_${agency.id}_y${state.calendar.year}');
-    // Boost player standing with agency roster
+    var discounted = 0;
     for (final t in state.talent.where((x) => !x.retired && x.agencyId == agency.id)) {
       t.salaryM = SimMath.round2((t.salaryM * 0.94).clamp(0.2, 60.0));
+      discounted++;
     }
-    return SimResult.success(agency.name, 'Partnered with ${agency.name}: roster quote rates reduced 6%.');
+    return SimResult.success(agency.name, 'Partnered with ${agency.name}: $discounted roster quote(s) reduced 6%.');
   }
 
-  /// Hires an advertising agency (e.g., Marquee Global Ads) to boost active movie awareness.
+  /// Hires an advertising agency to boost active movie awareness (30-day cooldown + diminishing returns).
   static SimResult<String> hireAdAgencyCampaign(WorldState state, String adAgencyId) {
     final adCo = state.companyById(adAgencyId);
     final player = state.playerCompany;
     if (adCo == null || adCo.kind != CompanyKind.adAgency) {
       return const SimResult.failure('Select a valid advertising agency.');
+    }
+    if (!state.sandboxMode && state.calendar.dayIndex - state.lastAdCampaignDay < 30) {
+      final wait = 30 - (state.calendar.dayIndex - state.lastAdCampaignDay);
+      return SimResult.failure('Ad agency campaign cooling down ($wait days left).');
     }
     const fee = 8.0;
     if (!state.sandboxMode && player.cashM < fee) {
@@ -76,12 +87,14 @@ class TalentAwardsEventsSystem {
     if (active.isEmpty) {
       return const SimResult.failure('Greenlight a movie first so the agency has titles to promote.');
     }
-    player.ledger.spend(TxCategory.marketing, fee);
-    adCo.ledger.earn(TxCategory.otherOperating, fee);
+    state.lastAdCampaignDay = state.calendar.dayIndex;
+    player.ledger.spend(TxCategory.marketing, fee, idempotencyKey: 'ad_${adCo.id}_d${state.calendar.dayIndex}');
+    adCo.ledger.earn(TxCategory.otherOperating, fee, idempotencyKey: 'ad_r_${adCo.id}_d${state.calendar.dayIndex}');
     for (final m in active) {
-      m.marketing.awareness = SimMath.clamp(m.marketing.awareness + 0.14, 0, 0.98);
-      m.marketing.reach = SimMath.clamp(m.marketing.reach + 0.16, 0, 0.98);
-      m.marketing.interest = SimMath.clamp(m.marketing.interest + 0.08, 0, 0.98);
+      final awRoom = (1.0 - m.marketing.awareness).clamp(0.1, 1.0);
+      m.marketing.awareness = SimMath.clamp(m.marketing.awareness + 0.14 * awRoom, 0, 0.98);
+      m.marketing.reach = SimMath.clamp(m.marketing.reach + 0.16 * (1.0 - m.marketing.reach), 0, 0.98);
+      m.marketing.interest = SimMath.clamp(m.marketing.interest + 0.08 * (1.0 - m.marketing.interest), 0, 0.98);
     }
     return SimResult.success(adCo.name, '${adCo.name} boosted awareness across ${active.length} active movie(s).');
   }
@@ -144,6 +157,9 @@ class TalentAwardsEventsSystem {
       (f) => f.id == festivalId,
       orElse: () => WorldSeedData.festivals.first,
     );
+    if (state.festivalSubmissions.any((s) => s.movieId == movieId && s.festivalId == fest.id)) {
+      return SimResult.failure('"${m.title}" was already submitted to ${fest.name}.');
+    }
     final comp = state.companyById(m.ownerCompanyId)!;
     if (comp.isPlayer && !state.sandboxMode && comp.cashM < fest.entryFeeM) {
       return SimResult.failure('Entry fee is ${SimMath.formatMoney(fest.entryFeeM)}.');
@@ -213,74 +229,108 @@ class TalentAwardsEventsSystem {
   }
 
   static void tickAwardsYearly(WorldState state) {
+    for (final show in WorldSeedData.awardShows) {
+      tickAwardsForMonth(state, show.month);
+    }
+  }
+
+  /// Executes every award show scheduled for [month] with multi-category winners,
+  /// strict eligibility year filtering, and regional affinity.
+  static void tickAwardsForMonth(WorldState state, int month) {
     final year = state.calendar.year;
+    final showsThisMonth = WorldSeedData.awardShows.where((s) => s.month == month).toList();
+    if (showsThisMonth.isEmpty) return;
+
+    final eligibleYear = month <= 5 ? year - 1 : year;
     final recentMovies = state.movies
-        .where((m) => m.phase == ProductionPhase.released && m.releaseYear >= year - 1)
+        .where((m) => m.phase == ProductionPhase.released && m.releaseYear == eligibleYear)
         .toList();
     final recentSeries = state.series
-        .where((s) => s.seasons.any((sn) => sn.phase == ProductionPhase.released))
+        .where((s) => s.seasons.any((sn) =>
+            sn.phase == ProductionPhase.released &&
+            state.calendar.resolve(sn.premiereDay).year == eligibleYear))
         .toList();
 
-    for (final show in WorldSeedData.awardShows) {
+    for (final show in showsThisMonth) {
+      if (state.awardsHistory.any((a) => a.showId == show.id && a.year == year)) continue;
+
       if (show.medium == 'tv' && recentSeries.isNotEmpty) {
-        recentSeries.sort((a, b) => b.avgQuality.compareTo(a.avgQuality));
-        final win = recentSeries.first;
-        final comp = state.companyById(win.ownerCompanyId);
-        if (comp != null) {
-          comp.awardsCount++;
-          comp.reputation = SimMath.clamp(comp.reputation + 2.5 * show.prestige, 5, 100);
-          comp.ledger.earn(TxCategory.awardsBonus, show.bonusPrizeM, idempotencyKey: 'aw_${show.id}_$year');
+        final ranked = [...recentSeries]..sort((a, b) => b.avgQuality.compareTo(a.avgQuality));
+        for (var ci = 0; ci < show.categories.length; ci++) {
+          final win = ranked[ci % ranked.length];
+          final comp = state.companyById(win.ownerCompanyId);
+          if (comp == null) continue;
+          if (ci == 0) {
+            comp.awardsCount++;
+            comp.reputation = SimMath.clamp(comp.reputation + 2.5 * show.prestige, 5, 100);
+            comp.ledger.earn(TxCategory.awardsBonus, show.bonusPrizeM, idempotencyKey: 'aw_${show.id}_$year');
+          }
           win.awardsWinsCount++;
           state.awardsHistory.insert(0, AwardRecord(
             year: year,
             showId: show.id,
             showName: show.name,
-            category: show.categories.first,
+            category: show.categories[ci],
             winnerCompanyId: comp.id,
             winnerTitle: win.title,
             contentId: win.id,
             isSeries: true,
           ));
         }
-      } else if (recentMovies.isNotEmpty) {
-        recentMovies.sort((a, b) {
-          final sa = a.criticScore + (a.awardsCampaignActive ? 8 : 0) + (show.medium == 'audience' ? a.worldwideGrossM * 0.04 : 0);
-          final sb = b.criticScore + (b.awardsCampaignActive ? 8 : 0) + (show.medium == 'audience' ? b.worldwideGrossM * 0.04 : 0);
-          return sb.compareTo(sa);
-        });
-        final win = recentMovies.first;
-        final comp = state.companyById(win.ownerCompanyId);
-        if (comp != null) {
-          comp.awardsCount++;
-          comp.reputation = SimMath.clamp(comp.reputation + 3.0 * show.prestige, 5, 100);
-          comp.ledger.earn(TxCategory.awardsBonus, show.bonusPrizeM, idempotencyKey: 'aw_${show.id}_$year');
-          win.awardsWinsCount++;
-          for (final tid in win.allAttachedTalentIds) {
-            final t = state.talentById(tid);
-            if (t != null) {
-              t.awardsCount++;
-              t.reputation = SimMath.clamp(t.reputation + 4.0, 10, 100);
+        state.emitNews(
+          category: NewsCategory.awards,
+          headline: '"${ranked.first.title}" tops ${show.name}',
+          detail: 'Won ${show.categories.first} and major television honours.',
+          sourceEntityType: 'series',
+          sourceEntityId: '${ranked.first.id}',
+          priority: 'important',
+        );
+      } else {
+        final pool = show.medium == 'regional'
+            ? recentMovies.where((m) => m.homeMarketId == show.marketId).toList()
+            : recentMovies;
+        if (pool.isEmpty) continue;
+        final ranked = [...pool]..sort((a, b) {
+            final sa = a.criticScore + (a.awardsCampaignActive ? 8 : 0) + (show.medium == 'audience' ? a.worldwideGrossM * 0.04 : 0);
+            final sb = b.criticScore + (b.awardsCampaignActive ? 8 : 0) + (show.medium == 'audience' ? b.worldwideGrossM * 0.04 : 0);
+            return sb.compareTo(sa);
+          });
+        for (var ci = 0; ci < show.categories.length; ci++) {
+          final win = ranked[ci % ranked.length];
+          final comp = state.companyById(win.ownerCompanyId);
+          if (comp == null) continue;
+          if (ci == 0) {
+            comp.awardsCount++;
+            comp.reputation = SimMath.clamp(comp.reputation + 3.0 * show.prestige, 5, 100);
+            comp.ledger.earn(TxCategory.awardsBonus, show.bonusPrizeM, idempotencyKey: 'aw_${show.id}_$year');
+            for (final tid in win.allAttachedTalentIds) {
+              final t = state.talentById(tid);
+              if (t != null) {
+                t.awardsCount++;
+                t.reputation = SimMath.clamp(t.reputation + 4.0, 10, 100);
+              }
             }
           }
+          win.awardsWinsCount++;
           state.awardsHistory.insert(0, AwardRecord(
             year: year,
             showId: show.id,
             showName: show.name,
-            category: show.categories.first,
+            category: show.categories[ci],
             winnerCompanyId: comp.id,
             winnerTitle: win.title,
             contentId: win.id,
             isSeries: false,
           ));
-          state.emitNews(
-            category: NewsCategory.awards,
-            headline: '"${win.title}" wins ${show.categories.first} at ${show.name}',
-            detail: '${comp.name} takes home ${SimMath.formatMoney(show.bonusPrizeM)} awards bonus.',
-            sourceEntityType: 'movie',
-            sourceEntityId: '${win.id}',
-            priority: 'important',
-          );
         }
+        state.emitNews(
+          category: NewsCategory.awards,
+          headline: '"${ranked.first.title}" wins ${show.categories.first} at ${show.name}',
+          detail: '${state.companyById(ranked.first.ownerCompanyId)?.name ?? 'Studio'} earns ${SimMath.formatMoney(show.bonusPrizeM)} bonus.',
+          sourceEntityType: 'movie',
+          sourceEntityId: '${ranked.first.id}',
+          priority: 'important',
+        );
       }
     }
     if (state.awardsHistory.length > 200) {
@@ -391,18 +441,19 @@ class TalentAwardsEventsSystem {
         final type = ExpansionType.fromId(id);
         final spec = expansionSpecs[type];
         if (spec == null) return;
-        final scale = 1.0 + (lvl - 1) * 0.45;
+        final scale = 1.0 + (lvl - 1) * 0.40;
+        final cycleMult = SimMath.clamp(0.78 + state.economy.gdpGrowth * 4.5 + state.rng.gauss(stdDev: 0.14), 0.55, 1.30);
         final franchiseSynergy = type == ExpansionType.themeParks || type == ExpansionType.merchandise
-            ? (1.0 + state.franchises.where((f) => f.ownerCompanyId == comp.id).length * 0.12)
+            ? (1.0 + state.franchises.where((f) => f.ownerCompanyId == comp.id).length * 0.08)
             : 1.0;
         comp.ledger.earn(
           TxCategory.expansionRevenue,
-          SimMath.round2(spec.weeklyRev * scale * franchiseSynergy),
+          SimMath.round2(spec.weeklyRev * 0.72 * scale * franchiseSynergy * cycleMult),
           idempotencyKey: 'exr_${comp.id}_${id}_w$wIdx',
         );
         comp.ledger.spend(
           TxCategory.expansionExpense,
-          SimMath.round2(spec.weeklyExp * scale),
+          SimMath.round2(spec.weeklyExp * 1.15 * scale),
           idempotencyKey: 'exe_${comp.id}_${id}_w$wIdx',
         );
       });

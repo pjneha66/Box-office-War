@@ -1,28 +1,39 @@
-/// Tab 5: Company — Consolidated Balance Sheet, separate Movie & OTT P&L,
-/// 12-week cashflow forecast, Debt/Bonds/IPO/Dividends/Buybacks, Cinema Chains,
-/// Optional Expansions (progressively unlocked), Awards, Theme/Motion, and
-/// Saves (6 slots + export/import v50 / v49 / v48.4).
+/// Company HQ Desk:
+/// - Finance: Career Tier, Macro Economy, Board Approval, forward 12-week cashflow,
+///   custom amount sliders, IPO confirm dialog, active loans/bonds, full P&L!
+/// - Expansions: cinema chain M&A confirmation w/ owner name, risk/ROI warning
+/// - Awards: all 6 festivals calendar, active submissions, multi-category winners
+/// - Saves: confirmations on Save/Load/Delete/Restart, fixed Custom DB persist,
+///   NativeVault SHA-256 health & Restore Backup button!
+/// - Guide & Settings
 library;
 
-import 'dart:convert';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 
 class CompanyTab extends StatefulWidget {
-  const CompanyTab({super.key, required this.controller});
+  const CompanyTab({super.key, required this.controller, this.initialSubTab = 0});
   final GameController controller;
+  final int initialSubTab;
 
   @override
   State<CompanyTab> createState() => _CompanyTabState();
 }
 
 class _CompanyTabState extends State<CompanyTab> {
-  int _sub = 0; // 0=Finance, 1=Expansions, 2=Awards, 3=Saves, 4=Settings
-  String _statementPeriod = 'monthly'; // weekly, monthly, quarterly, annual
+  late int _sub;
+  int _stmtPeriod = 1; // 0=Weekly, 1=Monthly, 2=Quarterly, 3=Annual
+  double _finAmount = 25.0;
+  bool _expandStmts = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = widget.initialSubTab;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +46,7 @@ class _CompanyTabState extends State<CompanyTab> {
           selectedIndex: _sub,
           onSelected: (i) => setState(() => _sub = i),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Expanded(
           child: switch (_sub) {
             1 => _buildExpansions(context, w),
@@ -51,189 +62,291 @@ class _CompanyTabState extends State<CompanyTab> {
   }
 
   Widget _buildFinance(BuildContext context, WorldState w) {
+    final pc = w.playerCompany;
     final c = context.bow;
     final t = Theme.of(context).textTheme;
-    final pc = w.playerCompany;
-    final bs = pc.balanceSheet();
-    final ev = FinanceRules.companyValuationM(company: pc, ownedPlatforms: w.platformsOwnedBy(pc.id));
     final forecast = FinanceSystem.cashflowForecast12Weeks(w, pc.id);
+    final eco = w.economy;
+    final peWait = (180 - (w.calendar.dayIndex - w.lastPrivateRoundDay)).clamp(0, 180);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
+        // Macro Economy banner
+        PanelCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('MACRO ECONOMY & GOVERNANCE', style: t.labelSmall?.copyWith(color: c.gold)),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 12,
+                runSpacing: 6,
+                children: [
+                  StatChip(label: 'GDP', value: '${(eco.gdpGrowth * 100).toStringAsFixed(1)}%'),
+                  StatChip(label: 'Base Rate', value: '${(eco.baseInterestRate * 100).toStringAsFixed(1)}%'),
+                  StatChip(label: 'Piracy', value: '${eco.globalPiracy.round()}%'),
+                  StatChip(label: 'Board', value: '${pc.boardApproval.round()}%'),
+                  if (pc.equity.isPublic)
+                    StatChip(label: 'Share Px', value: '\$${pc.equity.sharePrice.toStringAsFixed(2)}'),
+                ],
+              ),
+              if (eco.activeDisruptionLabel.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text('⚠ ${eco.activeDisruptionLabel} (${eco.disruptionDaysLeft}d left)', style: t.labelSmall?.copyWith(color: c.bad)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         GridView.count(
           crossAxisCount: 2,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: 8,
           crossAxisSpacing: 8,
-          childAspectRatio: 1.9,
+          childAspectRatio: 1.55,
           children: [
-            KpiTile(label: 'Enterprise Value', value: SimMath.formatMoney(ev), sub: 'Credit ${pc.creditRating}', valueColor: c.gold),
-            KpiTile(label: 'Equity', value: SimMath.formatMoney(bs.equityM), sub: 'Assets ${SimMath.formatMoney(bs.totalAssetsM)}'),
-            KpiTile(label: 'Loans + Bonds', value: SimMath.formatMoney(bs.totalDebtM), sub: 'Limit ${SimMath.formatMoney(pc.creditLimitM)}'),
-            KpiTile(label: 'Commitments', value: SimMath.formatMoney(bs.contractCommitmentsM), sub: 'AR ${SimMath.formatMoney(bs.accountsReceivableM)}'),
+            KpiTile(label: 'Cash', value: SimMath.formatMoney(pc.cashM), sub: 'Limit ${SimMath.formatMoney(pc.creditLimitM)}', accent: c.good),
+            KpiTile(label: 'Total Debt', value: SimMath.formatMoney(pc.totalDebtM), sub: 'Rating ${pc.creditRating} · Dist ${pc.weeksInDistress}w', accent: pc.weeksInDistress > 0 ? c.bad : c.gold),
+            KpiTile(label: 'Valuation', value: SimMath.formatMoney(FinanceRules.companyValuationM(company: pc, ownedPlatforms: w.platformsOwnedBy(pc.id))), sub: 'Founder ${(pc.equity.founderOwnership * 100).round()}%', accent: c.ottAccent),
+            KpiTile(label: 'Fixed Assets', value: SimMath.formatMoney(pc.fixedAssetValueM), sub: '${pc.ownedCinemaScreens} screens', accent: c.accent),
           ],
         ),
         const SizedBox(height: 10),
-        const SectionHeader('12-week cashflow forecast'),
-        MiniLineChart(values: forecast, color: c.good, height: 84),
+        const SectionHeader('12-week forward cashflow forecast'),
+        MiniLineChart(
+          values: forecast,
+          labels: [for (var i = 0; i < forecast.length; i++) 'W+$i'],
+          color: c.good,
+          unitPrefix: '\$',
+          unitSuffix: 'M',
+        ),
         const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            ActionButton(
-              label: 'Borrow \$25M',
-              outlined: true,
-              onPressed: () {
-                final r = widget.controller.perform((st) => FinanceSystem.takeLoan(st, companyId: pc.id, amountM: 25));
-                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-              },
-            ),
-            ActionButton(
-              label: 'Repay \$20M',
-              outlined: true,
-              onPressed: () {
-                final r = widget.controller.perform((st) => FinanceSystem.repayLoan(st, companyId: pc.id, amountM: 20));
-                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-              },
-            ),
-            ActionButton(
-              label: 'Issue \$50M Bond',
-              outlined: true,
-              onPressed: () {
-                final r = widget.controller.perform((st) => FinanceSystem.issueBond(st, companyId: pc.id, faceValueM: 50));
-                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-              },
-            ),
-            ActionButton(
-              label: 'Investor Equity (\$40M)',
-              outlined: true,
-              onPressed: () {
-                final r = widget.controller.perform((st) => FinanceSystem.raisePrivateInvestorRound(st, pc.id, 40));
-                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-              },
-            ),
-            if (!pc.equity.isPublic)
-              ActionButton(
-                label: 'Execute IPO',
-                color: c.gold,
-                onPressed: () {
-                  final r = widget.controller.perform((st) => FinanceSystem.executeIpo(st, companyId: pc.id));
-                  showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                },
-              )
-            else ...[
-              ActionButton(
-                label: 'Buyback \$10M',
-                outlined: true,
-                onPressed: () {
-                  final r = widget.controller.perform((st) => FinanceSystem.buybackShares(st, pc.id, 10));
-                  showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                },
-              ),
-              ActionButton(
-                label: 'Dividend \$5M',
-                outlined: true,
-                onPressed: () {
-                  final r = widget.controller.perform((st) => FinanceSystem.payDividend(st, pc.id, 5));
-                  showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                },
+        PanelCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Transaction Amount: ${SimMath.formatMoney(_finAmount)}', style: t.titleMedium),
+              Slider(min: 5, max: 200, value: _finAmount, onChanged: (v) => setState(() => _finAmount = SimMath.round1(v))),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ActionButton(
+                    label: 'Borrow',
+                    onPressed: () {
+                      final r = widget.controller.perform((st) => FinanceSystem.takeLoan(st, companyId: st.playerCompanyId, amountM: _finAmount));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    },
+                  ),
+                  ActionButton(
+                    label: 'Repay Loan',
+                    outlined: true,
+                    color: c.good,
+                    onPressed: () {
+                      final r = widget.controller.perform((st) => FinanceSystem.repayLoan(st, companyId: st.playerCompanyId, amountM: _finAmount));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    },
+                  ),
+                  ActionButton(
+                    label: 'Issue Bond',
+                    outlined: true,
+                    color: c.gold,
+                    onPressed: () {
+                      final r = widget.controller.perform((st) => FinanceSystem.issueBond(st, companyId: st.playerCompanyId, faceValueM: _finAmount.clamp(10, 200)));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    },
+                  ),
+                  ActionButton(
+                    label: peWait > 0 ? 'Private Equity (${peWait}d)' : 'Raise Equity (10%)',
+                    outlined: true,
+                    color: c.ottAccent,
+                    onPressed: peWait > 0
+                        ? null
+                        : () {
+                            final r = widget.controller.perform((st) => FinanceSystem.raisePrivateInvestorRound(st, st.playerCompanyId, _finAmount));
+                            showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                          },
+                  ),
+                  if (!pc.equity.isPublic)
+                    ActionButton(
+                      label: 'Execute IPO',
+                      color: c.ottAccent,
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: Text('Take ${pc.name} Public?'),
+                            content: const Text('Sells 25% equity float at current market valuation. Requires reputation ≥ 48.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                              ActionButton(label: 'Confirm IPO', onPressed: () => Navigator.pop(ctx, true)),
+                            ],
+                          ),
+                        );
+                        if (ok == true && context.mounted) {
+                          final r = widget.controller.perform((st) => FinanceSystem.executeIpo(st, companyId: st.playerCompanyId));
+                          showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                        }
+                      },
+                    )
+                  else ...[
+                    ActionButton(
+                      label: 'Buyback',
+                      outlined: true,
+                      onPressed: () {
+                        final r = widget.controller.perform((st) => FinanceSystem.buybackShares(st, st.playerCompanyId, _finAmount));
+                        showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                      },
+                    ),
+                    ActionButton(
+                      label: 'Dividend',
+                      outlined: true,
+                      color: c.gold,
+                      onPressed: () {
+                        final r = widget.controller.perform((st) => FinanceSystem.payDividend(st, st.playerCompanyId, _finAmount.clamp(1, 50)));
+                        showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                      },
+                    ),
+                  ],
+                ],
               ),
             ],
-          ],
+          ),
         ),
+        if (pc.loans.isNotEmpty || pc.bonds.where((b) => !b.redeemed).isNotEmpty) ...[
+          const SizedBox(height: 10),
+          const SectionHeader('Active debt instruments'),
+          for (final l in pc.loans)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('Loan #${l.id} (${l.lenderName}): ${SimMath.formatMoney(l.balanceM)} @ ${(l.annualRate * 100).toStringAsFixed(1)}% · Due ${w.calendar.resolve(l.maturityDay).shortLabel}', style: t.bodySmall),
+            ),
+          for (final b in pc.bonds.where((x) => !x.redeemed))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('Bond #${b.id} (${b.creditRating}): ${SimMath.formatMoney(b.faceValueM)} @ ${(b.couponRateAnnual * 100).toStringAsFixed(1)}% · Matures ${w.calendar.resolve(b.maturityDay).shortLabel}', style: t.bodySmall),
+            ),
+        ],
         const SizedBox(height: 12),
-        const SectionHeader('Financial statements (Movie vs OTT vs Corporate)'),
+        const SectionHeader('Division statements (Movie vs OTT vs Corporate)'),
         SubTabRail(
           labels: const ['Weekly', 'Monthly', 'Quarterly', 'Annual'],
-          selectedIndex: switch (_statementPeriod) { 'weekly' => 0, 'quarterly' => 2, 'annual' => 3, _ => 1 },
-          onSelected: (i) => setState(() => _statementPeriod = const ['weekly', 'monthly', 'quarterly', 'annual'][i]),
+          selectedIndex: _stmtPeriod,
+          onSelected: (i) => setState(() => _stmtPeriod = i),
         ),
         const SizedBox(height: 8),
-        for (final snap in switch (_statementPeriod) {
-          'weekly' => pc.ledger.weeklyHistory.reversed.take(8),
-          'quarterly' => pc.ledger.quarterlyHistory.reversed.take(8),
-          'annual' => pc.ledger.annualHistory.reversed.take(8),
-          _ => pc.ledger.monthlyHistory.reversed.take(8),
-        }) ...[
-          PanelCard(
-            child: Row(
-              children: [
-                Expanded(
+        Builder(builder: (_) {
+          final raw = switch (_stmtPeriod) {
+            0 => pc.ledger.weeklyHistory.reversed.toList(),
+            2 => pc.ledger.quarterlyHistory.reversed.toList(),
+            3 => pc.ledger.annualHistory.reversed.toList(),
+            _ => pc.ledger.monthlyHistory.reversed.toList(),
+          };
+          final shown = _expandStmts ? raw : raw.take(10).toList();
+          if (shown.isEmpty) {
+            return const PanelCard(child: Text('Advance time to close your first financial statement.'));
+          }
+          return Column(
+            children: [
+              for (final s in shown) ...[
+                PanelCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(snap.periodLabel, style: t.titleMedium),
-                      Text(
-                        'Movies ${SimMath.formatMoney(snap.movieOperatingNet)} · OTT ${SimMath.formatMoney(snap.ottOperatingNet)} · Corp ${SimMath.formatMoney(snap.corporateOperatingNet)}',
-                        style: t.bodySmall,
+                      Row(
+                        children: [
+                          Expanded(child: Text(s.label, style: t.titleMedium)),
+                          Text(
+                            SimMath.formatMoney(s.operatingProfit),
+                            style: t.titleMedium?.copyWith(color: s.operatingProfit >= 0 ? c.good : c.bad),
+                          ),
+                        ],
                       ),
+                      Text('Movie ${SimMath.formatMoney(s.movieOperatingNet)} · OTT ${SimMath.formatMoney(s.ottOperatingNet)} · Corp ${SimMath.formatMoney(s.corporateOperatingNet)}', style: t.bodySmall),
+                      Text('Rev ${SimMath.formatMoney(s.totalRevenue)} · Exp ${SimMath.formatMoney(s.totalExpenses)}', style: t.labelSmall),
                     ],
                   ),
                 ),
-                Text(
-                  SimMath.formatMoney(snap.operatingProfit),
-                  style: t.titleMedium?.copyWith(color: snap.operatingProfit >= 0 ? c.good : c.bad),
-                ),
+                const SizedBox(height: 6),
               ],
-            ),
-          ),
-          const SizedBox(height: 6),
-        ],
+              if (raw.length > 10)
+                TextButton(
+                  onPressed: () => setState(() => _expandStmts = !_expandStmts),
+                  child: Text(_expandStmts ? 'Show recent 10' : 'Show all ${raw.length} statements'),
+                ),
+            ],
+          );
+        }),
       ],
     );
   }
 
   Widget _buildExpansions(BuildContext context, WorldState w) {
+    final pc = w.playerCompany;
     final c = context.bow;
     final t = Theme.of(context).textTheme;
-    final pc = w.playerCompany;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        const SizedBox(height: 12),
-        const SectionHeader('Cinema chains (M&A)'),
+        const SectionHeader('Cinema chains (exhibition M&A)'),
         for (final ch in w.cinemaChains) ...[
-          PanelCard(
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(ch.name, style: t.titleMedium),
-                      Text('${ch.screens} screens · ${ch.plfScreens} PLF · ${MarketsData.byId(ch.marketId).shortName}', style: t.bodySmall),
-                    ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 7),
+            child: PanelCard(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(ch.name, style: t.titleMedium),
+                        Text(
+                          '${MarketsData.byId(ch.marketId).shortName} · ${ch.screens} screens (${ch.plfScreens} PLF)'
+                          '${ch.ownerCompanyId.isNotEmpty ? ' · Owner: ${w.companyById(ch.ownerCompanyId)?.name ?? ch.ownerCompanyId}' : ''}',
+                          style: t.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                if (ch.ownerCompanyId.isEmpty)
                   ActionButton(
-                    label: 'Buy ${SimMath.formatMoney(ch.valuationM)}',
-                    outlined: true,
-                    onPressed: () {
-                      final r = widget.controller.perform((st) => MaSystem.acquireCinemaChain(
-                            st,
-                            buyerCompanyId: st.playerCompanyId,
-                            chainId: ch.id,
-                          ));
-                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                    },
-                  )
-                else
-                  Text(ch.ownerCompanyId == pc.id ? 'OWNED' : 'TAKEN', style: t.labelSmall?.copyWith(color: c.good)),
-              ],
+                    label: ch.ownerCompanyId.isEmpty ? SimMath.formatMoney(ch.valuationM) : 'Owned',
+                    color: ch.ownerCompanyId.isEmpty ? c.gold : c.muted,
+                    onPressed: ch.ownerCompanyId.isNotEmpty
+                        ? null
+                        : () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text('Acquire ${ch.name}?'),
+                                content: Text('Price: ${SimMath.formatMoney(ch.valuationM)} for ${ch.screens} screens in ${MarketsData.byId(ch.marketId).name}.'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                  ActionButton(label: 'Confirm Purchase', onPressed: () => Navigator.pop(ctx, true)),
+                                ],
+                              ),
+                            );
+                            if (ok == true && context.mounted) {
+                              final r = widget.controller.perform((st) => MaSystem.acquireCinemaChain(st, buyerCompanyId: st.playerCompanyId, chainId: ch.id));
+                              showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                            }
+                          },
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 6),
         ],
-        const SizedBox(height: 12),
-        const SectionHeader('Optional secondary businesses'),
+        const SizedBox(height: 10),
+        const SectionHeader('Secondary divisions & facilities (cyclical ROI)'),
         for (final entry in TalentAwardsEventsSystem.expansionSpecs.entries) ...[
           Builder(builder: (_) {
-            final lvl = pc.expansions[entry.key.id] ?? 0;
-            final cost = SimMath.round2(entry.value.baseCost * SimMath.powSafe(1.55, lvl));
+            final type = entry.key;
+            final spec = entry.value;
+            final lvl = pc.expansions[type.id] ?? 0;
+            final unlocked = w.sandboxMode || pc.reputation >= spec.unlockRep;
+            final cost = SimMath.round2(spec.baseCost * SimMath.powSafe(1.55, lvl));
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: PanelCard(
@@ -243,18 +356,20 @@ class _CompanyTabState extends State<CompanyTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${entry.key.label} (L$lvl/5)', style: t.titleMedium),
-                          Text('Unlock rep ${entry.value.unlockRep.round()} · Est +${SimMath.formatMoney(entry.value.weeklyRev - entry.value.weeklyExp)}/wk', style: t.bodySmall),
+                          Text('${type.label} (Lvl $lvl/5)', style: t.titleMedium),
+                          Text('Unlock Rep ${spec.unlockRep.round()} · Est. rev ${SimMath.formatMoney(spec.weeklyRev * 0.72 * (1 + lvl * 0.4))}/wk (varies w/ GDP)', style: t.bodySmall),
                         ],
                       ),
                     ),
                     ActionButton(
-                      label: lvl >= 5 ? 'Maxed' : SimMath.formatMoney(cost),
-                      color: c.gold,
-                      onPressed: lvl >= 5
+                      label: lvl >= 5
+                          ? 'Max'
+                          : (!unlocked ? 'Rep ${spec.unlockRep.round()}' : SimMath.formatMoney(cost)),
+                      color: unlocked && lvl < 5 ? c.gold : c.muted,
+                      onPressed: (!unlocked || lvl >= 5)
                           ? null
                           : () {
-                              final r = widget.controller.perform((st) => TalentAwardsEventsSystem.upgradeExpansion(st, entry.key));
+                              final r = widget.controller.perform((st) => TalentAwardsEventsSystem.upgradeExpansion(st, type));
                               showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
                             },
                     ),
@@ -269,17 +384,47 @@ class _CompanyTabState extends State<CompanyTab> {
   }
 
   Widget _buildAwards(BuildContext context, WorldState w) {
+    final c = context.bow;
     final t = Theme.of(context).textTheme;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        const SectionHeader('Awards history'),
-        if (w.awardsHistory.isEmpty)
-          PanelCard(child: Text('Awards resolve automatically every year-end across Film, TV, Critics, Regional, and Audience shows.', style: t.bodySmall))
-        else
-          for (final a in w.awardsHistory.take(30)) ...[
+        if (w.festivalSubmissions.isNotEmpty) ...[
+          const SectionHeader('Festival submissions'),
+          for (final sub in w.festivalSubmissions.reversed) ...[
             PanelCard(
-              child: Text('${a.year} · ${a.showName} — ${a.category}: "${a.winnerTitle}"', style: t.bodyMedium),
+              child: Text(
+                '${w.movieById(sub.movieId)?.title ?? 'Film'} @ ${WorldSeedData.festivals.firstWhere((f) => f.id == sub.festivalId, orElse: () => WorldSeedData.festivals.first).name} — '
+                '${sub.resolved ? (sub.won ? 'WON (${SimMath.formatMoney(sub.prizeM)})' : 'Not selected') : 'Resolves ${w.calendar.resolve(sub.resolutionDay).shortLabel}'}',
+                style: t.bodySmall?.copyWith(color: sub.won ? c.gold : c.text),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          const SizedBox(height: 8),
+        ],
+        const SectionHeader('Awards season honours', trailing: '${w.awardsHistory.length} records'),
+        if (w.awardsHistory.isEmpty)
+          const PanelCard(child: Text('Award ceremonies fire across Jan (Critics), Mar (Golden Reel), Apr (Bharat), Sep (Crown TV) & Nov (Audience).'))
+        else
+          for (final a in w.awardsHistory) ...[
+            PanelCard(
+              borderColor: a.winnerCompanyId == w.playerCompanyId ? c.gold : null,
+              child: Row(
+                children: [
+                  Icon(Icons.emoji_events_rounded, color: a.winnerCompanyId == w.playerCompanyId ? c.gold : c.muted, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('${a.year} · ${a.showName} — ${a.category}', style: t.labelSmall?.copyWith(color: c.gold)),
+                        Text('${a.winnerTitle} (${w.companyById(a.winnerCompanyId)?.name ?? a.winnerCompanyId})', style: t.titleMedium),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 6),
           ],
@@ -306,10 +451,15 @@ class _CompanyTabState extends State<CompanyTab> {
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Refresh vault health',
-                  onPressed: widget.controller.refreshVaultHealth,
-                  icon: const Icon(Icons.refresh),
+                IconButton(tooltip: 'Refresh', onPressed: widget.controller.refreshVaultHealth, icon: const Icon(Icons.refresh)),
+                TextButton(
+                  onPressed: () async {
+                    final ok = await widget.controller.restoreNativeBackup();
+                    if (context.mounted) {
+                      showFeedback(context, ok ? 'Restored verified NativeVault backup.' : 'No native backup needed/available.', error: !ok);
+                    }
+                  },
+                  child: const Text('Restore'),
                 ),
               ],
             ),
@@ -321,90 +471,79 @@ class _CompanyTabState extends State<CompanyTab> {
           runSpacing: 8,
           children: [
             ActionButton(
-              label: 'Copy Export Code',
-              icon: Icons.copy,
+              label: 'Export Save Code',
+              outlined: true,
               onPressed: () {
                 final code = widget.controller.exportCurrentSave();
-                Clipboard.setData(ClipboardData(text: code));
-                showFeedback(context, 'Export code copied (${code.length} chars).');
+                showDialog<void>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: const Text('Offline Save Code (v51)'),
+                    content: SelectableText(code.length > 160 ? '${code.substring(0, 160)}… (${code.length} chars)' : code),
+                    actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+                  ),
+                );
               },
             ),
             ActionButton(
               label: 'Import Save / Legacy',
-              icon: Icons.file_upload_outlined,
               outlined: true,
+              color: context.bow.ottAccent,
               onPressed: () async {
                 final ctrl = TextEditingController();
                 final err = await showDialog<String>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Import Save (v50 / v49 / v48.4)'),
-                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste JSON or export code')),
+                    title: const Text('Import Save Code / JSON'),
+                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste v51 / v50 / v49 / v48.4 save')),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
-                      ActionButton(
-                        label: 'Import',
-                        onPressed: () async {
-                          final r = await widget.controller.importSaveOrLegacy(ctrl.text);
-                          if (ctx.mounted) Navigator.pop(ctx, r);
-                        },
-                      ),
+                      ActionButton(label: 'Import', onPressed: () async {
+                        final res = await widget.controller.importSaveOrLegacy(ctrl.text);
+                        if (ctx.mounted) Navigator.pop(ctx, res);
+                      }),
                     ],
                   ),
                 );
                 ctrl.dispose();
-                if (!context.mounted || err == null) return;
-                showFeedback(context, err.isEmpty ? 'Save imported cleanly.' : err, error: err.isNotEmpty);
+                if (context.mounted && err != null) {
+                  showFeedback(context, err.isEmpty ? 'Imported save cleanly.' : err, error: err.isNotEmpty);
+                }
               },
             ),
             ActionButton(
-              label: 'Import Custom DB JSON',
-              icon: Icons.dataset_outlined,
+              label: 'Custom DB JSON',
               outlined: true,
+              color: context.bow.gold,
               onPressed: () async {
-                final ctrl = TextEditingController();
-                final ok = await showDialog<bool>(
+                final ctrl = TextEditingController(text: '{"movieTitles": ["Solaris Echo", "Glass Horizon"]}');
+                final raw = await showDialog<String>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Custom Database Pack'),
-                    content: TextField(
-                      controller: ctrl,
-                      maxLines: 5,
-                      decoration: const InputDecoration(
-                        hintText: '{"companies":[...],"talentNames":[...],"movieTitles":[...]}',
-                      ),
-                    ),
+                    title: const Text('Import Custom Name Database'),
+                    content: TextField(controller: ctrl, maxLines: 5),
                     actions: [
-                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-                      ActionButton(
-                        label: 'Load',
-                        onPressed: () {
-                          try {
-                            final raw = jsonDecode(ctrl.text);
-                            if (raw is Map<String, dynamic>) {
-                              w.importCustomDatabase(raw);
-                              Navigator.pop(ctx, true);
-                            } else {
-                              Navigator.pop(ctx, false);
-                            }
-                          } catch (_) {
-                            Navigator.pop(ctx, false);
-                          }
-                        },
-                      ),
+                      TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
+                      ActionButton(label: 'Load DB', onPressed: () => Navigator.pop(ctx, ctrl.text)),
                     ],
                   ),
                 );
                 ctrl.dispose();
-                if (context.mounted && ok != null) {
-                  showFeedback(context, ok ? 'Custom names imported offline.' : 'Invalid JSON pack.', error: !ok);
+                if (raw != null && context.mounted) {
+                  try {
+                    w.importCustomDatabase(raw);
+                    await widget.controller.persistAndNotify();
+                    if (context.mounted) showFeedback(context, 'Custom database imported & saved.');
+                  } catch (e) {
+                    if (context.mounted) showFeedback(context, 'Invalid DB JSON: $e', error: true);
+                  }
                 }
               },
             ),
           ],
         ),
         const SizedBox(height: 12),
-        const SectionHeader('Manual career slots'),
+        const SectionHeader('Career slots (1–6)'),
         for (final s in widget.controller.slots) ...[
           PanelCard(
             child: Row(
@@ -413,31 +552,81 @@ class _CompanyTabState extends State<CompanyTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Slot ${s.slot}${s.exists ? ' · ${s.companyName}' : ' · Empty'}', style: t.titleMedium),
-                      if (s.exists) Text('${s.dateLabel} · ${SimMath.formatMoney(s.cashM)}', style: t.bodySmall),
+                      Text(s.exists ? 'Slot ${s.slot}: ${s.companyName}' : 'Slot ${s.slot}: Empty', style: t.titleMedium),
+                      if (s.exists)
+                        Text('${s.dateLabel} · ${SimMath.formatMoney(s.cashM)} · ${s.originId}', style: t.bodySmall),
                     ],
                   ),
                 ),
-                ActionButton(label: 'Save', outlined: true, onPressed: () => widget.controller.saveSlot(s.slot)),
+                TextButton(
+                  onPressed: () async {
+                    final ok = !s.exists ||
+                        await showDialog<bool>(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: Text('Overwrite Slot ${s.slot}?'),
+                                content: Text('Replace "${s.companyName}" with your current empire?'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                  ActionButton(label: 'Overwrite', onPressed: () => Navigator.pop(ctx, true)),
+                                ],
+                              ),
+                            ) ==
+                            true;
+                    if (ok) {
+                      await widget.controller.saveSlot(s.slot);
+                      if (context.mounted) showFeedback(context, 'Saved to Slot ${s.slot}.');
+                    }
+                  },
+                  child: const Text('Save'),
+                ),
                 if (s.exists) ...[
-                  const SizedBox(width: 6),
-                  ActionButton(
-                    label: 'Load',
+                  TextButton(
                     onPressed: () async {
-                      final err = await widget.controller.loadSlot(s.slot);
-                      if (context.mounted && err.isNotEmpty) showFeedback(context, err, error: true);
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text('Load Slot ${s.slot}?'),
+                          content: const Text('Current unsaved progress since last manual save will be replaced.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                            ActionButton(label: 'Load', onPressed: () => Navigator.pop(ctx, true)),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        final err = await widget.controller.loadSlot(s.slot);
+                        if (context.mounted) showFeedback(context, err.isEmpty ? 'Loaded Slot ${s.slot}.' : err, error: err.isNotEmpty);
+                      }
                     },
+                    child: const Text('Load'),
                   ),
                   IconButton(
                     tooltip: 'Delete slot',
-                    onPressed: () => widget.controller.deleteSlot(s.slot),
-                    icon: const Icon(Icons.delete_outline),
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: Text('Delete Slot ${s.slot}?'),
+                          content: Text('Permanently delete "${s.companyName}"?'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                            ActionButton(label: 'Delete', color: context.bow.bad, onPressed: () => Navigator.pop(ctx, true)),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        await widget.controller.deleteSlot(s.slot);
+                        if (context.mounted) showFeedback(context, 'Deleted Slot ${s.slot}.');
+                      }
+                    },
+                    icon: const Icon(Icons.delete_outline, size: 18),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
         ],
       ],
     );
@@ -489,23 +678,37 @@ class _CompanyTabState extends State<CompanyTab> {
                 onChanged: (_) => widget.controller.toggleHaptics(),
               ),
               SwitchListTile(
-                title: const Text('Reduced Motion (disables animated GLSL)'),
+                title: const Text('Reduced Motion (static GLSL frames)'),
                 value: widget.controller.reducedMotion,
                 onChanged: (_) => widget.controller.toggleReducedMotion(),
               ),
               SwitchListTile(
-                title: const Text('Auto-Pause on Urgent Decisions'),
+                title: const Text('Auto-pause on Urgent Decisions'),
                 value: w.autoPauseOnDecisions,
                 onChanged: (_) => widget.controller.toggleAutoPause(),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
         ActionButton(
           label: 'Return to Start Screen',
           outlined: true,
-          onPressed: widget.controller.closeCareer,
+          color: context.bow.bad,
+          onPressed: () async {
+            final ok = await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: const Text('Close Current Career?'),
+                content: const Text('This clears your current autosave. Save to a manual slot first if you want to return later.'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                  ActionButton(label: 'Close & Exit', color: context.bow.bad, onPressed: () => Navigator.pop(ctx, true)),
+                ],
+              ),
+            );
+            if (ok == true) await widget.controller.closeCareer();
+          },
         ),
       ],
     );

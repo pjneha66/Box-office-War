@@ -18,7 +18,9 @@ class GameController extends ChangeNotifier {
   bool ready = false;
   bool autoPlay = false;
   bool advancing = false;
+  int careerEpoch = 0;
   int activeOttPlatformId = 0;
+  int focusMovieId = 0;
   String lastMigrationNotice = '';
   Map<String, dynamic> vaultHealth = const {};
   List<SlotSummary> slots = const [];
@@ -43,6 +45,42 @@ class GameController extends ChangeNotifier {
   void selectOttPlatform(int platformId) {
     activeOttPlatformId = platformId;
     notifyListeners();
+  }
+
+  void dismissMigrationNotice() {
+    if (lastMigrationNotice.isEmpty) return;
+    lastMigrationNotice = '';
+    notifyListeners();
+  }
+
+  void setFocusMovie(int movieId) {
+    focusMovieId = movieId;
+    notifyListeners();
+  }
+
+  /// Mutates state silently on intermediate slider frames without hammering disk saves.
+  void notifyUiOnly() => notifyListeners();
+
+  Future<void> persistAndNotify() async {
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<bool> restoreNativeBackup() async {
+    final ok = await GameIO.restoreBackup(SaveRepository.autosaveKey);
+    if (ok && repo != null) {
+      final loaded = await repo!.loadAutosave();
+      if (loaded != null) {
+        stopAuto();
+        state = loaded.state;
+        sim = WorldSimulation(loaded.state);
+        activeOttPlatformId = loaded.state.playerPrimaryPlatform?.id ?? 0;
+        careerEpoch++;
+        notifyListeners();
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> init() async {
@@ -118,6 +156,8 @@ class GameController extends ChangeNotifier {
     state = w;
     sim = WorldSimulation(w);
     activeOttPlatformId = w.playerPrimaryPlatform?.id ?? 0;
+    focusMovieId = 0;
+    careerEpoch++;
     lastMigrationNotice = '';
     await _persist();
     _syncAmbient();
@@ -225,6 +265,8 @@ class GameController extends ChangeNotifier {
     state = loaded.state;
     sim = WorldSimulation(loaded.state);
     activeOttPlatformId = loaded.state.playerPrimaryPlatform?.id ?? 0;
+    focusMovieId = 0;
+    careerEpoch++;
     lastMigrationNotice = loaded.notes.join('\n');
     await _persist();
     _syncAmbient();
@@ -256,6 +298,8 @@ class GameController extends ChangeNotifier {
       state = report.state;
       sim = WorldSimulation(report.state);
       activeOttPlatformId = report.state.playerPrimaryPlatform?.id ?? 0;
+      focusMovieId = 0;
+      careerEpoch++;
       lastMigrationNotice = 'Imported ${report.sourceEdition} (v${report.sourceVersion}):\n${report.notes.join('\n')}';
       await _persist();
       _syncAmbient();
@@ -313,6 +357,8 @@ class GameController extends ChangeNotifier {
     state = null;
     sim = null;
     activeOttPlatformId = 0;
+    focusMovieId = 0;
+    careerEpoch++;
     repo?.backend.deleteKey(SaveRepository.autosaveKey);
     GameIO.ambient(false, 'frontpage');
     notifyListeners();

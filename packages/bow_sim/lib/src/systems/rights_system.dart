@@ -75,17 +75,26 @@ class RightsSystem {
     }
 
     final isInternal = seller.id == buyer.id;
+    final normTerr = territories.isEmpty ? const ['ALL'] : List.of(territories);
+    if (!title.availableTerritories.contains('ALL') &&
+        !normTerr.contains('ALL') &&
+        normTerr.any((t) => !title.availableTerritories.contains(t))) {
+      return const SimResult.failure('Title is not cleared for all selected territories.');
+    }
     if (!isInternal) {
       if (buyer.isPlayer && !state.sandboxMode && buyer.cashM < feeUpfrontM) {
         return SimResult.failure(
             'Need ${SimMath.formatMoney(feeUpfrontM)} to acquire license.');
       }
       if (feeUpfrontM > 0) {
-        buyer.ledger.spend(
+        final paid = buyer.ledger.spend(
           TxCategory.ottContentLicenseIn,
           feeUpfrontM,
           idempotencyKey: 'lic_buy_${titleId}_${plat.id}_$startDay',
         );
+        if (!paid) {
+          return const SimResult.failure('A license transaction for this title already ran today.');
+        }
         seller.ledger.earn(
           TxCategory.catalogLicensingOut,
           feeUpfrontM,
@@ -94,9 +103,17 @@ class RightsSystem {
       }
     }
 
-    // Permanent ownership transfer
+    // Permanent ownership transfer updates underlying movie/series too!
     if (scope == RightsScope.permanentOwnership && !isInternal) {
       title.ownerCompanyId = buyer.id;
+      if (title.sourceMovieId > 0) {
+        final m = state.movieById(title.sourceMovieId);
+        if (m != null) m.ownerCompanyId = buyer.id;
+      }
+      if (title.sourceSeriesId > 0) {
+        final s = state.seriesById(title.sourceSeriesId);
+        if (s != null) s.ownerCompanyId = buyer.id;
+      }
     }
 
     final contract = LicenseContract(
@@ -137,8 +154,21 @@ class RightsSystem {
     final buyer = state.companyById(c.licenseeCompanyId);
     final seller = state.companyById(c.licensorCompanyId);
     final title = state.titleById(c.titleId);
-    if (buyer == null || seller == null || title == null) {
+    if (buyer == null || seller == null || title == null || !seller.isActive) {
       return const SimResult.failure('Invalid contract parties.');
+    }
+    final baseDay = c.expiryDay > state.calendar.dayIndex ? c.expiryDay : state.calendar.dayIndex;
+    final newExpiry = baseDay + extraDays.clamp(90, 1095);
+    if (hasExclusivityConflict(
+      state: state,
+      titleId: c.titleId,
+      scope: c.scope,
+      territories: c.territories,
+      startDay: state.calendar.dayIndex,
+      expiryDay: newExpiry,
+      ignoreContractId: c.id,
+    )) {
+      return const SimResult.failure('Cannot renew: exclusive rights now conflict with another license.');
     }
     final isInternal = buyer.id == seller.id;
     final fee = isInternal ? 0.0 : SimMath.round2((title.catalogValueM * 0.35).clamp(0.5, 90.0));
@@ -149,8 +179,7 @@ class RightsSystem {
       buyer.ledger.spend(TxCategory.ottContentLicenseIn, fee, idempotencyKey: 'ren_m_${c.id}_${c.renewalCount + 1}');
       seller.ledger.earn(TxCategory.catalogLicensingOut, fee, idempotencyKey: 'ren_ms_${c.id}_${c.renewalCount + 1}');
     }
-    final baseDay = c.expiryDay > state.calendar.dayIndex ? c.expiryDay : state.calendar.dayIndex;
-    c.expiryDay = baseDay + extraDays.clamp(90, 1095);
+    c.expiryDay = newExpiry;
     c.active = true;
     c.renewalCount++;
     return SimResult.success(c, 'Renewed "${title.title}" (+$extraDays days).');
@@ -168,6 +197,9 @@ class RightsSystem {
   }) {
     final title = state.titleById(titleId);
     if (title == null) return const SimResult.failure('Title not found.');
+    if (state.auctions.any((a) => !a.resolved && a.titleId == titleId)) {
+      return const SimResult.failure('An open auction already exists for this title.');
+    }
     final startDay = state.calendar.dayIndex;
     final expiryDay = durationDays <= 0 ? 0 : startDay + durationDays;
     if (hasExclusivityConflict(
@@ -242,12 +274,18 @@ class RightsSystem {
     final plat = state.platformById(platformId);
     if (plat == null) return const SimResult.failure('Platform not found.');
     final comp = state.companyById(plat.ownerCompanyId);
-    if (comp == null || (comp.isPlayer && !state.sandboxMode && comp.cashM < offerM)) {
+    if (comp == null || comp.id == auction.sellerCompanyId) {
+      return const SimResult.failure('Seller cannot bid on its own auction.');
+    }
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < offerM) {
       return const SimResult.failure('Insufficient funds for this bid.');
     }
     final high = auction.highestBid?.offerM ?? auction.reservePriceM;
-    if (offerM <= high * 0.99 && auction.bids.isNotEmpty) {
+    if (auction.bids.isNotEmpty && offerM <= high) {
       return SimResult.failure('Bid must beat ${SimMath.formatMoney(high)}.');
+    }
+    if (auction.bids.isEmpty && offerM < auction.reservePriceM * 0.8) {
+      return SimResult.failure('Opening bid must meet minimum reserve (${SimMath.formatMoney(auction.reservePriceM * 0.8)}).');
     }
     auction.bids.add(AuctionBid(
       bidderCompanyId: comp.id,
@@ -304,7 +342,16 @@ class RightsSystem {
         final seller = state.companyById(c.licensorCompanyId);
         final title = state.titleById(c.titleId);
         final renewFee = SimMath.round2((title?.catalogValueM ?? 3.0) * 0.35);
-        if (buyer != null && seller != null && buyer.isActive && buyer.cashM >= renewFee) {
+        final conflict = hasExclusivityConflict(
+          state: state,
+          titleId: c.titleId,
+          scope: c.scope,
+          territories: c.territories,
+          startDay: today,
+          expiryDay: today + 365,
+          ignoreContractId: c.id,
+        );
+        if (!conflict && buyer != null && seller != null && seller.isActive && buyer.isActive && buyer.cashM >= renewFee) {
           buyer.ledger.spend(TxCategory.ottContentLicenseIn, renewFee, idempotencyKey: 'ren_${c.id}_$today');
           seller.ledger.earn(TxCategory.catalogLicensingOut, renewFee, idempotencyKey: 'ren_s_${c.id}_$today');
           c.expiryDay = today + 365;
@@ -402,6 +449,7 @@ class RightsSystem {
     final candidates = state.titles
         .where((t) =>
             t.ownerCompanyId == sellerCompanyId &&
+            !state.contracts.any((c) => c.active && c.titleId == t.id && c.licenseePlatformId == plat.id) &&
             !hasExclusivityConflict(
               state: state,
               titleId: t.id,
@@ -462,7 +510,10 @@ class RightsSystem {
       RightsScope.regional => 0.65,
       RightsScope.nonExclusive => 0.42,
       RightsScope.preBuy => 1.32,
-      _ => 0.80,
+      RightsScope.outputDeal => 1.25,
+      RightsScope.multiPicture => 1.12,
+      RightsScope.limitedTime => 0.62,
+      RightsScope.catalogPack => 0.55,
     };
     return SimMath.round2(
       SimMath.clamp(titleValueM * (0.55 + audienceDemand / 125.0) * durMult * scopeMult, 0.4, 420.0),

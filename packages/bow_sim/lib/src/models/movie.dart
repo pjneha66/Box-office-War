@@ -441,8 +441,14 @@ class MovieEntity {
 
   double get worldwideGrossM => SimMath.round2(domesticGrossM + intlGrossM);
   double get totalCostM => SimMath.round2(devCostM + spentM + marketing.spendM - taxIncentiveAccruedM);
-  double get totalStudioIncomeM => SimMath.round2(
-      studioRentalsTotalM + presalesReceivedM + ancillaryRevenueTotalM + pvodRevenueM + directOttRevenueM + physicalRevenueM + syndicationRevenueM);
+  double get totalStudioIncomeM {
+    final rentalsPlusMg = studioRentalsTotalM > minimumGuaranteeM
+        ? studioRentalsTotalM
+        : minimumGuaranteeM;
+    return SimMath.round2(
+      rentalsPlusMg + presalesReceivedM + ancillaryRevenueTotalM + directOttRevenueM,
+    );
+  }
   double get netProfitM => SimMath.round2(totalStudioIncomeM - totalCostM - profitParticipationPaidM);
 
   int get totalActiveScreens =>

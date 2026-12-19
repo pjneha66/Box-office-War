@@ -47,6 +47,7 @@ class GameDate {
   bool get isWeekend => dayOfWeek >= 5; // Fri, Sat, Sun box-office weekend
   bool get isEndOfWeek => dayOfWeek == 7; // Sunday close
   bool get isEndOfMonth => dayOfMonth == GameCalendar.daysInMonth(year, month);
+  int get daysRemainingInMonth => GameCalendar.daysInMonth(year, month) - dayOfMonth;
   bool get isEndOfQuarter => isEndOfMonth && (month % 3 == 0);
   bool get isEndOfYear => month == 12 && dayOfMonth == 31;
   bool get isNewYear => month == 1 && dayOfMonth == 1;
@@ -196,9 +197,12 @@ class GameCalendar {
       m++;
     }
     final dom = remMonth + 1;
-    // Start day-of-week deterministic (Jan 1 = Wed = index 2) so week 1 Day 1..5 ends Sun.
-    final dow = ((safeDay + 1) % 7) + 1; // day 1->3 (Wed), day 3->5 (Fri), day 5->7 (Sun)
-    final weekIdx = ((safeDay - 1) ~/ 7) + 1;
+    // Exact Gregorian weekday for Jan 1 of startYear (0=Sun..6=Sat -> 1=Mon..7=Sun).
+    final py = startYear - 1;
+    final jan1Gauss = (1 + 5 * (py % 4) + 4 * (py % 100) + 6 * (py % 400)) % 7;
+    final jan1Dow = jan1Gauss == 0 ? 7 : jan1Gauss;
+    final dow = ((jan1Dow - 1 + safeDay - 1) % 7) + 1;
+    final weekIdx = ((jan1Dow - 1 + safeDay - 1) ~/ 7) + 1;
     final weekOfYr = ((doy - 1) ~/ 7) + 1;
     final q = ((m - 1) ~/ 3) + 1;
     return GameDate(

@@ -19,9 +19,9 @@ class LoanRecord {
   final String lenderName;
   final double principalM;
   double balanceM;
-  final double annualRate; // e.g. 0.065 = 6.5% APR
+  double annualRate; // e.g. 0.065 = 6.5% APR
   final int startDay;
-  final int maturityDay;
+  int maturityDay;
 
   bool get isRepaid => balanceM <= 0.001;
 

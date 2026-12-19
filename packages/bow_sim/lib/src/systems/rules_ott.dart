@@ -125,7 +125,10 @@ class OttRules {
     // 2. Price sensitivity relative to market affordability and rivals.
     final fairPrice = fairMonthlyPriceUsd(i.affordabilityIndex);
     final priceRatio = SimMath.safeDiv(i.effectivePriceUsd, fairPrice, 1.0);
-    final priceElasticity = SimMath.clamp(1.38 - (priceRatio - 1.0) * 0.72, 0.25, 1.75);
+    // Realistic steep elasticity above 1.25x local norm (closes $99.99 pricing exploit!)
+    final priceElasticity = priceRatio > 1.25
+        ? SimMath.clamp(1.20 - (priceRatio - 1.25) * 0.85, 0.05, 1.75)
+        : SimMath.clamp(1.38 - (priceRatio - 1.0) * 0.72, 0.25, 1.75);
     if (priceRatio > 1.30) {
       drivers.add('High pricing (${priceRatio.toStringAsFixed(1)}× local norm) slowed adds & lifted churn.');
     } else if (priceRatio < 0.78) {
@@ -182,7 +185,9 @@ class OttRules {
 
     // 5. Churn rate (never zero — real industry is 2.5% to 12% monthly).
     var churnRate = 0.052;
-    churnRate += (priceRatio - 1.0) * 0.024;
+    churnRate += priceRatio > 1.35
+        ? (priceRatio - 1.0) * 0.068
+        : (priceRatio - 1.0) * 0.024;
     churnRate -= (i.satisfaction - 0.60) * 0.055;
     churnRate -= (i.catalogFreshness - 0.55) * 0.028;
     churnRate += (0.96 - SimMath.clamp(i.reliability, 0.5, 0.999)) * 0.30;
@@ -194,7 +199,7 @@ class OttRules {
     if (i.catalogFreshness < 0.35) {
       drivers.add('Stale catalog caused subscriber fatigue and higher churn.');
     }
-    churnRate = SimMath.clamp(churnRate, 0.022, 0.165);
+    churnRate = SimMath.clamp(churnRate, 0.022, 0.42);
 
     final churned = (i.currentPaidSubsM * churnRate).clamp(0.0, i.currentPaidSubsM);
     final nextPaid = (i.currentPaidSubsM + grossAdds + returning - churned)

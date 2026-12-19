@@ -54,17 +54,20 @@ class SaveMigrations {
     final env = SaveEnvelope.decodeRaw(rawInput);
     final data = env.data;
 
-    // Already v50
-    if (env.version >= WorldState.currentSchemaVersion && data.containsKey('comps')) {
+    // Already v50 or v51 (additive schema — loads cleanly!)
+    if (env.version >= 50 && data.containsKey('comps')) {
       final state = WorldState.fromJson(data);
       return MigrationReport(
-        sourceEdition: 'v50',
+        sourceEdition: env.version >= WorldState.currentSchemaVersion ? 'v51' : 'v50',
         sourceVersion: env.version,
         state: state,
         notes: [
-          env.checksumOk
-              ? 'Loaded native v50 save cleanly.'
-              : 'Checksum mismatch detected; please verify latest backup.',
+          if (!env.checksumOk)
+            'Checksum mismatch detected; please verify latest backup.'
+          else if (env.version == 50)
+            'Upgraded v50 save cleanly to v51 (all data preserved).'
+          else
+            'Loaded native v51 save cleanly.',
         ],
       );
     }
@@ -112,7 +115,6 @@ class SaveMigrations {
       customRep: rep,
     );
     world.playerCompany.weeklyOverheadM = overhead;
-    world.calendar.resolve(1);
     while (world.calendar.dayIndex < week * 7) {
       world.calendar.advanceOneDay();
     }
@@ -295,6 +297,11 @@ class SaveMigrations {
       if (world.playerPrimaryPlatform != null) {
         final p = world.playerPrimaryPlatform!;
         p.name = name;
+        // Clear seeded territory counts first so subs are not double-counted!
+        for (final ts in p.territories.values) {
+          ts.paidSubscribersM = 0.0;
+          ts.freeUsersM = 0.0;
+        }
         p.territories['us_ca'] = OttTerritoryState(
           marketId: 'us_ca',
           launched: true,

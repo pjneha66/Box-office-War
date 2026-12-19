@@ -14,6 +14,7 @@ import '../models/enums.dart';
 import '../models/events_awards.dart';
 import '../models/movie.dart';
 import '../models/talent.dart';
+import '../models/v51_models.dart';
 import '../models/world_state.dart';
 
 class MovieCreationSpec {
@@ -276,16 +277,33 @@ class MovieSystem {
   }) {
     final m = state.movieById(movieId);
     if (m == null) return const SimResult.failure('Movie not found.');
+    if (m.phase == ProductionPhase.released || m.phase == ProductionPhase.cancelled) {
+      return const SimResult.failure('Post-production is locked after release.');
+    }
     final comp = state.companyById(m.ownerCompanyId);
     if (comp == null) return const SimResult.failure('Owner company not found.');
     final extraDubs = (dubbingLanguages.length - m.postProduction.dubbingLanguages.length).clamp(0, 12);
     final dubCost = extraDubs * 0.45;
-    if (dubCost > 0 && comp.isPlayer && !state.sandboxMode && comp.cashM < dubCost) {
-      return SimResult.failure('Dubbing requires ${SimMath.formatMoney(dubCost)}.');
+    // Increasing craft effort sliders above previous allocation costs real post-prod money!
+    final prevEffort = m.postProduction.editingEffort +
+        m.postProduction.musicEffort +
+        m.postProduction.soundDesignEffort +
+        m.postProduction.colorGradingEffort +
+        m.postProduction.vfxEffort;
+    final nextEffort = SimMath.clamp(editingEffort, 0.3, 1.3) +
+        SimMath.clamp(musicEffort, 0.3, 1.3) +
+        SimMath.clamp(soundEffort, 0.3, 1.3) +
+        SimMath.clamp(colorEffort, 0.3, 1.3) +
+        SimMath.clamp(vfxEffort, 0.3, 1.3);
+    final effortDelta = (nextEffort - prevEffort).clamp(0.0, 5.0);
+    final craftCost = SimMath.round2(effortDelta * (m.budgetBaselineM * 0.014).clamp(0.15, 2.5));
+    final totalCost = SimMath.round2(dubCost + craftCost);
+    if (totalCost > 0 && comp.isPlayer && !state.sandboxMode && comp.cashM < totalCost) {
+      return SimResult.failure('Post-production upgrade requires ${SimMath.formatMoney(totalCost)}.');
     }
-    if (dubCost > 0) {
-      comp.ledger.spend(TxCategory.postProduction, dubCost);
-      m.spentM = SimMath.round2(m.spentM + dubCost);
+    if (totalCost > 0) {
+      comp.ledger.spend(TxCategory.postProduction, totalCost);
+      m.spentM = SimMath.round2(m.spentM + totalCost);
     }
     m.postProduction.editingEffort = SimMath.clamp(editingEffort, 0.3, 1.3);
     m.postProduction.musicEffort = SimMath.clamp(musicEffort, 0.3, 1.3);
@@ -350,7 +368,7 @@ class MovieSystem {
     return SimResult.success(m, 'Ordered reshoots (${SimMath.formatMoney(cost)}, 3 weeks).');
   }
 
-  /// Unlocks & selects an alternate / director's cut (lifts critics, minor audience risk).
+  /// Unlocks & selects an alternate / director's cut (applies delta ONCE per switch — no exploit!).
   static SimResult<MovieEntity> selectCut(WorldState state, int movieId, String cutName) {
     final m = state.movieById(movieId);
     if (m == null || m.phase != ProductionPhase.ready) {
@@ -358,6 +376,17 @@ class MovieSystem {
     }
     if (cutName != 'theatrical' && cutName != 'directors' && cutName != 'extended') {
       return const SimResult.failure('Unknown cut option.');
+    }
+    final prev = m.postProduction.alternateCutSelected;
+    if (prev == cutName) {
+      return SimResult.success(m, 'Already using $cutName cut.');
+    }
+    // Revert previous cut modifier before applying the new one
+    if (prev == 'directors') {
+      m.criticScore = SimMath.clamp(m.criticScore - 3.5, 5, 99);
+      m.audienceScore = SimMath.clamp(m.audienceScore + 1.0, 5, 99);
+    } else if (prev == 'extended') {
+      m.audienceScore = SimMath.clamp(m.audienceScore - 2.0, 5, 99);
     }
     m.postProduction.alternateCutSelected = cutName;
     if (cutName == 'directors') {
@@ -369,6 +398,234 @@ class MovieSystem {
     }
     m.qualityOverall = SimMath.round1((m.criticScore + m.audienceScore) / 2.0);
     return SimResult.success(m, 'Selected $cutName cut.');
+  }
+
+  /// Pre-greenlight financial & quality forecast with trade-offs and audience quadrants.
+  static ProjectForecast forecastMovie(WorldState state, MovieCreationSpec spec) {
+    final comp = state.playerCompany;
+    final sDef = ContentData.scaleDef(spec.scale);
+    final loc = ContentData.location(spec.locationId);
+    final cam = ContentData.cameraFormat(spec.cameraFormatId);
+    final gDef = ContentData.genre(spec.genreId);
+
+    final attached = <int>{
+      ...spec.crewIds.values.where((id) => id > 0),
+      ...spec.leadCastIds,
+      ...spec.supportingCastIds,
+    };
+    final scaleFeeMult = switch (spec.scale) {
+      MovieScale.micro => 0.35,
+      MovieScale.indie => 0.65,
+      MovieScale.mid => 1.0,
+      MovieScale.event => 1.55,
+      MovieScale.tentpole => 2.1,
+    };
+    var fees = 0.0;
+    var starSum = 0.0;
+    var skillSum = 0.0;
+    var count = 0;
+    for (final tid in attached) {
+      final t = state.talentById(tid);
+      if (t == null) continue;
+      fees += t.quoteFee(scaleMultiplier: scaleFeeMult, companyId: comp.id);
+      starSum += t.starPower;
+      skillSum += t.skill;
+      count++;
+    }
+    final avgSkill = count == 0 ? 55.0 : skillSum / count;
+    final stageLvl = comp.facilities['soundstage'] ?? 0;
+    final vfxLvl = comp.facilities['vfx_facility'] ?? 0;
+    final disc = SimMath.clamp(stageLvl * 0.03 + vfxLvl * 0.025, 0.0, 0.22);
+    final devCost = SimMath.round2(sDef.devCost * (1.0 - disc));
+    final insCost = spec.insured ? SimMath.round2(spec.budgetM * 0.022) : 0.0;
+    final upfront = SimMath.round2(devCost + fees + cam.costM + insCost);
+    final prodAdj = SimMath.round2(spec.budgetM * loc.costMultiplier * (1.0 - disc * 0.5));
+    final estMarketing = SimMath.round2((prodAdj * 0.38).clamp(1.2, 75.0));
+    final estRebate = SimMath.round2((prodAdj * 0.66 * loc.taxRebateRate).clamp(0.0, loc.rebateCapM));
+    final totalCost = SimMath.round2(upfront + prodAdj + estMarketing - estRebate);
+
+    final qMid = SimMath.clamp(
+      spec.scriptQuality * 0.42 + avgSkill * 0.42 + loc.craftBonus + cam.craftBonus + 4.0,
+      28,
+      92,
+    );
+    final trend = state.economy.genreTrends[spec.genreId] ?? 1.0;
+    final franchiseMult = spec.franchiseId > 0
+        ? (state.franchiseById(spec.franchiseId)?.boxOfficeMultiplier ?? 1.0)
+        : 1.0;
+    final starMult = 1.0 + (starSum.clamp(0.0, 20.0) * 0.032);
+    final mktMult = 0.72 + (spec.targetMarkets.length / 8.0).clamp(0.15, 0.75);
+    final estWwMid = SimMath.round2(
+      totalCost * (1.15 + (qMid - 55) * 0.022) * trend * franchiseMult * starMult * mktMult,
+    );
+    // Studio rental blend (~48% blended across domestic + international)
+    final revMid = SimMath.round2(estWwMid * 0.48);
+    final revLow = SimMath.round2(revMid * 0.52);
+    final revHigh = SimMath.round2(revMid * 1.72);
+    final breakevenWw = SimMath.round2(totalCost / 0.48);
+    final financingNeed = SimMath.round2((upfront + prodAdj * 0.3 - comp.cashM).clamp(0.0, 10000.0));
+
+    final risks = <String>[];
+    if (!spec.insured) risks.add('Uninsured shoot: overruns hit 100% of cash.');
+    if (upfront > comp.cashM * 0.45) risks.add('Upfront dev/cast fees consume >45% of liquid cash.');
+    if (spec.ageRating == 'R' || spec.ageRating == 'NC-17') risks.add('${spec.ageRating} rating trims teen/family turnout.');
+    if (spec.releaseStrategy == ReleaseStrategy.dayAndDate) risks.add('Day-and-date erodes legs & lifts piracy risk.');
+    if (state.economy.strikeActive) risks.add('Active guild strike raises delay & overrun risk (+20%).');
+    if (trend < 0.9) risks.add('${gDef.name} demand is currently soft (${trend.toStringAsFixed(2)}×).');
+    if (risks.isEmpty) risks.add('Well-balanced risk profile for current market cycle.');
+
+    final tradeoffs = <String>[
+      if (loc.taxRebateRate >= 0.20) 'Tax rebate saves ~${SimMath.formatMoney(estRebate)} on wrap.' else 'Low tax rebate location (${loc.name}).',
+      spec.plfEnabled ? 'PLF/IMAX boosts ticket price yield.' : 'No PLF limits event-opening upside.',
+      spec.theatricalWindowDays >= 45 ? '${spec.theatricalWindowDays}d window protects box office & Pay-1 value.' : 'Short window rushes streaming but hurts legs.',
+    ];
+
+    final quads = switch (spec.targetAudience) {
+      'family' => const {'Four-Quad': 0.22, 'Under 25': 0.26, 'Over 25': 0.14, 'Family': 0.30, 'Prestige': 0.08},
+      'adult_prestige' => const {'Four-Quad': 0.10, 'Under 25': 0.12, 'Over 25': 0.36, 'Family': 0.04, 'Prestige': 0.38},
+      'young_adult' => const {'Four-Quad': 0.18, 'Under 25': 0.44, 'Over 25': 0.20, 'Family': 0.08, 'Prestige': 0.10},
+      'regional' => const {'Four-Quad': 0.32, 'Under 25': 0.28, 'Over 25': 0.26, 'Family': 0.10, 'Prestige': 0.04},
+      _ => const {'Four-Quad': 0.34, 'Under 25': 0.24, 'Over 25': 0.22, 'Family': 0.12, 'Prestige': 0.08},
+    };
+
+    return ProjectForecast(
+      availableCashM: comp.cashM,
+      existingCommitmentsM: comp.contentCommitmentsM,
+      upfrontCashNeededM: upfront,
+      totalProjectCostM: totalCost,
+      qualityLow: SimMath.round1((qMid - 11).clamp(15, 95)),
+      qualityMid: SimMath.round1(qMid),
+      qualityHigh: SimMath.round1((qMid + 11).clamp(20, 98)),
+      revenueLowM: revLow,
+      revenueMidM: revMid,
+      revenueHighM: revHigh,
+      worstCaseProfitM: SimMath.round2(revLow - totalCost),
+      breakevenWorldwideM: breakevenWw,
+      financingNeededM: financingNeed,
+      opportunityCostNote: 'Locks ~${sDef.preWeeks + sDef.shootWeeks + sDef.postWeeks}w production slot & ${SimMath.formatMoney(prodAdj)} working capital.',
+      risks: risks,
+      tradeoffs: tradeoffs,
+      quadrantShares: quads,
+    );
+  }
+
+  /// Interactive production actions: creative meeting, rewrite, emergency budget, cast swap, restoration.
+  static SimResult<String> holdCreativeMeeting(WorldState state, int movieId) {
+    final m = state.movieById(movieId);
+    if (m == null || (m.phase != ProductionPhase.preProduction && m.phase != ProductionPhase.shooting && m.phase != ProductionPhase.postProduction)) {
+      return const SimResult.failure('Movie must be in active production.');
+    }
+    if (m.creativeConflictPenalty <= 0 && m.scriptQuality >= 88) {
+      return const SimResult.failure('Team alignment is already strong.');
+    }
+    final comp = state.companyById(m.ownerCompanyId)!;
+    const cost = 0.35;
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+      return const SimResult.failure('Workshop costs \$0.35M.');
+    }
+    comp.ledger.spend(TxCategory.production, cost);
+    m.creativeConflictPenalty = (m.creativeConflictPenalty - 2.0).clamp(0.0, 12.0);
+    m.scriptQuality = SimMath.clamp(m.scriptQuality + 2.0, 20, 98);
+    return SimResult.success(m.title, 'Creative alignment restored on "${m.title}" (+2 script, −2 clash penalty).');
+  }
+
+  static SimResult<String> rewriteScript(WorldState state, int movieId) {
+    final m = state.movieById(movieId);
+    if (m == null || (m.phase != ProductionPhase.preProduction && m.phase != ProductionPhase.shooting)) {
+      return const SimResult.failure('Script rewrites only apply in pre-production or shooting.');
+    }
+    final comp = state.companyById(m.ownerCompanyId)!;
+    final cost = SimMath.round2((m.budgetBaselineM * 0.045).clamp(0.5, 6.0));
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+      return SimResult.failure('Script rewrite costs ${SimMath.formatMoney(cost)}.');
+    }
+    comp.ledger.spend(TxCategory.development, cost);
+    m.spentM = SimMath.round2(m.spentM + cost);
+    m.scriptQuality = SimMath.clamp(m.scriptQuality + state.rng.rangeDouble(3.0, 7.0), 25, 98);
+    m.delaysDays += 7;
+    m.phaseDaysElapsed -= 7;
+    return SimResult.success(m.title, 'Rewrote "${m.title}" (+quality, +7d delay, ${SimMath.formatMoney(cost)}).');
+  }
+
+  static SimResult<String> injectEmergencyBudget(WorldState state, int movieId, double extraM) {
+    final m = state.movieById(movieId);
+    if (m == null || (m.phase != ProductionPhase.shooting && m.phase != ProductionPhase.postProduction)) {
+      return const SimResult.failure('Emergency budget applies during shooting or post-production.');
+    }
+    final comp = state.companyById(m.ownerCompanyId)!;
+    final amt = SimMath.round2(extraM.clamp(0.5, 45.0));
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < amt) {
+      return SimResult.failure('Need ${SimMath.formatMoney(amt)}.');
+    }
+    comp.ledger.spend(TxCategory.production, amt);
+    m.spentM = SimMath.round2(m.spentM + amt);
+    m.budgetM = SimMath.round2(m.budgetM + amt);
+    m.delaysDays = (m.delaysDays - 7).clamp(0, 365);
+    m.phaseDaysElapsed += 7;
+    m.scriptQuality = SimMath.clamp(m.scriptQuality + (amt / 12.0).clamp(0.5, 4.0), 20, 99);
+    return SimResult.success(m.title, 'Injected ${SimMath.formatMoney(amt)} into "${m.title}" (accelerated wrap & quality).');
+  }
+
+  static SimResult<String> replaceCastMember(WorldState state, int movieId, int oldTalentId, int newTalentId) {
+    final m = state.movieById(movieId);
+    if (m == null || (m.phase != ProductionPhase.preProduction && m.phase != ProductionPhase.shooting)) {
+      return const SimResult.failure('Recasting is only possible before post-production.');
+    }
+    final nextT = state.talentById(newTalentId);
+    if (nextT == null || nextT.retired || !nextT.isAvailableOn(state.calendar.dayIndex)) {
+      return const SimResult.failure('Replacement talent unavailable.');
+    }
+    final comp = state.companyById(m.ownerCompanyId)!;
+    final penalty = SimMath.round2(nextT.salaryM * 1.15);
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < penalty) {
+      return SimResult.failure('Recasting fee requires ${SimMath.formatMoney(penalty)}.');
+    }
+    comp.ledger.spend(TxCategory.talentFee, penalty);
+    m.leadCastIds.remove(oldTalentId);
+    m.leadCastIds.add(newTalentId);
+    final oldT = state.talentById(oldTalentId);
+    if (oldT != null) oldT.bookedUntilDay = state.calendar.dayIndex;
+    nextT.bookedUntilDay = state.calendar.dayIndex + 70;
+    nextT.bookedProjectTitle = m.title;
+    m.delaysDays += 7;
+    m.phaseDaysElapsed -= 7;
+    m.creativeConflictPenalty = (m.creativeConflictPenalty - 3.0).clamp(0.0, 12.0);
+    return SimResult.success(nextT.name, 'Recast lead with ${nextT.name} (${SimMath.formatMoney(penalty)}, +7d delay).');
+  }
+
+  /// v48-restored Film Restoration & Anniversary Re-release!
+  static SimResult<double> restoreAndRerelease(WorldState state, int movieId) {
+    final m = state.movieById(movieId);
+    if (m == null || m.phase != ProductionPhase.released || m.inTheaters) {
+      return const SimResult.failure('Only closed released films can be restored.');
+    }
+    final comp = state.companyById(m.ownerCompanyId)!;
+    if (state.calendar.year - m.releaseYear < 2) {
+      return const SimResult.failure('Wait at least 2 years after release before a restoration run.');
+    }
+    const restoreCost = 1.4;
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < restoreCost) {
+      return const SimResult.failure('4K restoration requires \$1.4M.');
+    }
+    comp.ledger.spend(TxCategory.marketing, restoreCost, idempotencyKey: 'rest_c_${m.id}_${state.calendar.year}');
+    final gross = SimMath.round2(
+      (m.worldwideGrossM * 0.045 * (0.6 + m.audienceScore / 120.0)).clamp(0.6, 28.0),
+    );
+    final rental = SimMath.round2(gross * 0.48);
+    if (!comp.ledger.earn(TxCategory.theatricalDomestic, rental, idempotencyKey: 'rest_r_${m.id}_${state.calendar.year}')) {
+      return const SimResult.failure('Already restored this movie this year.');
+    }
+    m.domesticGrossM = SimMath.round2(m.domesticGrossM + gross * 0.65);
+    m.intlGrossM = SimMath.round2(m.intlGrossM + gross * 0.35);
+    m.studioRentalsTotalM = SimMath.round2(m.studioRentalsTotalM + rental);
+    state.emitNews(
+      category: NewsCategory.boxOfficeRecord,
+      headline: '"${m.title}" 4K restoration returns to theaters',
+      detail: 'Classic re-release earned ${SimMath.formatMoney(gross)} (${SimMath.formatMoney(rental)} studio rental).',
+      sourceEntityType: 'movie',
+      sourceEntityId: '${m.id}',
+    );
+    return SimResult.success(SimMath.round2(rental - restoreCost), 'Restoration netted ${SimMath.formatMoney(rental - restoreCost)}!');
   }
 
   /// Weekly production step called once per week (every 7th day) for every movie.

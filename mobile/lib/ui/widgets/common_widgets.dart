@@ -174,31 +174,54 @@ class ActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.bow;
     final tone = color ?? c.accent;
+    final lbl = Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13));
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 44),
       child: outlined
-          ? OutlinedButton.icon(
-              onPressed: onPressed,
-              icon: icon != null ? Icon(icon, size: 17) : const SizedBox.shrink(),
-              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: tone,
-                side: BorderSide(color: tone),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            )
-          : FilledButton.icon(
-              onPressed: onPressed,
-              icon: icon != null ? Icon(icon, size: 17) : const SizedBox.shrink(),
-              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-              style: FilledButton.styleFrom(
-                backgroundColor: tone,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              ),
-            ),
+          ? (icon != null
+              ? OutlinedButton.icon(
+                  onPressed: onPressed,
+                  icon: Icon(icon, size: 17),
+                  label: lbl,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tone,
+                    side: BorderSide(color: tone),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                )
+              : OutlinedButton(
+                  onPressed: onPressed,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tone,
+                    side: BorderSide(color: tone),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                  child: lbl,
+                ))
+          : (icon != null
+              ? FilledButton.icon(
+                  onPressed: onPressed,
+                  icon: Icon(icon, size: 17),
+                  label: lbl,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tone,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                )
+              : FilledButton(
+                  onPressed: onPressed,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tone,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  ),
+                  child: lbl,
+                )),
     );
   }
 }
@@ -210,12 +233,18 @@ class MiniLineChart extends StatefulWidget {
     required this.color,
     this.height = 88,
     this.label = '',
+    this.labels = const [],
+    this.unitPrefix = '',
+    this.unitSuffix = '',
   });
 
   final List<double> values;
   final Color color;
   final double height;
   final String label;
+  final List<String> labels;
+  final String unitPrefix;
+  final String unitSuffix;
 
   @override
   State<MiniLineChart> createState() => _MiniLineChartState();
@@ -278,7 +307,7 @@ class _MiniLineChartState extends State<MiniLineChart> {
                             border: Border.all(color: widget.color, width: 0.8),
                           ),
                           child: Text(
-                            '#${idx + 1}: ${widget.values[idx].toStringAsFixed(2)}',
+                            '${idx < widget.labels.length ? widget.labels[idx] : '#${idx + 1}'}: ${widget.unitPrefix}${widget.values[idx].toStringAsFixed(1)}${widget.unitSuffix}',
                             style: Theme.of(context).textTheme.labelSmall?.copyWith(color: c.text),
                           ),
                         ),
@@ -352,7 +381,18 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(title.toUpperCase(), style: t.labelMedium?.copyWith(color: context.bow.accent))),
-          if (trailing != null) Text(trailing!, style: t.labelSmall),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                trailing!,
+                style: t.labelSmall,
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+                textAlign: TextAlign.right,
+              ),
+            ),
+          ],
         ],
       ),
     );

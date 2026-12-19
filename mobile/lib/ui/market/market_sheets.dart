@@ -1,186 +1,279 @@
-/// Modal sheets for Market tab: Talent Career & Filmography + Interactive
-/// Rights Auction Bidding.
+/// Interactive modal sheets for the Market desk:
+/// - Celebrity Portrait Profile (agency, contract, booking, filmography, 3-Pic deal)
+/// - Rights Auction Room (uses `activeOttPlatform`, strict bid validation, all bids)
 library;
 
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
+import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 
 Future<void> showTalentProfileSheet({
   required BuildContext context,
   required GameController controller,
-  required WorldState world,
-  required TalentMember person,
+  required TalentMember talent,
 }) async {
+  final w = controller.state!;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: context.bow.surface,
-    builder: (ctx) {
-      final c = ctx.bow;
-      final t = Theme.of(ctx).textTheme;
-      return DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.72,
-        maxChildSize: 0.92,
-        builder: (_, scrollCtrl) => ListView(
-          controller: scrollCtrl,
-          padding: const EdgeInsets.all(16),
-          children: [
-            Text(person.name, style: t.titleLarge),
-            Text(
-              '${person.role.label} · Age ${person.age} · ${person.language} · ${MarketsData.byId(person.homeMarketId).shortName}',
-              style: t.bodySmall,
-            ),
-            const SizedBox(height: 10),
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.2,
-              children: [
-                KpiTile(label: 'Skill / Pop', value: '${person.skill.round()} / ${person.popularity.round()}'),
-                KpiTile(label: 'Star Power', value: person.starPower.toStringAsFixed(1), valueColor: c.gold),
-                KpiTile(label: 'Career Earnings', value: SimMath.formatMoney(person.careerEarningsM)),
-                KpiTile(label: 'Fatigue / Awards', value: '${person.fatigue.round()}% · ${person.awardsCount}'),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Text(
-              person.contractProjectsLeft > 0
-                  ? 'Contracted (${person.contractProjectsLeft} projects left)'
-                  : 'Free Agent · Quote ${SimMath.formatMoney(person.salaryM)}',
-              style: t.bodyMedium,
-            ),
-            const SizedBox(height: 8),
-            ActionButton(
-              label: 'Sign 3-Project Deal (${SimMath.formatMoney(SimMath.round2(person.salaryM * 3 * 0.45))})',
-              outlined: true,
-              onPressed: () {
-                final r = controller.perform((st) => TalentAwardsEventsSystem.signMultiProjectContract(
-                      st,
-                      companyId: st.playerCompanyId,
-                      talentId: person.id,
-                      projectsCount: 3,
-                    ));
-                Navigator.pop(ctx);
-                showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-              },
-            ),
-            const SizedBox(height: 12),
-            SectionHeader('Filmography', trailing: '${person.filmography.length} credits'),
-            if (person.filmography.isEmpty)
-              Text('No tracked v50 credits yet.', style: t.bodySmall)
-            else
-              for (final cr in person.filmography.reversed) ...[
-                PanelCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text('${cr.title} (${cr.year}) · ${cr.role}', style: t.bodyMedium)),
-                      Text('Q ${cr.quality.round()}', style: t.labelSmall?.copyWith(color: c.gold)),
-                    ],
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModal) {
+        final t = Theme.of(ctx).textTheme;
+        final c = ctx.bow;
+        final free = talent.isAvailableOn(w.calendar.dayIndex);
+        final agencyName = w.companyById(talent.agencyId)?.name ?? talent.agencyId;
+        final contractedCo = talent.contractedCompanyId.isNotEmpty
+            ? (w.companyById(talent.contractedCompanyId)?.name ?? talent.contractedCompanyId)
+            : '';
+        final alreadyContractedOther = talent.contractedCompanyId.isNotEmpty &&
+            talent.contractedCompanyId != w.playerCompanyId &&
+            talent.contractProjectsLeft > 0;
+        final retainer = SimMath.round2(talent.salaryM * 3 * 0.45);
+
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.78,
+          maxChildSize: 0.94,
+          builder: (_, scroll) => ListView(
+            controller: scroll,
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+            children: [
+              Row(
+                children: [
+                  CelebrityPortrait(
+                    name: talent.name,
+                    id: talent.id,
+                    age: talent.age,
+                    starPower: talent.starPower,
+                    awards: talent.awardsCount,
+                    size: 64,
                   ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(talent.name, style: t.headlineSmall),
+                        Text(
+                          '${talent.role.label} · Age ${talent.age} · ${talent.language}',
+                          style: t.bodySmall?.copyWith(color: c.gold),
+                        ),
+                        Text(
+                          free
+                              ? 'Available · Agency: $agencyName'
+                              : 'Booked on "${talent.bookedProjectTitle}" until ${w.calendar.resolve(talent.bookedUntilDay).shortLabel}',
+                          style: t.labelSmall?.copyWith(color: free ? c.good : c.warn),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PanelCard(
+                child: Wrap(
+                  spacing: 14,
+                  runSpacing: 10,
+                  children: [
+                    StatChip(label: 'Skill', value: '${talent.skill.round()}'),
+                    StatChip(label: 'Star Power', value: talent.starPower.toStringAsFixed(1)),
+                    StatChip(label: 'Reputation', value: '${talent.reputation.round()}'),
+                    StatChip(label: 'Popularity', value: '${talent.popularity.round()}'),
+                    StatChip(label: 'Salary', value: SimMath.formatMoney(talent.salaryM)),
+                    StatChip(label: 'Awards', value: '${talent.awardsCount}'),
+                    StatChip(label: 'Fatigue', value: '${talent.fatigue.round()}%'),
+                    StatChip(label: 'Earnings', value: SimMath.formatMoney(talent.careerEarningsM)),
+                  ],
                 ),
-                const SizedBox(height: 4),
+              ),
+              if (contractedCo.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Exclusive Contract: $contractedCo (${talent.contractProjectsLeft} project(s) remaining)',
+                  style: t.bodySmall?.copyWith(color: c.ottAccent),
+                ),
               ],
-          ],
-        ),
-      );
-    },
+              if (talent.genreCompatibility.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const SectionHeader('Genre compatibility'),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    for (final entry in talent.genreCompatibility.entries)
+                      Chip(
+                        label: Text('${ContentData.genre(entry.key).name} ${entry.value.toStringAsFixed(2)}×'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ],
+              if (!talent.retired) ...[
+                const SizedBox(height: 12),
+                ActionButton(
+                  label: alreadyContractedOther
+                      ? 'Contracted to $contractedCo'
+                      : 'Sign 3-Project Exclusive (${SimMath.formatMoney(retainer)})',
+                  color: c.gold,
+                  onPressed: alreadyContractedOther
+                      ? null
+                      : () {
+                          final r = controller.perform((st) => TalentAwardsEventsSystem.signMultiProjectContract(
+                                st,
+                                companyId: st.playerCompanyId,
+                                talentId: talent.id,
+                                projectsCount: 3,
+                              ));
+                          showFeedback(ctx, r.ok ? r.message : r.error, error: !r.ok);
+                          setModal(() {});
+                        },
+                ),
+              ],
+              const SizedBox(height: 14),
+              SectionHeader('Filmography', trailing: '${talent.filmography.length} credits'),
+              if (talent.filmography.isEmpty)
+                Text('No tracked studio credits yet.', style: t.bodySmall)
+              else
+                for (final f in talent.filmography.reversed) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: PanelCard(
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text('${f.title} (${f.year})', style: t.titleMedium),
+                                Text('${f.role} · Quality ${f.quality.round()}', style: t.bodySmall),
+                              ],
+                            ),
+                          ),
+                          if (f.wonAward) Icon(Icons.emoji_events_rounded, color: c.gold, size: 20),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+            ],
+          ),
+        );
+      },
+    ),
   );
 }
 
 Future<void> showAuctionDetailSheet({
   required BuildContext context,
   required GameController controller,
-  required WorldState world,
   required RightsAuction auction,
 }) async {
-  final minBid = ((auction.highestBid?.offerM ?? auction.reservePriceM) * 1.05).clamp(0.5, 2000.0);
+  final w = controller.state!;
+  final title = w.titleById(auction.titleId);
+  final minBid = (auction.highestBid?.offerM ?? auction.reservePriceM) + 0.5;
   final bidCtrl = TextEditingController(text: minBid.toStringAsFixed(1));
+
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: context.bow.surface,
-    builder: (ctx) {
-      final c = ctx.bow;
-      final t = Theme.of(ctx).textTheme;
-      final title = world.titleById(auction.titleId);
-      final plat = world.playerPrimaryPlatform;
-      return Padding(
-        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Auction · ${title?.title ?? 'Title'}', style: t.titleLarge),
-            Text('${auction.scope.label} · Reserve ${SimMath.formatMoney(auction.reservePriceM)} · Closes D${auction.closesDay}', style: t.bodySmall),
-            const SizedBox(height: 10),
-            const SectionHeader('Current bids'),
-            if (auction.bids.isEmpty)
-              Text('No bids submitted yet.', style: t.bodySmall)
-            else
-              for (final b in ([...auction.bids]..sort((x, y) => y.offerM.compareTo(x.offerM))).take(5))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(b.bidderName, style: t.bodyMedium)),
-                      Text(SimMath.formatMoney(b.offerM), style: t.titleMedium?.copyWith(color: c.gold)),
-                    ],
-                  ),
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModal) {
+        final t = Theme.of(ctx).textTheme;
+        final c = ctx.bow;
+        final curPlat = controller.activeOttPlatform;
+        final isSeller = auction.sellerCompanyId == w.playerCompanyId;
+        final sortedBids = [...auction.bids]..sort((a, b) => b.offerM.compareTo(a.offerM));
+
+        return Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 24 + MediaQuery.viewInsetsOf(ctx).bottom),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title?.title ?? 'Auction #${auction.id}', style: t.titleLarge),
+                Text(
+                  '${auction.scope.label} · Reserve ${SimMath.formatMoney(auction.reservePriceM)} · Closes ${w.calendar.resolve(auction.closesDay).shortLabel}',
+                  style: t.bodySmall,
                 ),
-            if (plat != null && auction.sellerCompanyId != world.playerCompanyId) ...[
-              const SizedBox(height: 10),
-              TextField(
-                controller: bidCtrl,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Your Bid (\$M)'),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: ActionButton(
-                  label: 'Place Bid for ${plat.name}',
-                  color: c.ottAccent,
-                  onPressed: () {
-                    final amt = double.tryParse(bidCtrl.text) ?? minBid;
-                    final r = controller.perform((st) => RightsSystem.placeBid(
-                          st,
-                          auctionId: auction.id,
-                          platformId: plat.id,
-                          offerM: amt,
-                        ));
-                    Navigator.pop(ctx);
-                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                  },
-                ),
-              ),
-            ],
-            if (auction.sellerCompanyId == world.playerCompanyId) ...[
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ActionButton(
-                  label: 'Accept Highest Bid',
-                  color: c.gold,
-                  onPressed: () {
-                    final r = controller.perform((st) => RightsSystem.resolveAuction(st, auction.id));
-                    Navigator.pop(ctx);
-                    showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
-    },
+                const SizedBox(height: 10),
+                SectionHeader('All bids', trailing: '${sortedBids.length} offer(s)'),
+                if (sortedBids.isEmpty)
+                  Text('No bids submitted yet.', style: t.bodySmall)
+                else
+                  for (final b in sortedBids)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(b.bidderName, style: t.bodyMedium)),
+                          Text(SimMath.formatMoney(b.offerM), style: t.titleMedium?.copyWith(color: c.gold)),
+                        ],
+                      ),
+                    ),
+                if (!auction.resolved) ...[
+                  const SizedBox(height: 12),
+                  if (!isSeller && curPlat != null) ...[
+                    TextField(
+                      controller: bidCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        labelText: 'Bid from ${curPlat.name} (\$M, > ${SimMath.formatMoney(auction.highestBid?.offerM ?? auction.reservePriceM * 0.8)})',
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ActionButton(
+                        label: 'Submit Competitive Bid',
+                        color: c.ottAccent,
+                        onPressed: () {
+                          final val = double.tryParse(bidCtrl.text.trim());
+                          if (val == null || !val.isFinite || val <= 0) {
+                            showFeedback(ctx, 'Enter a valid numeric bid amount.', error: true);
+                            return;
+                          }
+                          final r = controller.perform((st) => RightsSystem.placeBid(
+                                st,
+                                auctionId: auction.id,
+                                platformId: curPlat.id,
+                                offerM: val,
+                              ));
+                          showFeedback(ctx, r.ok ? r.message : r.error, error: !r.ok);
+                          setModal(() {});
+                        },
+                      ),
+                    ),
+                  ],
+                  if (isSeller) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ActionButton(
+                        label: 'Accept Highest Bid & Close',
+                        color: c.good,
+                        onPressed: sortedBids.isEmpty
+                            ? null
+                            : () {
+                                final r = controller.perform((st) => RightsSystem.resolveAuction(st, auction.id));
+                                showFeedback(ctx, r.ok ? r.message : r.error, error: !r.ok);
+                                if (r.ok) Navigator.pop(ctx);
+                              },
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    ),
   );
   bidCtrl.dispose();
 }

@@ -632,6 +632,209 @@ Future<void> main() async {
     _expect(out.rng.state == w2.rng.state, 'PRNG state identical');
   });
 
+  // ── v51 Regression, Exploit-Closure & New Gameplay Tests ─────────────────
+  await _test('Quarterly AI pricing executes on non-Sunday quarter-end (2025-Q1)', () async {
+    final w = WorldFactory.createWorld(companyName: 'QTest', origin: CareerOrigin.conglomerate, seed: 'QTR1');
+    final streamNova = w.platforms.firstWhere((p) => p.ownerCompanyId == 'streamnova');
+    streamNova.currentChurnRateMonthly = 0.095;
+    final prevPrice = streamNova.plans.firstWhere((p) => p.type == SubscriptionPlanType.standard).monthlyPriceUsd;
+    final mar31 = w.calendar.dayIndexFor(2025, 3, 31);
+    _expect(w.calendar.resolve(mar31).dayOfWeek != 7, '2025-03-31 is NOT a Sunday');
+    RivalAiSystem.tickQuarterly(w);
+    final afterPrice = streamNova.plans.firstWhere((p) => p.type == SubscriptionPlanType.standard).monthlyPriceUsd;
+    _expect(afterPrice < prevPrice, 'quarterly AI cut price on high churn even off-Sunday');
+  });
+
+  await _test('Award shows fire in their scheduled months with multi-category honours', () async {
+    final w = WorldFactory.createWorld(companyName: 'AwCo', origin: CareerOrigin.establishedStudio, seed: 'AWD1');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'OscarBait', genreId: 'drama', scale: MovieScale.indie, budgetM: 12, scriptQuality: 92)).value!;
+    m.phase = ProductionPhase.released;
+    m.releaseYear = 2024;
+    m.criticScore = 95;
+    TalentAwardsEventsSystem.tickAwardsForMonth(w, 3); // Golden Reel (March)
+    _expect(w.awardsHistory.any((a) => a.showId == 'golden_reel'), 'Golden Reel fired in March');
+    _expect(w.awardsHistory.where((a) => a.showId == 'golden_reel').length >= 3, 'multi-category awards issued');
+    _expect(!w.awardsHistory.any((a) => a.showId == 'crown_tv'), 'Crown TV did not fire in March');
+  });
+
+  await _test('MovieEntity.netProfitM does NOT double-count PVOD/Physical/Pay-2', () async {
+    final m = MovieEntity(
+      id: 99,
+      ownerCompanyId: 'player',
+      title: 'Accounting Test',
+      genreId: 'drama',
+      scale: MovieScale.indie,
+      budgetM: 10,
+      budgetBaselineM: 10,
+      devCostM: 0,
+      spentM: 10,
+      studioRentalsTotalM: 12,
+      ancillaryRevenueTotalM: 8, // includes 2 pvod + 1 phys + 1 pay2 + 4 pay1
+      pvodRevenueM: 2,
+      physicalRevenueM: 1,
+      syndicationRevenueM: 1,
+    );
+    _expectClose(m.totalStudioIncomeM, 20.0, 0.001, 'ancillary counted exactly once');
+    _expectClose(m.netProfitM, 10.0, 0.001, 'net profit matches exact cash');
+  });
+
+  await _test('Exploits closed: selectCut non-stacking, private equity cooldown, \$99.99 churn, cinema basis', () async {
+    final w = WorldFactory.createWorld(companyName: 'ExpTest', origin: CareerOrigin.conglomerate, seed: 'EXP1');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: const MovieCreationSpec(title: 'CutTest', genreId: 'drama', scale: MovieScale.indie, budgetM: 8)).value!;
+    m.phase = ProductionPhase.ready;
+    m.criticScore = 60;
+    m.audienceScore = 60;
+    MovieSystem.selectCut(w, m.id, 'directors');
+    final after1 = m.criticScore;
+    MovieSystem.selectCut(w, m.id, 'directors');
+    _expectClose(m.criticScore, after1, 0.001, 'repeated directors cut does not stack');
+
+    final pe1 = FinanceSystem.raisePrivateInvestorRound(w, 'player', 20);
+    final pe2 = FinanceSystem.raisePrivateInvestorRound(w, 'player', 20);
+    _expect(pe1.ok && !pe2.ok, 'private equity enforces 180d cooldown');
+
+    final highChurn = OttRules.computeMonthlyMarket(const OttMarketTickInput(
+      addressableHouseholdsM: 100,
+      currentPaidSubsM: 10,
+      currentFreeUsersM: 0,
+      totalRivalPaidSubsM: 20,
+      totalRivalFreeUsersM: 0,
+      catalogAppeal: 60,
+      originalsStrength: 50,
+      catalogFreshness: 0.6,
+      effectivePriceUsd: 99.99,
+      affordabilityIndex: 1.0,
+      hasFreeAdTier: false,
+      hasAdSupportedPaidTier: false,
+      avgAdLoadMinPerHr: 0,
+      adCpmUsd: 15,
+      marketingBudgetM: 2,
+      localizationScore: 0.8,
+      satisfaction: 0.6,
+      reliability: 0.96,
+      techLevel: 3,
+      rivalAvgAppeal: 60,
+      rivalAvgPriceUsd: 12,
+      crackdownActive: false,
+      householdSharingRate: 0.1,
+      eventSubBoostM: 0,
+    ));
+    _expect(highChurn.churnRateMonthly >= 0.30, '\$99.99/mo triggers severe churn (>=30%/mo)');
+
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 800, idempotencyKey: 'test_chain_fund');
+    final eqBefore = w.playerCompany.fixedAssetValueM;
+    final chain = w.cinemaChains.firstWhere((c) => c.id == 'jade_palace');
+    final chainRes = MaSystem.acquireCinemaChain(w, buyerCompanyId: 'player', chainId: 'jade_palace');
+    _expect(chainRes.ok, 'jade_palace acquisition succeeded with sufficient cash');
+    _expectClose(w.playerCompany.fixedAssetValueM - eqBefore, chain.valuationM, 0.01, 'cinema chain valued at cost basis');
+  });
+
+  await _test('RightsNegotiationSystem: counter-offer, accept, and walk-away', () async {
+    final w = WorldFactory.createWorld(companyName: 'NegCo', origin: CareerOrigin.conglomerate, seed: 'NEG1');
+    final target = w.titles.firstWhere((t) => t.ownerCompanyId != 'player');
+    final fair = RightsSystem.fairRightsValueM(
+      titleValueM: target.catalogValueM,
+      audienceDemand: target.audienceDemand,
+      scope: RightsScope.nonExclusive,
+      durationDays: 365,
+    );
+    final start = RightsNegotiationSystem.startNegotiation(
+      w,
+      titleId: target.id,
+      counterpartyCompanyId: target.ownerCompanyId,
+      counterpartyPlatformId: w.playerPrimaryPlatform!.id,
+      playerIsBuyer: true,
+      scope: RightsScope.nonExclusive,
+      territories: const ['ALL'],
+      durationDays: 365,
+      offeredPriceM: fair * 0.72,
+    );
+    _expect(start.ok && start.value!.isOpen, 'negotiation opened with counter');
+    final cnt = RightsNegotiationSystem.counterOffer(w, negotiationId: start.value!.id, newPriceM: fair * 1.15);
+    _expect(cnt.ok, 'counter offer submitted');
+    final acc = RightsNegotiationSystem.acceptOffer(w, negotiationId: start.value!.id, playerPlatformId: w.playerPrimaryPlatform!.id);
+    _expect(acc.ok, 'negotiation executed into active contract');
+  });
+
+  await _test('ProgrammingCalendarSystem detects droughts & launches premieres', () async {
+    final w = WorldFactory.createWorld(companyName: 'ProgCo', origin: CareerOrigin.indieOttStartup, seed: 'PRG1');
+    final plat = w.playerPrimaryPlatform!;
+    final gapsBefore = ProgrammingCalendarSystem.droughtMonthsAhead(w, plat.id);
+    _expect(gapsBefore.length == 12, 'fresh platform has 12 drought months');
+    final slot = ProgrammingCalendarSystem.scheduleSlot(
+      w,
+      platformId: plat.id,
+      title: 'Apex Holiday Drop',
+      slotType: 'holiday_special',
+      scheduledDay: w.calendar.dayIndex + 3,
+      genreId: 'drama',
+    );
+    _expect(slot.ok, 'programming slot scheduled');
+    _expect(ProgrammingCalendarSystem.droughtMonthsAhead(w, plat.id).length == 11, 'drought count decreased');
+    WorldSimulation(w).advanceDays(4, respectAutoPause: false);
+    _expect(w.titles.any((t) => t.title == 'Apex Holiday Drop'), 'premiere added to live catalog');
+  });
+
+  await _test('v51 MovieForecast, ReleaseClashes, CareerTiers, ExecMemos & ReleaseVerdict', () async {
+    final w = WorldFactory.createWorld(companyName: 'UxCo', origin: CareerOrigin.conglomerate, seed: 'UX51');
+    const spec = MovieCreationSpec(title: 'ForecastFilm', genreId: 'scifi', scale: MovieScale.mid, budgetM: 42);
+    final fc = MovieSystem.forecastMovie(w, spec);
+    _expect(fc.breakevenWorldwideM > fc.totalProjectCostM, 'break-even accounts for exhibitor split');
+    _expect(fc.quadrantShares.length == 5, 'audience quadrant breakdown populated');
+    final tier = ProgressionSystem.currentTier(w, activePlatform: w.playerPrimaryPlatform);
+    _expect(tier.tierName.isNotEmpty, 'career tier resolves');
+    final memos = ProgressionSystem.executiveMemos(w, activePlatform: w.playerPrimaryPlatform);
+    _expect(memos.isNotEmpty, 'executive memos generated from real state');
+    final m = MovieSystem.greenlightMovie(w, companyId: 'player', spec: spec).value!;
+    final vd = ProgressionSystem.computeReleaseVerdict(w, m);
+    _expect(vd.reasons.isNotEmpty, 'verdict explains performance');
+  });
+
+  await _test('v50 save loads seamlessly into v51 & tampered checksum is flagged', () async {
+    final w = WorldFactory.createWorld(companyName: 'CompatCo', origin: CareerOrigin.conglomerate, seed: 'V501');
+    final v50Map = w.toJson()..['v'] = 50;
+    final rawV50 = jsonEncode({'v': 50, 'chk': SimMath.fnv1aHex(jsonEncode(v50Map)), 'payload': v50Map});
+    final mig = SaveMigrations.loadOrMigrate(rawV50);
+    _expect(mig.sourceEdition == 'v50' && SaveValidator.isValid(mig.state), 'v50 save migrated cleanly to v51');
+    final tampered = jsonEncode({'v': 51, 'chk': '', 'payload': w.toJson()});
+    _expect(!SaveEnvelope.decodeRaw(tampered).checksumOk, 'missing/empty checksum rejected');
+  });
+
+  await _test('Multi-career, multi-seed, multi-difficulty 3yr playtests', () async {
+    for (final run in [
+      (CareerOrigin.indieProducer, DifficultyLevel.hard, 'PT-INDIE'),
+      (CareerOrigin.indieOttStartup, DifficultyLevel.normal, 'PT-OTT'),
+      (CareerOrigin.establishedStudio, DifficultyLevel.hard, 'PT-STUDIO'),
+      (CareerOrigin.establishedStreamer, DifficultyLevel.normal, 'PT-STRM'),
+      (CareerOrigin.conglomerate, DifficultyLevel.normal, 'PT-CONG'),
+    ]) {
+      final w = WorldFactory.createWorld(
+        companyName: 'PT ${run.$1.id}',
+        origin: run.$1,
+        difficulty: run.$2,
+        seed: run.$3,
+      );
+      final sim = WorldSimulation(w);
+      for (var q = 0; q < 12 && !w.gameOver; q++) {
+        if (w.playerCompany.cashM > 22) {
+          MovieSystem.greenlightMovie(
+            w,
+            companyId: w.playerCompanyId,
+            spec: MovieCreationSpec(
+              title: 'Playtest Q$q',
+              genreId: ContentData.genres[q % ContentData.genres.length].id,
+              scale: MovieScale.indie,
+              budgetM: 9,
+              scriptQuality: 72,
+            ),
+          );
+        }
+        sim.advanceDays(90, respectAutoPause: false);
+      }
+      _expect(SaveValidator.isValid(w), '${run.$1.id}/${run.$2.id} stayed valid across 3yr playtest');
+    }
+  });
+
   // 10. Long-horizon 25-year simulations: Movie-Only, OTT-Only, Combined!
   for (final cfg in [
     (label: '25yr Movie-Only (Established Studio)', origin: CareerOrigin.establishedStudio, years: 25),

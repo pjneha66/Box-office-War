@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v50 — Dual Movie Studio & OTT Business Simulator. Pure Dart simulation package (bow_sim), Flutter UI, GLSL backdrops, Kotlin native edge."
+description: "Box Office War v51 — Cinematic Movie Studio & OTT Business Simulator. Pure Dart simulation package (bow_sim), procedural artwork, GLSL backdrops, Kotlin native edge."
 publish_to: 'none'
-version: 50.0.0+76
+version: 51.0.0+77
 
 environment:
   sdk: ^3.5.0

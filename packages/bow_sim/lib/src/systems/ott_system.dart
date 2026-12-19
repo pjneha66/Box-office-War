@@ -38,28 +38,29 @@ class OttSystem {
     if (cleanName.length < 2) {
       return const SimResult.failure('Enter a valid platform name.');
     }
-    final launchFee = SimMath.round2(18.0 + initialTechInvestmentM + initialMarketingM);
+    final techInit = initialTechInvestmentM.clamp(0.0, 250.0);
+    final mktInit = initialMarketingM.clamp(0.0, 150.0);
+    final launchFee = SimMath.round2(18.0 + techInit + mktInit);
     if (comp.isPlayer && !state.sandboxMode && comp.cashM < launchFee) {
       return SimResult.failure(
           'Launching "$cleanName" needs ${SimMath.formatMoney(launchFee)}.');
     }
-    comp.ledger.spend(
-      TxCategory.ottTech,
-      launchFee,
-      idempotencyKey: 'ott_launch_${comp.id}_$cleanName',
-    );
+    final launchKey = 'ott_launch_${comp.id}_${cleanName}_${state.calendar.dayIndex}';
+    if (!comp.ledger.spend(TxCategory.ottTech, launchFee, idempotencyKey: launchKey)) {
+      return const SimResult.failure('Platform with this name already launched today.');
+    }
     final plat = WorldFactory.buildDefaultPlatform(
       id: state.ids.next(),
       ownerCompanyId: comp.id,
       name: cleanName,
       brandIdentity: brandIdentity,
       primaryMarketId: primaryMarketId,
-      initialPaidSubsM: SimMath.clamp(0.08 + initialMarketingM * 0.04, 0.05, 0.85),
+      initialPaidSubsM: SimMath.clamp(0.08 + mktInit * 0.04, 0.05, 0.85),
       launchedDay: state.calendar.dayIndex,
       extraMarkets: extraMarkets,
     );
-    plat.techLevel = SimMath.clampInt(1 + (initialTechInvestmentM / 8.0).floor(), 1, 6);
-    plat.monthlyMarketingBudgetM = SimMath.round2(initialMarketingM.clamp(0.5, 40.0));
+    plat.techLevel = SimMath.clampInt(1 + (techInit / 8.0).floor(), 1, 6);
+    plat.monthlyMarketingBudgetM = SimMath.round2(mktInit.clamp(0.5, 40.0));
     plat.supportedLanguages = List.of(supportedLanguages);
     state.registerPlatform(plat);
 
@@ -224,6 +225,13 @@ class OttSystem {
     );
     comp.ledger.earn(TxCategory.divestiture, salePrice, idempotencyKey: 'ott_sell_${plat.id}');
     plat.active = false;
+    // Deactivate contracts & output deals bound to sold platform so exclusivity is released!
+    for (final c in state.contracts) {
+      if (c.active && c.licenseePlatformId == plat.id) c.active = false;
+    }
+    for (final d in state.outputDeals) {
+      if (d.active && d.platformId == plat.id) d.active = false;
+    }
     state.emitNews(
       category: NewsCategory.acquisition,
       headline: '${comp.name} sells ${plat.name} for ${SimMath.formatMoney(salePrice)}',
@@ -251,11 +259,14 @@ class OttSystem {
     if (comp.isPlayer && !state.sandboxMode && comp.cashM < fee) {
       return SimResult.failure('Event rights/production require ${SimMath.formatMoney(fee)}.');
     }
-    comp.ledger.spend(
+    final paidFee = comp.ledger.spend(
       TxCategory.ottContentLicenseIn,
       fee,
       idempotencyKey: 'ppv_fee_${plat.id}_${state.calendar.dayIndex}_$eventTitle',
     );
+    if (!paidFee) {
+      return const SimResult.failure('This live event was already scheduled today.');
+    }
     final baseUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.35;
     final buyRate = switch (contentKind) {
       'sports' => 0.11,
@@ -287,12 +298,11 @@ class OttSystem {
     return SimResult.success(SimMath.round2(grossRevM - fee), 'Net event profit: ${SimMath.formatMoney(grossRevM - fee)} (${SimMath.formatMoney(grossRevM)} PPV).');
   }
 
-  /// Daily engagement & chart viewership attribution for every active platform.
+  /// Daily engagement & chart viewership attribution using actual day-of-week weight
+  /// (fixes Sunday +11.9% inflation and mid-week month-end view drops!).
   static void tickDaily(WorldState state) {
     final dayWeight = state.calendar.current.dailyStreamingWeight;
-    // Daily viewership & attention attribution runs weekly on Sunday close
-    // (or daily for titles <30 days old) for fast 50-year simulation on mid-range phones!
-    final doFullCatalog = state.calendar.current.isEndOfWeek;
+    final today = state.calendar.dayIndex;
     for (final plat in state.platforms) {
       if (!plat.active) continue;
       if (plat.crackdownGraceDays > 0) {
@@ -300,38 +310,40 @@ class OttSystem {
         if (plat.crackdownGraceDays == 0) plat.sharingCrackdownActive = false;
       }
 
-      if (!doFullCatalog) {
-        // Gentle freshness decay daily
-        plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness - 0.0016, 0.12, 1.0);
-        continue;
-      }
-
       final catalog = RightsSystem.activeCatalogForPlatform(state, plat.id);
-      if (catalog.isEmpty) continue;
+      if (catalog.isNotEmpty) {
+        final activeUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.65;
+        final dau = SimMath.round4(activeUsersM * (0.42 + plat.satisfaction * 0.24));
+        plat.currentDauM = dau;
 
-      final activeUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.65;
-      final dau = SimMath.round4(activeUsersM * (0.42 + plat.satisfaction * 0.24));
-      plat.currentDauM = dau;
-
-      final totalAttentionScore = catalog.fold(
-        0.0,
-        (s, t) => s + _titleAttentionWeight(t, state.calendar.dayIndex),
-      );
-      if (totalAttentionScore <= 0.001) continue;
-
-      final weeklyPoolViewsM = dau * 1.45 * 7.0 * (dayWeight / 0.143);
-      for (final t in catalog) {
-        final share = _titleAttentionWeight(t, state.calendar.dayIndex) / totalAttentionScore;
-        final views = SimMath.round4(weeklyPoolViewsM * share);
-        t.dailyViewsM = SimMath.round4(views / 7.0);
-        t.weeklyViewsM = SimMath.round4(t.weeklyViewsM + views);
-        t.monthlyViewsM = SimMath.round4(t.monthlyViewsM + views);
-        t.yearlyViewsM = SimMath.round4(t.yearlyViewsM + views);
-        t.totalViewsM = SimMath.round4(t.totalViewsM + views);
-        final wh = SimMath.round4(views * t.runtimeHours * t.completionRate);
-        t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + wh);
-        t.trendingScore = SimMath.round2(t.trendingScore * 0.70 + views * 0.9);
-        if (t.dailyViewsM > t.everPremierePeakM) t.everPremierePeakM = t.dailyViewsM;
+        final totalAttentionScore = catalog.fold(
+          0.0,
+          (s, t) => s + _titleAttentionWeight(t, today),
+        );
+        if (totalAttentionScore > 0.001) {
+          final dailyPoolViewsM = dau * 1.45 * (dayWeight / 0.143);
+          for (final t in catalog) {
+            final share = _titleAttentionWeight(t, today) / totalAttentionScore;
+            final views = SimMath.round4(dailyPoolViewsM * share);
+            t.dailyViewsM = views;
+            t.weeklyViewsM = SimMath.round4(t.weeklyViewsM + views);
+            t.monthlyViewsM = SimMath.round4(t.monthlyViewsM + views);
+            t.yearlyViewsM = SimMath.round4(t.yearlyViewsM + views);
+            t.totalViewsM = SimMath.round4(t.totalViewsM + views);
+            final wh = SimMath.round4(views * t.runtimeHours * t.completionRate);
+            t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + wh);
+            t.trendingScore = SimMath.round2(t.trendingScore * 0.94 + views * 1.1);
+            if (views > t.everPremierePeakM) {
+              t.everPremierePeakM = views;
+              if (views > state.records.biggestOttPremiereViewsM) {
+                state.records
+                  ..biggestOttPremiereViewsM = views
+                  ..biggestOttPremiereTitle = t.title
+                  ..biggestOttPremierePlatform = plat.name;
+              }
+            }
+          }
+        }
       }
 
       plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness - 0.0016, 0.12, 1.0);
@@ -498,7 +510,8 @@ class OttSystem {
       );
       final contentReplenishM = SimMath.round2(grossRevM * 0.44);
       final techCostM = SimMath.round2(p.monthlyTechInvestmentM + newTotalPaid * 0.22);
-      final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + grossRevM * 0.07);
+      final territoryMktSum = activeMarkets.fold(0.0, (s, tm) => s + tm.marketingBudgetMonthlyM);
+      final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + territoryMktSum + grossRevM * 0.07);
       final opsCostM = SimMath.round2(0.85 + billingAndSupportM);
 
       final mKey = '${p.id}_d$day';

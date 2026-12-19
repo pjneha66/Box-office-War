@@ -95,29 +95,7 @@ class RivalAiSystem {
           );
         }
 
-        // Price adjustment if churn climbs high or platform dominates
-        if (state.calendar.current.isEndOfQuarter && state.rng.chance(0.30)) {
-          final std = plat.plans.where((p) => p.type == SubscriptionPlanType.standard).toList();
-          if (std.isNotEmpty) {
-            if (plat.currentChurnRateMonthly > 0.085) {
-              OttSystem.configurePlan(
-                state,
-                platformId: plat.id,
-                planType: SubscriptionPlanType.standard,
-                active: true,
-                monthlyPriceUsd: (std.first.monthlyPriceUsd - 1.0).clamp(5.99, 24.99),
-              );
-            } else if (plat.currentChurnRateMonthly < 0.042 && plat.totalPaidSubscribersM > 12) {
-              OttSystem.configurePlan(
-                state,
-                platformId: plat.id,
-                planType: SubscriptionPlanType.standard,
-                active: true,
-                monthlyPriceUsd: (std.first.monthlyPriceUsd + 1.0).clamp(5.99, 26.99),
-              );
-            }
-          }
-        }
+        // Price adjustment moved to tickQuarterly() so it ALWAYS runs on quarter-end!
       }
 
       // 4. Autonomous financing when low on cash, or international OTT expansion when flush!
@@ -167,13 +145,66 @@ class RivalAiSystem {
     }
   }
 
+  /// Always executes on exact quarter-end (even when quarter-end is NOT a Sunday!).
+  static void tickQuarterly(WorldState state) {
+    final playerPlats = state.platformsOwnedBy(state.playerCompanyId);
+    final playerActiveSeries = state.series.where((s) => s.ownerCompanyId == state.playerCompanyId && s.status == 'active').length;
+
+    for (final comp in state.companies) {
+      if (comp.isPlayer || !comp.isActive) continue;
+      final ownedPlats = state.platformsOwnedBy(comp.id);
+      if (ownedPlats.isEmpty) continue;
+      final plat = ownedPlats.first;
+      final std = plat.plans.where((p) => p.type == SubscriptionPlanType.standard).toList();
+      if (std.isEmpty) continue;
+
+      // React to churn, dominance, AND player streaming launches (Streaming Wars!)
+      final playerAggressive = playerPlats.any((pp) => pp.totalPaidSubscribersM > 8) && playerActiveSeries >= 1;
+      if (plat.currentChurnRateMonthly > 0.075 || (playerAggressive && comp.aggression > 0.72 && state.rng.chance(0.45))) {
+        final nextPrice = (std.first.monthlyPriceUsd - 1.0).clamp(4.99, 24.99);
+        if (nextPrice < std.first.monthlyPriceUsd) {
+          OttSystem.configurePlan(
+            state,
+            platformId: plat.id,
+            planType: SubscriptionPlanType.standard,
+            active: true,
+            monthlyPriceUsd: nextPrice,
+          );
+          state.emitNews(
+            category: NewsCategory.priceChange,
+            headline: '${plat.name} cuts Standard plan to \$${nextPrice.toStringAsFixed(2)}',
+            detail: playerAggressive
+                ? 'Competitive price war move responding to rising streaming rivals.'
+                : 'Retention push following elevated quarterly churn.',
+            sourceEntityType: 'ott',
+            sourceEntityId: '${plat.id}',
+          );
+        }
+      } else if (plat.currentChurnRateMonthly < 0.045 && plat.totalPaidSubscribersM > 12 && state.rng.chance(0.45)) {
+        OttSystem.configurePlan(
+          state,
+          platformId: plat.id,
+          planType: SubscriptionPlanType.standard,
+          active: true,
+          monthlyPriceUsd: (std.first.monthlyPriceUsd + 1.0).clamp(5.99, 24.99),
+        );
+      }
+    }
+  }
+
   static void _aiGreenlightMovie(WorldState state, CompanyEntity comp) {
+    // Pick hot trending genres where compatible with studio strategy
+    final hot = state.economy.genreTrends.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final hotGenre = hot.isNotEmpty ? hot.first.key : 'action';
     final genre = switch (comp.strategy) {
       RivalStrategy.horrorSpecialist => 'horror',
       RivalStrategy.prestige => state.rng.pick(const ['drama', 'thriller', 'war']),
       RivalStrategy.family => state.rng.pick(const ['animation', 'family', 'comedy']),
       RivalStrategy.regional => state.rng.pick(const ['action', 'drama', 'musical', 'thriller']),
-      _ => state.rng.pick(const ['action', 'scifi', 'fantasy', 'comedy', 'thriller']),
+      _ => state.rng.chance(0.45)
+          ? hotGenre
+          : state.rng.pick(const ['action', 'scifi', 'fantasy', 'comedy', 'thriller']),
     };
     final scale = switch (comp.strategy) {
       RivalStrategy.horrorSpecialist => MovieScale.indie,
@@ -186,6 +217,9 @@ class RivalAiSystem {
       (sDef.defaultBudget * (0.75 + state.rng.nextDouble() * 0.45))
           .clamp(sDef.minBudget, (comp.cashM * 0.42).clamp(sDef.minBudget, sDef.maxBudget)),
     );
+    // Attach an available director and lead when affordable
+    final dir = state.talent.where((t) => !t.retired && t.role == TalentRole.director && t.isAvailableOn(state.calendar.dayIndex) && t.salaryM < comp.cashM * 0.12).toList();
+    final leads = state.talent.where((t) => !t.retired && t.role == TalentRole.leadActor && t.isAvailableOn(state.calendar.dayIndex) && t.salaryM < comp.cashM * 0.12).toList();
     final title = '${state.rng.pick(NamePools.rivalMoviePrefixes)} ${state.rng.pick(NamePools.rivalMovieNouns)}';
     MovieSystem.greenlightMovie(
       state,
@@ -199,6 +233,8 @@ class RivalAiSystem {
         homeMarketId: comp.homeMarketId,
         language: comp.languages.isEmpty ? 'English' : comp.languages.first,
         locationId: comp.homeMarketId == 'india' ? 'mumbai' : 'atlanta',
+        crewIds: dir.isNotEmpty ? {'director': state.rng.pick(dir).id} : const {},
+        leadCastIds: leads.isNotEmpty ? [state.rng.pick(leads).id] : const [],
       ),
     );
   }

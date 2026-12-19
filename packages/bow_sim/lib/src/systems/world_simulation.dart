@@ -14,6 +14,7 @@ import 'box_office_system.dart';
 import 'charts_system.dart';
 import 'finance_system.dart';
 import 'franchise_system.dart';
+import 'gameplay_systems.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
 import 'rights_system.dart';
@@ -52,9 +53,12 @@ class WorldSimulation {
     BoxOfficeSystem.tickDaily(state);
     SeriesSystem.tickDaily(state);
     RightsSystem.tickDaily(state);
+    RightsNegotiationSystem.tickDaily(state);
+    ProgrammingCalendarSystem.tickDaily(state);
     WindowsSynergySystem.tickDaily(state);
     OttSystem.tickDaily(state);
     TalentAwardsEventsSystem.tickFestivalsDaily(state);
+    _expireDecisions(state);
 
     // ── Weekly layer (every Sunday close) ──────────────────────────────────
     if (date.isEndOfWeek) {
@@ -76,20 +80,23 @@ class WorldSimulation {
       OttSystem.tickMonthly(state);
       FinanceSystem.tickMonthly(state);
       TalentAwardsEventsSystem.tickEconomyMonthly(state);
+      TalentAwardsEventsSystem.tickAwardsForMonth(state, date.month);
       _closeMonthlyLedgers();
+      _checkObjectives();
       ChartsSystem.resetPeriod(state, monthly: true);
     }
 
-    // ── Quarterly layer ────────────────────────────────────────────────────
+    // ── Quarterly layer (ALWAYS executes on quarter-end, even non-Sunday!) ─
     if (date.isEndOfQuarter) {
+      RivalAiSystem.tickQuarterly(state);
       _closeQuarterlyLedgers();
       _checkObjectives();
     }
 
     // ── Yearly layer (runs EXACTLY ONCE on Dec 31 close!) ──────────────────
     if (date.isEndOfYear) {
+      _refreshMarketShares(); // Capture final partial-week box office before reset!
       TalentAwardsEventsSystem.tickYearlyTalentAging(state);
-      TalentAwardsEventsSystem.tickAwardsYearly(state);
       FranchiseSystem.tickYearly(state);
       _closeYearlyLedgers();
       for (final c in state.companies) {
@@ -132,8 +139,25 @@ class WorldSimulation {
   AdvanceReport advanceWeek({bool respectAutoPause = true}) =>
       advanceDays(7, respectAutoPause: respectAutoPause);
 
-  AdvanceReport advanceMonth({bool respectAutoPause = true}) =>
-      advanceDays(30, respectAutoPause: respectAutoPause);
+  AdvanceReport advanceMonth({bool respectAutoPause = true}) {
+    final cur = state.calendar.current;
+    final days = cur.daysRemainingInMonth > 0 ? cur.daysRemainingInMonth : 30;
+    return advanceDays(days, respectAutoPause: respectAutoPause);
+  }
+
+  void _expireDecisions(WorldState state) {
+    final today = state.calendar.dayIndex;
+    for (final d in state.pendingDecisions) {
+      if (!d.resolved && d.expiresDay > 0 && today > d.expiresDay) {
+        final fallback = d.options.isNotEmpty ? d.options.last.id : '';
+        if (fallback.isNotEmpty) {
+          TalentAwardsEventsSystem.resolveDecision(state, d.id, fallback);
+        } else {
+          d.resolved = true;
+        }
+      }
+    }
+  }
 
   void _refreshMarketShares() {
     final totalYtd = state.companies.fold(0.0, (s, c) => s + c.ytdBoxOfficeM);

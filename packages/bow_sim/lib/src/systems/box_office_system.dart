@@ -18,8 +18,10 @@ import '../models/finance.dart';
 import '../models/movie.dart';
 import '../models/rights.dart';
 import '../models/talent.dart';
+import '../models/v51_models.dart';
 import '../models/world_state.dart';
 import 'franchise_system.dart';
+import 'gameplay_systems.dart';
 import 'movie_system.dart';
 import 'rules_box_office.dart';
 
@@ -55,7 +57,8 @@ class BoxOfficeSystem {
     m.plfEnabled = plfEnabled;
 
     // Optional international territory presales: cash upfront, buyers keep intl rentals!
-    if (sellIntlPresales && m.presalesReceivedM <= 0 && strategy != ReleaseStrategy.directToOtt) {
+    final hasIntl = m.targetMarkets.any((id) => id != m.homeMarketId);
+    if (sellIntlPresales && hasIntl && m.presalesReceivedM <= 0 && strategy != ReleaseStrategy.directToOtt) {
       final presaleVal = SimMath.round2(m.budgetM * 0.24 * (0.7 + m.qualityOverall / 140.0));
       if (comp.ledger.earn(TxCategory.presales, presaleVal, idempotencyKey: 'presale_${m.id}')) {
         m.presalesReceivedM = presaleVal;
@@ -71,6 +74,41 @@ class BoxOfficeSystem {
       m,
       '"${m.title}" dated for ${state.calendar.resolve(releaseDay).shortLabel} (${strategy.label}).',
     );
+  }
+
+  /// v48-restored release date clash analytics across overlapping markets.
+  static List<ReleaseClashEntry> analyzeReleaseClashes(
+    WorldState state, {
+    required int releaseDay,
+    required List<String> targetMarkets,
+    int excludeMovieId = 0,
+  }) {
+    final clashes = <ReleaseClashEntry>[];
+    for (final o in state.movies) {
+      if (o.id == excludeMovieId) continue;
+      final d = o.plannedReleaseDay > 0 ? o.plannedReleaseDay : o.actualReleaseDay;
+      if (d <= 0) continue;
+      final gap = (d - releaseDay).abs();
+      if (gap > 14) continue;
+      final overlap = o.targetMarkets.where(targetMarkets.contains).toList();
+      if (overlap.isEmpty) continue;
+      final sev = (gap <= 3 && (o.scale == MovieScale.tentpole || o.scale == MovieScale.event))
+          ? 'high'
+          : (gap <= 7 ? 'medium' : 'low');
+      clashes.add(ReleaseClashEntry(
+        movieId: o.id,
+        title: o.title,
+        studioName: state.companyById(o.ownerCompanyId)?.name ?? o.ownerCompanyId,
+        releaseDay: d,
+        dayGap: gap,
+        genreId: o.genreId,
+        scaleLabel: o.scale.label,
+        overlapMarkets: overlap,
+        severity: sev,
+      ));
+    }
+    clashes.sort((a, b) => a.dayGap.compareTo(b.dayGap));
+    return clashes;
   }
 
   /// Launches a movie on its planned day (theatrical, day-and-date, or direct-to-OTT).
@@ -196,10 +234,14 @@ class BoxOfficeSystem {
           ? (mDef.plfScreens * (m.scale == MovieScale.tentpole ? 0.55 : 0.25)).round().clamp(0, screens)
           : 0;
 
-      // Own cinema chain bonus on studio share!
+      // Own cinema chain bonus weighted heavily toward home market
       var studioShare = mDef.studioRentalShare;
       if (comp.ownedCinemaScreens > 500) {
-        studioShare = SimMath.clamp(studioShare + 0.035, 0.20, 0.68);
+        studioShare = SimMath.clamp(
+          studioShare + (marketId == comp.homeMarketId ? 0.035 : 0.008),
+          0.20,
+          0.68,
+        );
       }
 
       m.marketRuns[marketId] = MarketBoxOfficeRun(
@@ -380,17 +422,23 @@ class BoxOfficeSystem {
           m.intlGrossM = SimMath.round4(m.intlGrossM + res.grossM);
         }
 
-        // Credit studio rentals ONLY if not presold off!
+        // Credit studio rentals ONLY if not presold off! Recoup MG advance before paying excess cash.
         if (!run.presoldOff && res.studioRentalM > 0) {
           final netRental = SimMath.round4(res.studioRentalM * (1.0 - m.coProdShare));
-          final cat = isHome ? TxCategory.theatricalDomestic : TxCategory.theatricalIntl;
-          comp.ledger.earn(
-            cat,
-            netRental,
-            idempotencyKey: 'bo_${m.id}_${marketId}_d$today',
-          );
+          final prevTotal = m.studioRentalsTotalM;
+          final nextTotal = SimMath.round4(prevTotal + netRental);
+          final cashPayable = (nextTotal - (prevTotal > m.minimumGuaranteeM ? prevTotal : m.minimumGuaranteeM))
+              .clamp(0.0, netRental);
+          if (cashPayable > 0) {
+            final cat = isHome ? TxCategory.theatricalDomestic : TxCategory.theatricalIntl;
+            comp.ledger.earn(
+              cat,
+              cashPayable,
+              idempotencyKey: 'bo_${m.id}_${marketId}_d$today',
+            );
+          }
           run.studioRevenueM = SimMath.round4(run.studioRevenueM + netRental);
-          m.studioRentalsTotalM = SimMath.round4(m.studioRentalsTotalM + netRental);
+          m.studioRentalsTotalM = nextTotal;
           m.distributorEarningsM = SimMath.round4(m.distributorEarningsM + netRental);
         }
 
@@ -429,6 +477,7 @@ class BoxOfficeSystem {
       comp.lifetimeBoxOfficeM = SimMath.round2(comp.lifetimeBoxOfficeM + dayGrossTotal);
 
       if (m.openingDayGrossM <= 0) m.openingDayGrossM = SimMath.round2(dayGrossTotal);
+      RecordTracker.checkMovie(state, m);
       if (date.isEndOfWeek) {
         final wkSum = m.marketRuns.values.fold(0.0, (s, r) => s + r.lastWeekendGrossM);
         if (m.openingWeekendGrossM <= 0 && wkSum > 0) {
@@ -494,6 +543,12 @@ class BoxOfficeSystem {
     }
 
     // Update franchise value & talent popularity based on real outcome
+    if (m.franchiseId > 0) {
+      final f = state.franchiseById(m.franchiseId);
+      if (f != null) {
+        f.totalGrossM = SimMath.round2(f.totalGrossM + m.worldwideGrossM);
+      }
+    }
     final hit = m.netProfitM > m.totalCostM * 0.25;
     comp.reputation = SimMath.clamp(comp.reputation + (hit ? 2.5 : (m.netProfitM < 0 ? -1.8 : 0.4)), 5, 100);
     for (final tid in m.allAttachedTalentIds) {

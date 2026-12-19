@@ -251,7 +251,7 @@ class WorldSeedData {
       overheadWeeklyM: 0.85,
       languages: ['Japanese'],
     ),
-    // Supporting entities (Talent agency, bank, ad agency)
+    // Supporting entities (Multiple talent agencies, bank, ad agencies)
     SeedCompanyDef(
       id: 'crest_talent',
       name: 'Crestline Talent Agency',
@@ -263,6 +263,31 @@ class WorldSeedData {
       rep: 70,
       aggression: 0.50,
       overheadWeeklyM: 0.45,
+    ),
+    SeedCompanyDef(
+      id: 'marlowe_agency',
+      name: 'Marlowe & Vance Talent',
+      kind: CompanyKind.agency,
+      strategy: RivalStrategy.blockbuster,
+      homeMarketId: 'uk',
+      cashM: 95,
+      debtM: 12,
+      rep: 68,
+      aggression: 0.62,
+      overheadWeeklyM: 0.40,
+    ),
+    SeedCompanyDef(
+      id: 'kestrel_mgmt',
+      name: 'Kestrel Artists India',
+      kind: CompanyKind.agency,
+      strategy: RivalStrategy.regional,
+      homeMarketId: 'india',
+      cashM: 65,
+      debtM: 6,
+      rep: 64,
+      aggression: 0.58,
+      overheadWeeklyM: 0.32,
+      languages: ['Hindi', 'Tamil', 'Telugu', 'Marathi'],
     ),
     SeedCompanyDef(
       id: 'meridian_bank',
@@ -287,6 +312,18 @@ class WorldSeedData {
       rep: 66,
       aggression: 0.55,
       overheadWeeklyM: 0.40,
+    ),
+    SeedCompanyDef(
+      id: 'pulse_media',
+      name: 'Pulse Digital Media',
+      kind: CompanyKind.adAgency,
+      strategy: RivalStrategy.adOtt,
+      homeMarketId: 'us_ca',
+      cashM: 75,
+      debtM: 6,
+      rep: 63,
+      aggression: 0.64,
+      overheadWeeklyM: 0.35,
     ),
   ];
 

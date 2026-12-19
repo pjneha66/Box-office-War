@@ -327,7 +327,7 @@ class OutputDeal {
   });
 
   final int id;
-  final String studioCompanyId;
+  String studioCompanyId;
   final int platformId;
   int titlesRemaining;
   final double fixedMult; // multiplier on fair Pay-1 price
