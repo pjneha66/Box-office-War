@@ -1,0 +1,543 @@
+/// Theatrical distribution & daily capacity-constrained box-office engine.
+///
+/// Tracks every market independently: screens, PLF/IMAX, ticket prices,
+/// occupancy, opening day/weekend, daily & weekly drops, studio rentals vs
+/// exhibition income vs net profit, dynamic screen expansion/contraction, and
+/// post-theatrical window triggers (PVOD, Pay-1, physical media).
+library;
+
+import '../core/ledger.dart';
+import '../core/math_utils.dart';
+import '../core/result.dart';
+import '../data/content_data.dart';
+import '../data/markets_data.dart';
+import '../data/name_pools.dart';
+import '../models/company.dart';
+import '../models/enums.dart';
+import '../models/finance.dart';
+import '../models/movie.dart';
+import '../models/rights.dart';
+import '../models/talent.dart';
+import '../models/world_state.dart';
+import 'franchise_system.dart';
+import 'movie_system.dart';
+import 'rules_box_office.dart';
+
+class BoxOfficeSystem {
+  BoxOfficeSystem._();
+
+  /// Dates a finished picture and negotiates territory presales / MG / strategy.
+  static SimResult<MovieEntity> scheduleRelease(
+    WorldState state, {
+    required int movieId,
+    required int releaseDay,
+    required ReleaseStrategy strategy,
+    required int theatricalWindowDays,
+    required List<String> targetMarkets,
+    bool plfEnabled = false,
+    bool sellIntlPresales = false,
+    double minimumGuaranteeM = 0.0,
+  }) {
+    final m = state.movieById(movieId);
+    if (m == null || m.phase != ProductionPhase.ready) {
+      return const SimResult.failure('Movie must finish production before dating.');
+    }
+    if (releaseDay < state.calendar.dayIndex) {
+      return const SimResult.failure('Choose a future release date.');
+    }
+    final comp = state.companyById(m.ownerCompanyId);
+    if (comp == null) return const SimResult.failure('Owner company not found.');
+
+    m.plannedReleaseDay = releaseDay;
+    m.releaseStrategy = strategy;
+    m.theatricalWindowDays = strategy == ReleaseStrategy.directToOtt ? 0 : theatricalWindowDays.clamp(0, 120);
+    m.targetMarkets = targetMarkets.isEmpty ? [m.homeMarketId] : List.of(targetMarkets);
+    m.plfEnabled = plfEnabled;
+
+    // Optional international territory presales: cash upfront, buyers keep intl rentals!
+    if (sellIntlPresales && m.presalesReceivedM <= 0 && strategy != ReleaseStrategy.directToOtt) {
+      final presaleVal = SimMath.round2(m.budgetM * 0.24 * (0.7 + m.qualityOverall / 140.0));
+      if (comp.ledger.earn(TxCategory.presales, presaleVal, idempotencyKey: 'presale_${m.id}')) {
+        m.presalesReceivedM = presaleVal;
+      }
+    }
+    if (minimumGuaranteeM > 0 && m.minimumGuaranteeM <= 0) {
+      final mg = SimMath.round2(minimumGuaranteeM.clamp(0.0, m.budgetM * 0.45));
+      if (comp.ledger.earn(TxCategory.presales, mg, idempotencyKey: 'mg_${m.id}')) {
+        m.minimumGuaranteeM = mg;
+      }
+    }
+    return SimResult.success(
+      m,
+      '"${m.title}" dated for ${state.calendar.resolve(releaseDay).shortLabel} (${strategy.label}).',
+    );
+  }
+
+  /// Launches a movie on its planned day (theatrical, day-and-date, or direct-to-OTT).
+  static void launchScheduledReleases(WorldState state) {
+    final today = state.calendar.dayIndex;
+    for (final m in state.movies) {
+      if (m.phase != ProductionPhase.ready) continue;
+      if (m.plannedReleaseDay <= 0 || m.plannedReleaseDay > today) continue;
+      _openMovie(state, m);
+    }
+  }
+
+  static void _openMovie(WorldState state, MovieEntity m) {
+    final comp = state.companyById(m.ownerCompanyId);
+    if (comp == null || !comp.isActive) return;
+
+    if (m.qualityOverall <= 0) MovieSystem.evaluateFinalQuality(state, m);
+    m.actualReleaseDay = state.calendar.dayIndex;
+    m.releaseYear = state.calendar.year;
+    m.phase = ProductionPhase.released;
+
+    // Generate authentic critic reviews once
+    if (m.reviews.isEmpty) _generateReviews(state, m);
+
+    // Ensure a canonical ContentTitle exists in the global rights registry
+    final existingTitle = state.titles.where((t) => t.sourceMovieId == m.id).toList();
+    final contentTitle = existingTitle.isNotEmpty
+        ? existingTitle.first
+        : ContentTitle(
+            id: state.ids.next(),
+            title: m.title,
+            contentType: ContentType.movie,
+            ownerCompanyId: comp.id,
+            productionCompanyId: comp.id,
+            releaseDay: state.calendar.dayIndex,
+            genreId: m.genreId,
+            language: m.language,
+            availableTerritories: const ['ALL'],
+            quality: m.qualityOverall,
+            audienceDemand: SimMath.round1(SimMath.clamp(m.audienceScore * 0.85, 15, 98)),
+            catalogValueM: SimMath.round2((m.budgetM * 0.25 + m.qualityOverall * 0.15).clamp(2.0, 250.0)),
+            isOriginal: m.releaseStrategy == ReleaseStrategy.directToOtt,
+            sourceMovieId: m.id,
+            runtimeHours: 2.0,
+          );
+    if (existingTitle.isEmpty) state.registerTitle(contentTitle);
+
+    // Direct-to-OTT launch (or day-and-date streaming leg)
+    if (m.releaseStrategy == ReleaseStrategy.directToOtt ||
+        m.releaseStrategy == ReleaseStrategy.dayAndDate) {
+      final ownedPlats = state.platformsOwnedBy(comp.id);
+      if (ownedPlats.isNotEmpty) {
+        final plat = ownedPlats.first;
+        // NOTE: Do NOT automatically attach theatrical-exclusive titles — only explicit Direct-OTT/Day-and-Date!
+        state.contracts.add(LicenseContract(
+          id: state.ids.next(),
+          titleId: contentTitle.id,
+          licensorCompanyId: comp.id,
+          licenseePlatformId: plat.id,
+          licenseeCompanyId: comp.id,
+          scope: RightsScope.permanentOwnership,
+          territories: const ['ALL'],
+          startDay: state.calendar.dayIndex,
+          expiryDay: 0,
+          feeUpfrontM: 0,
+        ));
+        m.directOttPlatformId = plat.id;
+        final subLift = SimMath.round4(
+          SimMath.clamp((m.qualityOverall / 100.0) * (0.3 + m.marketing.awareness * 1.4), 0.05, 3.2),
+        );
+        plat.pendingSubscribersBoostM = SimMath.round4(plat.pendingSubscribersBoostM + subLift);
+        plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + 0.14, 0, 1);
+        m.directOttSubsAddedM = subLift;
+        if (comp.isPlayer) {
+          state.emitNews(
+            category: NewsCategory.streamingMilestone,
+            headline: '"${m.title}" premieres on ${plat.name}',
+            detail: 'Projected +${SimMath.formatMillions(subLift)} subscriber acquisition wave.',
+            sourceEntityType: 'movie',
+            sourceEntityId: '${m.id}',
+          );
+        }
+      }
+    }
+
+    // Capitalize production cost onto balance sheet for amortization (36 months)
+    if (m.totalCostM > 0) {
+      comp.contentAssets.add(
+        // Handled cleanly through FinanceSystem capitalization
+        _makeCapAsset(m),
+      );
+    }
+
+    // If pure Direct-to-OTT, skip cinemas completely!
+    if (m.releaseStrategy == ReleaseStrategy.directToOtt) {
+      m.inTheaters = false;
+      m.theatricalClosedDay = state.calendar.dayIndex;
+      FranchiseSystem.recordEntry(state, m);
+      return;
+    }
+
+    // Allocate screens across every selected market
+    m.inTheaters = true;
+    final sDef = ContentData.scaleDef(m.scale);
+    for (final marketId in m.targetMarkets) {
+      final mDef = MarketsData.byId(marketId);
+      final isHome = marketId == m.homeMarketId;
+      double screenFrac = switch (m.releaseStrategy) {
+        ReleaseStrategy.limited => 0.015,
+        ReleaseStrategy.platformRollout => 0.025,
+        ReleaseStrategy.festivalFirst => 0.02,
+        ReleaseStrategy.intlFirst => isHome ? 0.0 : 0.065,
+        _ => (sDef.targetWideScreensUs / 42000.0).clamp(0.02, 0.115),
+      };
+      if (!isHome && m.releaseStrategy != ReleaseStrategy.intlFirst) {
+        screenFrac *= 0.65;
+      }
+      if (m.releaseStrategy == ReleaseStrategy.intlFirst && isHome) {
+        screenFrac = 0.012;
+      }
+      final screens = (mDef.totalScreens * screenFrac).round().clamp(12, (mDef.totalScreens * 0.14).round());
+      final plfCount = m.plfEnabled
+          ? (mDef.plfScreens * (m.scale == MovieScale.tentpole ? 0.55 : 0.25)).round().clamp(0, screens)
+          : 0;
+
+      // Own cinema chain bonus on studio share!
+      var studioShare = mDef.studioRentalShare;
+      if (comp.ownedCinemaScreens > 500) {
+        studioShare = SimMath.clamp(studioShare + 0.035, 0.20, 0.68);
+      }
+
+      m.marketRuns[marketId] = MarketBoxOfficeRun(
+        marketId: marketId,
+        screens: screens,
+        plfScreens: plfCount,
+        ticketPrice: SimMath.round2(mDef.avgTicketUsd * state.economy.inflationIndex),
+        studioShare: studioShare,
+        presoldOff: !isHome && m.presalesReceivedM > 0,
+        active: true,
+      );
+    }
+
+    // Small P&A distribution booking spend on opening day
+    final distFee = SimMath.round2(m.totalActiveScreens * 0.00045);
+    if (distFee > 0) {
+      comp.ledger.spend(TxCategory.distribution, distFee, idempotencyKey: 'dist_${m.id}');
+    }
+
+    FranchiseSystem.recordEntry(state, m);
+
+    // Record initial filmography credit for cast & crew
+    for (final tid in m.allAttachedTalentIds) {
+      final t = state.talentById(tid);
+      if (t != null) {
+        t.filmography.add(FilmographyCredit(
+          contentId: m.id,
+          title: m.title,
+          year: m.releaseYear,
+          role: t.role.label,
+          quality: m.qualityOverall,
+          grossOrViewsM: 0,
+          wonAward: false,
+        ));
+      }
+    }
+  }
+
+  static CapitalizedContentAsset _makeCapAsset(MovieEntity m) {
+    return CapitalizedContentAsset(
+      contentId: m.id,
+      title: m.title,
+      originalCostM: m.totalCostM.clamp(0.1, 2000.0),
+      remainingBookValueM: m.totalCostM.clamp(0.1, 2000.0),
+      amortizationMonthsTotal: 36,
+      monthsElapsed: 0,
+    );
+  }
+
+  /// Processes one simulation day of box-office ticket sales across all markets.
+  static void tickDaily(WorldState state) {
+    final activeMovies = state.movies.where((m) => m.inTheaters).toList();
+    if (activeMovies.isEmpty) return;
+
+    final date = state.calendar.current;
+    final today = date.dayIndex;
+
+    // Precompute rival weights for competition calculation
+    final weights = <int, double>{};
+    for (final m in activeMovies) {
+      final sDef = ContentData.scaleDef(m.scale);
+      weights[m.id] = sDef.defaultBudget * (0.4 + m.marketing.awareness) *
+          (m.openingWeekendGrossM > 0 ? 1.0 : 1.15);
+    }
+
+    for (final m in activeMovies) {
+      final comp = state.companyById(m.ownerCompanyId);
+      if (comp == null || !comp.isActive) {
+        m.inTheaters = false;
+        continue;
+      }
+      final gDef = ContentData.genre(m.genreId);
+      final cam = ContentData.cameraFormat(m.cameraFormatId);
+      final starPower = m.leadCastIds
+          .map(state.talentById)
+          .whereType<TalentMember>()
+          .fold(0.0, (s, t) => s + t.starPower);
+      final franchise = state.franchiseById(m.franchiseId);
+      final franchiseMult = franchise?.boxOfficeMultiplier ?? 1.0;
+
+      var dayGrossTotal = 0.0;
+      var dayScreensTotal = 0;
+      var occSum = 0.0;
+      var activeMarketCount = 0;
+
+      m.marketRuns.forEach((marketId, run) {
+        if (!run.active || run.screens <= 0) return;
+        final mDef = MarketsData.byId(marketId);
+        final isHome = marketId == m.homeMarketId;
+        final langFit = (mDef.languages.contains(m.language))
+            ? 1.0
+            : (m.postProduction.dubbingLanguages.length >= 3 ? 0.80 : 0.56);
+
+        // Real per-market competition weighted by rivals' remaining holdover freshness
+        final marketRivalWeights = <double>[];
+        for (final other in activeMovies) {
+          if (other.id == m.id) continue;
+          final oRun = other.marketRuns[marketId];
+          if (oRun == null || !oRun.active || oRun.screens <= 0) continue;
+          final freshness = SimMath.powSafe(0.72, oRun.daysOut / 7.0);
+          marketRivalWeights.add((weights[other.id] ?? 10.0) * freshness);
+        }
+        final localCompFactor = BoxOfficeRules.competitionFactor(
+          weights[m.id] ?? 20.0,
+          marketRivalWeights,
+        );
+
+        final res = BoxOfficeRules.computeDaily(DailyMarketDemandInput(
+          screens: run.screens,
+          plfScreens: run.plfScreens,
+          showsPerScreen: mDef.showsPerDay,
+          seatsPerShow: mDef.avgSeatsPerScreen,
+          ticketPriceUsd: run.ticketPrice,
+          plfPremiumMult: mDef.plfTicketPremium,
+          dayOfWeekWeight: date.dailyBoxOfficeWeight,
+          seasonIndex: date.seasonalIndex,
+          holidayBoost: date.holidayBoostForMarket(marketId),
+          genreMarketWeight: mDef.genreWeights[m.genreId] ?? 1.0,
+          genreTrend: state.economy.genreTrends[m.genreId] ?? 1.0,
+          languageFit: langFit,
+          starPowerSum: starPower,
+          marketingAwareness: m.marketing.awareness,
+          audienceInterest: m.marketing.interest,
+          socialSentiment: m.marketing.sentiment,
+          advanceBookingsBoost: (m.marketing.advanceBookingsM / (m.budgetM.clamp(4, 250) * 0.4)).clamp(0, 0.42),
+          criticScore: m.criticScore,
+          audienceScore: m.audienceScore,
+          wordOfMouth: m.wordOfMouth,
+          daysOut: run.daysOut,
+          competitionFactor: localCompFactor,
+          macroDemandMult: state.economy.demandMultiplier,
+          piracyLevel: (mDef.piracyBaseline + state.economy.globalPiracy) * 0.5,
+          franchiseMult: franchiseMult,
+          releaseStrategy: m.releaseStrategy,
+          theatricalWindowDays: m.theatricalWindowDays,
+          noise: state.rng.rangeDouble(0.91, 1.09),
+          ratingOpenMult: ContentData.ratingOpenMult[m.ageRating] ?? 1.0,
+          studioShare: run.studioShare,
+          cameraPlfAppeal: cam.plfAppeal,
+          marketDailySeatCap: mDef.dailySeatCapacity * 0.35,
+        ));
+
+        // Update market totals (distinguishing GROSS vs STUDIO RENTAL vs EXHIBITION!)
+        run.lastDayGrossM = res.grossM;
+        run.avgOccupancy = res.occupancy;
+        run.totalGrossM = SimMath.round4(run.totalGrossM + res.grossM);
+        run.exhibitionIncomeM = SimMath.round4(run.exhibitionIncomeM + res.exhibitionIncomeM);
+        m.exhibitionIncomeM = SimMath.round4(m.exhibitionIncomeM + res.exhibitionIncomeM);
+
+        if (run.daysOut == 0) run.openingDayGrossM = res.grossM;
+        if (date.isWeekend) {
+          run.currentWeekendAccumM = SimMath.round4(run.currentWeekendAccumM + res.grossM);
+        }
+
+        if (isHome) {
+          m.domesticGrossM = SimMath.round4(m.domesticGrossM + res.grossM);
+        } else {
+          // BUG FIX vs v49: Presales NEVER zero actual international gross!
+          // Buyers keep intl rental income while world gross remains factual.
+          m.intlGrossM = SimMath.round4(m.intlGrossM + res.grossM);
+        }
+
+        // Credit studio rentals ONLY if not presold off!
+        if (!run.presoldOff && res.studioRentalM > 0) {
+          final netRental = SimMath.round4(res.studioRentalM * (1.0 - m.coProdShare));
+          final cat = isHome ? TxCategory.theatricalDomestic : TxCategory.theatricalIntl;
+          comp.ledger.earn(
+            cat,
+            netRental,
+            idempotencyKey: 'bo_${m.id}_${marketId}_d$today',
+          );
+          run.studioRevenueM = SimMath.round4(run.studioRevenueM + netRental);
+          m.studioRentalsTotalM = SimMath.round4(m.studioRentalsTotalM + netRental);
+          m.distributorEarningsM = SimMath.round4(m.distributorEarningsM + netRental);
+        }
+
+        // Dynamic weekly screen expansion / contraction on Sunday close
+        if (date.isEndOfWeek) {
+          if (run.openingWeekendGrossM <= 0 && run.currentWeekendAccumM > 0) {
+            run.openingWeekendGrossM = run.currentWeekendAccumM;
+          } else if (run.lastWeekendGrossM > 0 && run.currentWeekendAccumM > 0) {
+            run.lastDayDropPct = BoxOfficeRules.weekendDropPct(run.lastWeekendGrossM, run.currentWeekendAccumM);
+          }
+          run.lastWeekendGrossM = run.currentWeekendAccumM;
+          run.currentWeekendAccumM = 0;
+
+          final newScreens = BoxOfficeRules.adjustScreens(
+            currentScreens: run.screens,
+            marketMaxScreens: mDef.totalScreens,
+            avgOccupancy: run.avgOccupancy,
+            daysOut: run.daysOut,
+            strategy: m.releaseStrategy,
+          );
+          run.screens = newScreens;
+          run.plfScreens = run.plfScreens.clamp(0, run.screens);
+          if (run.screens <= 0 || run.daysOut >= 120) {
+            run.active = false;
+          }
+        }
+
+        run.daysOut++;
+        dayGrossTotal += res.grossM;
+        dayScreensTotal += run.screens;
+        occSum += res.occupancy;
+        activeMarketCount++;
+      });
+
+      comp.ytdBoxOfficeM = SimMath.round2(comp.ytdBoxOfficeM + dayGrossTotal);
+      comp.lifetimeBoxOfficeM = SimMath.round2(comp.lifetimeBoxOfficeM + dayGrossTotal);
+
+      if (m.openingDayGrossM <= 0) m.openingDayGrossM = SimMath.round2(dayGrossTotal);
+      if (date.isEndOfWeek) {
+        final wkSum = m.marketRuns.values.fold(0.0, (s, r) => s + r.lastWeekendGrossM);
+        if (m.openingWeekendGrossM <= 0 && wkSum > 0) {
+          m.openingWeekendGrossM = SimMath.round2(wkSum);
+          if (comp.isPlayer) {
+            state.emitNews(
+              category: NewsCategory.boxOfficeRecord,
+              headline: '"${m.title}" opens to ${SimMath.formatMoney(m.openingWeekendGrossM)} worldwide',
+              detail: '${m.reviews.where((r) => r.fresh).length}/${m.reviews.length} critics fresh. Audience ${m.audienceScore.round()}/100.',
+              sourceEntityType: 'movie',
+              sourceEntityId: '${m.id}',
+              priority: 'important',
+            );
+          }
+        }
+        final homeRun = m.marketRuns[m.homeMarketId];
+        if (homeRun != null) m.lastWeekendDropPct = homeRun.lastDayDropPct;
+      }
+
+      // Bounded daily history (first 60 days + weekly points after)
+      if (m.dailyHistory.length < 120) {
+        m.dailyHistory.add(DailyGrossPoint(
+          dayIndex: today,
+          grossM: SimMath.round2(dayGrossTotal),
+          screens: dayScreensTotal,
+          occupancy: activeMarketCount > 0 ? SimMath.round4(occSum / activeMarketCount) : 0,
+        ));
+      }
+
+      // Close theatrical run if zero active markets remain
+      if (m.marketRuns.values.every((r) => !r.active)) {
+        _closeTheatricalRun(state, m, comp);
+      }
+
+      // Suppress unused warning on gDef
+      if (gDef.id.isEmpty) continue;
+    }
+  }
+
+  static void _closeTheatricalRun(WorldState state, MovieEntity m, CompanyEntity comp) {
+    m.inTheaters = false;
+    m.theatricalClosedDay = state.calendar.dayIndex;
+    m.pvodWindowStartDay = state.calendar.dayIndex + m.theatricalWindowDays;
+
+    // Pay backend profit participation once on positive profit!
+    if (m.netProfitM > 0) {
+      var shareRate = 0.0;
+      for (final tid in m.leadCastIds) {
+        final t = state.talentById(tid);
+        if (t != null) shareRate += t.profitShareRate;
+      }
+      shareRate = shareRate.clamp(0.0, 0.25);
+      if (shareRate > 0) {
+        final payout = SimMath.round2(m.netProfitM * shareRate);
+        if (comp.ledger.spend(
+          TxCategory.profitParticipation,
+          payout,
+          idempotencyKey: 'pp_${m.id}',
+        )) {
+          m.profitParticipationPaidM = payout;
+        }
+      }
+    }
+
+    // Update franchise value & talent popularity based on real outcome
+    final hit = m.netProfitM > m.totalCostM * 0.25;
+    comp.reputation = SimMath.clamp(comp.reputation + (hit ? 2.5 : (m.netProfitM < 0 ? -1.8 : 0.4)), 5, 100);
+    for (final tid in m.allAttachedTalentIds) {
+      final t = state.talentById(tid);
+      if (t == null) continue;
+      if (hit) {
+        t.popularity = SimMath.clamp(t.popularity + 5.0, 5, 100);
+        t.starPower = SimMath.clamp(t.starPower + 0.35, 0.2, 10.0);
+        t.salaryM = SimMath.round2(t.salaryM * 1.12);
+      } else if (m.netProfitM < -m.budgetM * 0.3) {
+        t.popularity = SimMath.clamp(t.popularity - 3.5, 5, 100);
+        t.starPower = SimMath.clamp(t.starPower - 0.18, 0.2, 10.0);
+      }
+    }
+
+    // Update ContentTitle demand & catalog valuation from real theatrical gross!
+    for (final ct in state.titles.where((t) => t.sourceMovieId == m.id)) {
+      ct.audienceDemand = SimMath.round1(
+        SimMath.clamp(m.audienceScore * 0.55 + (m.worldwideGrossM / 12.0).clamp(0, 42), 18, 99),
+      );
+      ct.catalogValueM = SimMath.round2(
+        SimMath.clamp(m.worldwideGrossM * 0.11 + m.qualityOverall * 0.08, 2.0, 320.0),
+      );
+    }
+
+    // Auto-birth new franchise on breakout hits
+    if (m.franchiseId == 0 && m.worldwideGrossM >= 140 && m.audienceScore >= 64) {
+      FranchiseSystem.createFromHit(state, m);
+    }
+
+    if (comp.isPlayer) {
+      state.emitNews(
+        category: NewsCategory.boxOfficeRecord,
+        headline: 'Theatrical run ends for "${m.title}"',
+        detail: 'WW Gross: ${SimMath.formatMoney(m.worldwideGrossM)} · Studio Rentals: ${SimMath.formatMoney(m.studioRentalsTotalM)} · Net Profit: ${SimMath.formatMoney(m.netProfitM)}.',
+        sourceEntityType: 'movie',
+        sourceEntityId: '${m.id}',
+      );
+    }
+  }
+
+  static void _generateReviews(WorldState state, MovieEntity m) {
+    final pool = [...NamePools.critics];
+    state.rng.shuffle(pool);
+    for (final c in pool.take(6)) {
+      var s = m.criticScore - c.harshness + state.rng.gauss(stdDev: 6.5);
+      if (c.loves.contains(m.genreId)) s += 6.5;
+      if (c.hates.contains(m.genreId)) s -= 8.0;
+      final score = SimMath.clampInt(s.round(), 5, 100);
+      final verdict = score >= 82
+          ? 'Acclaimed craft and unforgettable cinema.'
+          : score >= 65
+              ? 'Strong execution that rewards theatrical viewing.'
+              : score >= 45
+                  ? 'Uneven pacing, though moments shine.'
+                  : 'Struggles to connect with audiences or critics.';
+      m.reviews.add(CriticReview(
+        criticName: c.name,
+        outlet: c.outlet,
+        score: score,
+        verdict: verdict,
+      ));
+    }
+  }
+}

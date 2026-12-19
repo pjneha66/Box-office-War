@@ -1,0 +1,215 @@
+/// Unified WorldSimulation orchestrator.
+///
+/// Advances strictly one day at a time (`advanceDay()`). `advanceWeek()`,
+/// `advanceMonth()`, and `advanceDays()` simply iterate `advanceDay()`, so
+/// single-day stepping and multi-month fast-forwarding always produce identical
+/// deterministic results with zero duplicate payments.
+library;
+
+import '../core/math_utils.dart';
+import '../models/enums.dart';
+import '../models/world_state.dart';
+import 'box_office_system.dart';
+import 'charts_system.dart';
+import 'finance_system.dart';
+import 'franchise_system.dart';
+import 'movie_system.dart';
+import 'ott_system.dart';
+import 'rights_system.dart';
+import 'rival_ai_system.dart';
+import 'series_system.dart';
+import 'talent_events_awards_system.dart';
+import 'windows_synergy_system.dart';
+import 'world_factory.dart';
+
+class AdvanceReport {
+  const AdvanceReport({
+    required this.daysAdvanced,
+    required this.pausedForDecision,
+    required this.gameOver,
+    required this.newNewsCount,
+  });
+
+  final int daysAdvanced;
+  final bool pausedForDecision;
+  final bool gameOver;
+  final int newNewsCount;
+}
+
+class WorldSimulation {
+  WorldSimulation(this.state);
+
+  final WorldState state;
+
+  /// Advances the entire world by exactly one simulated day.
+  bool advanceDay() {
+    if (state.gameOver) return false;
+    final date = state.calendar.advanceOneDay();
+
+    // ── Daily layer ────────────────────────────────────────────────────────
+    BoxOfficeSystem.launchScheduledReleases(state);
+    BoxOfficeSystem.tickDaily(state);
+    SeriesSystem.tickDaily(state);
+    RightsSystem.tickDaily(state);
+    WindowsSynergySystem.tickDaily(state);
+    OttSystem.tickDaily(state);
+    TalentAwardsEventsSystem.tickFestivalsDaily(state);
+
+    // ── Weekly layer (every Sunday close) ──────────────────────────────────
+    if (date.isEndOfWeek) {
+      MovieSystemWeekly.tick(state);
+      RivalAiSystem.tickWeekly(state);
+      TalentAwardsEventsSystem.tickWeeklyTalentRecovery(state);
+      TalentAwardsEventsSystem.tickExpansionsWeekly(state);
+      FinanceSystem.tickWeekly(state);
+      WorldFactory.refreshScriptMarket(state, targetCount: 10);
+
+      // Update market share rankings for Box Office
+      _refreshMarketShares();
+      _closeWeeklyLedgers();
+      ChartsSystem.resetPeriod(state, weekly: true);
+    }
+
+    // ── Monthly layer ──────────────────────────────────────────────────────
+    if (date.isEndOfMonth) {
+      OttSystem.tickMonthly(state);
+      FinanceSystem.tickMonthly(state);
+      TalentAwardsEventsSystem.tickEconomyMonthly(state);
+      _closeMonthlyLedgers();
+      ChartsSystem.resetPeriod(state, monthly: true);
+    }
+
+    // ── Quarterly layer ────────────────────────────────────────────────────
+    if (date.isEndOfQuarter) {
+      _closeQuarterlyLedgers();
+      _checkObjectives();
+    }
+
+    // ── Yearly layer (runs EXACTLY ONCE on Dec 31 close!) ──────────────────
+    if (date.isEndOfYear) {
+      TalentAwardsEventsSystem.tickYearlyTalentAging(state);
+      TalentAwardsEventsSystem.tickAwardsYearly(state);
+      FranchiseSystem.tickYearly(state);
+      _closeYearlyLedgers();
+      for (final c in state.companies) {
+        c.ytdBoxOfficeM = 0.0;
+        c.leadershipTenureYears++;
+      }
+      ChartsSystem.resetPeriod(state, yearly: true);
+    }
+
+    state.savedAtEpochMs = DateTime.now().millisecondsSinceEpoch;
+    return true;
+  }
+
+  AdvanceReport advanceDays(int days, {bool respectAutoPause = true}) {
+    final startDecisions = state.openDecisions.length;
+    final startNews = state.news.isEmpty ? 0 : state.news.first.id;
+    var advanced = 0;
+    var paused = false;
+
+    for (var i = 0; i < days; i++) {
+      if (!advanceDay()) break;
+      advanced++;
+      if (respectAutoPause &&
+          state.autoPauseOnDecisions &&
+          state.openDecisions.length > startDecisions) {
+        paused = true;
+        break;
+      }
+    }
+
+    final newNews = state.news.where((n) => n.id > startNews).length;
+    return AdvanceReport(
+      daysAdvanced: advanced,
+      pausedForDecision: paused,
+      gameOver: state.gameOver,
+      newNewsCount: newNews,
+    );
+  }
+
+  AdvanceReport advanceWeek({bool respectAutoPause = true}) =>
+      advanceDays(7, respectAutoPause: respectAutoPause);
+
+  AdvanceReport advanceMonth({bool respectAutoPause = true}) =>
+      advanceDays(30, respectAutoPause: respectAutoPause);
+
+  void _refreshMarketShares() {
+    final totalYtd = state.companies.fold(0.0, (s, c) => s + c.ytdBoxOfficeM);
+    if (totalYtd > 0.1) {
+      for (final c in state.companies) {
+        c.marketShareBo = SimMath.round4(c.ytdBoxOfficeM / totalYtd);
+      }
+    }
+  }
+
+  void _closeWeeklyLedgers() {
+    final lbl = 'Y${state.calendar.year} W${state.calendar.current.weekOfYear}';
+    final d = state.calendar.dayIndex;
+    for (final c in state.companies) {
+      if (!c.isActive) continue;
+      c.ledger.closeWeek(lbl, d);
+    }
+  }
+
+  void _closeMonthlyLedgers() {
+    final lbl = '${state.calendar.current.monthName} ${state.calendar.year}';
+    final d = state.calendar.dayIndex;
+    for (final c in state.companies) {
+      if (!c.isActive) continue;
+      c.ledger.closeMonth(lbl, d);
+    }
+  }
+
+  void _closeQuarterlyLedgers() {
+    final lbl = 'Q${state.calendar.current.quarter} ${state.calendar.year}';
+    final d = state.calendar.dayIndex;
+    for (final c in state.companies) {
+      if (!c.isActive) continue;
+      c.ledger.closeQuarter(lbl, d);
+    }
+  }
+
+  void _closeYearlyLedgers() {
+    final lbl = '${state.calendar.year}';
+    final d = state.calendar.dayIndex;
+    for (final c in state.companies) {
+      if (!c.isActive) continue;
+      c.ledger.closeYear(lbl, d);
+    }
+  }
+
+  void _checkObjectives() {
+    if (state.sandboxMode || state.objectiveComplete) return;
+    final p = state.playerCompany;
+    final plat = state.playerPrimaryPlatform;
+    final done = switch (state.origin) {
+      CareerOrigin.indieProducer => p.reputation >= 55 || state.movies.where((m) => m.ownerCompanyId == p.id && m.netProfitM > 0).length >= 3,
+      CareerOrigin.establishedStudio => p.marketShareBo >= 0.25 && p.reputation >= 60,
+      CareerOrigin.indieOttStartup => plat != null && plat.totalPaidSubscribersM >= 10.0 && plat.currentOperatingProfitMonthlyM > 0,
+      CareerOrigin.establishedStreamer => plat != null && plat.territories.values.where((t) => t.marketShare >= 0.25).length >= 4 && plat.currentChurnRateMonthly < 0.045,
+      CareerOrigin.cinemaDistributor => p.ownedCinemaScreens >= 3500,
+      CareerOrigin.conglomerate => plat != null && p.equity.marketCapM >= 4000,
+      CareerOrigin.sandbox => false,
+    };
+    if (done) {
+      state.objectiveComplete = true;
+      state.emitNews(
+        category: NewsCategory.awards,
+        headline: 'Career Objective Achieved!',
+        detail: '${p.name} fulfilled the ${state.origin.label} milestone.',
+        sourceEntityType: 'company',
+        sourceEntityId: p.id,
+        priority: 'important',
+      );
+    }
+  }
+}
+
+/// Thin helper shim so `world_simulation.dart` delegates cleanly to `MovieSystem`.
+class MovieSystemWeekly {
+  MovieSystemWeekly._();
+  static void tick(WorldState state) {
+    MovieSystem.tickWeekly(state);
+  }
+}

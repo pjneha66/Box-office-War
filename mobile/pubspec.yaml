@@ -1,19 +1,21 @@
 name: box_office_war_native
-description: "Box Office War — the native mobile studio sim. Dart simulation, GLSL backdrops, Kotlin shell."
+description: "Box Office War v50 — Dual Movie Studio & OTT Business Simulator. Pure Dart simulation package (bow_sim), Flutter UI, GLSL backdrops, Kotlin native edge."
 publish_to: 'none'
-version: 49.0.0+75
+version: 50.0.0+76
 
 environment:
-  sdk: ^3.14.0
+  sdk: ^3.5.0
 
 dependencies:
   flutter:
     sdk: flutter
+  bow_sim:
+    path: ../packages/bow_sim
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^6.0.0
+  flutter_lints: ^5.0.0
 
 flutter:
   uses-material-design: true

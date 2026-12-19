@@ -1,162 +1,112 @@
-/// UI-facing controller. It owns the engine, autosave, slots and auto-play.
+/// Reactive Flutter controller wrapping the pure Dart `bow_sim` engine.
+/// Owns lifecycle, autosave, slots, migrations, auto-play, and native cues.
 library;
 
 import 'dart:async';
-import 'dart:convert';
+import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/foundation.dart';
-import '../core/engine.dart';
-import '../core/models.dart';
-import 'game_io.dart';
+import '../services/game_io.dart';
 
 class GameController extends ChangeNotifier {
-  GameState? game;
-  GameEngine? engine;
+  WorldState? state;
+  WorldSimulation? sim;
+  SaveRepository? repo;
+
   bool ready = false;
   bool autoPlay = false;
-  bool busy = false;
-  int slotCount = 6;
-  List<SaveSummary> slots = const [];
+  bool advancing = false;
+  String lastMigrationNotice = '';
+  List<SlotSummary> slots = const [];
   Timer? _autoTimer;
-  String lastSaved = '';
-  final ValueNotifier<String?> shortcut = ValueNotifier<String?>(null);
 
-  bool get hasGame => game != null && engine != null;
+  bool get hasGame => state != null && sim != null;
+  bool get isDarkTheme => (state?.themeMode ?? 'dark') != 'light';
+  bool get reducedMotion => state?.reducedMotion ?? false;
 
   Future<void> init() async {
-    await GameIO.baseDir();
-    final raw = await GameIO.readAutosave();
-    if (raw != null) {
-      try {
-        final g = GameState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-        game = g;
-        engine = GameEngine(g);
-        lastSaved = _timeLabel(DateTime.fromMillisecondsSinceEpoch(g.lastSavedAt));
-      } catch (_) {
-        // The autosave could not be read. Ask the native vault for its backup.
-        var recovered = false;
-        if (await GameIO.restoreBackup(GameIO.autosaveName)) {
-          final again = await GameIO.readAutosave();
-          if (again != null) {
-            try {
-              final g = GameState.fromJson(jsonDecode(again) as Map<String, dynamic>);
-              game = g;
-              engine = GameEngine(g);
-              recovered = true;
-            } catch (_) {}
-          }
-        }
-        if (!recovered) {
-          game = null;
-          engine = null;
-        }
+    final dir = await GameIO.baseDir();
+    repo = SaveRepository(FileSaveStorage('$dir/saves'));
+    final loaded = await repo!.loadAutosave();
+    if (loaded != null) {
+      state = loaded.state;
+      sim = WorldSimulation(loaded.state);
+      if (loaded.sourceEdition != 'v50') {
+        lastMigrationNotice = loaded.notes.join('\n');
+        await repo!.saveAutosave(loaded.state);
       }
     }
-    slots = await GameIO.listSlots(slotCount);
+    slots = await repo!.listSlots();
     ready = true;
-    _syncAmbient();
     notifyListeners();
   }
 
-  /// Pick up a launcher shortcut code (home/create/market/studio/treasury/settings).
-  Future<void> consumeShortcut() async {
-    if (!hasGame) return;
-    final code = await GameIO.takeShortcut();
-    if (code != null && code.isNotEmpty) shortcut.value = code;
-  }
-
-  void _syncAmbient() {
-    final g = game;
-    if (g == null) {
-      GameIO.ambient(false, 'frontpage');
-    } else {
-      GameIO.ambient(g.sound, g.themeId);
-    }
-  }
-
-  void _cue(String kind) {
-    final g = game;
-    if (g != null && g.sound) GameIO.tone(kind);
-  }
-
-  Future<void> startNew({
-    required String name,
-    required String archId,
-    required String scenario,
-    required String difficulty,
-    bool sandbox = false,
+  Future<void> startNewCareer({
+    required String companyName,
+    required CareerOrigin origin,
+    required DifficultyLevel difficulty,
+    required int startYear,
+    required String primaryMarketId,
+    required String seed,
+    String ottName = '',
   }) async {
-    final g = GameEngine.createGame(name: name, archId: archId, scenarioId: scenario, difficultyId: difficulty, sandbox: sandbox);
-    g.sound = game?.sound ?? true;
-    g.haptics = game?.haptics ?? true;
-    g.themeId = game?.themeId ?? 'frontpage';
-    game = g;
-    engine = GameEngine(g);
     stopAuto();
+    final w = WorldFactory.createWorld(
+      companyName: companyName,
+      origin: origin,
+      difficulty: difficulty,
+      startYear: startYear,
+      primaryMarketId: primaryMarketId,
+      seed: seed,
+      ottPlatformName: ottName,
+    );
+    state = w;
+    sim = WorldSimulation(w);
+    lastMigrationNotice = '';
     await _persist();
-    _syncAmbient();
-    if (g.haptics) GameIO.haptic('success');
-    if (g.sound) GameIO.tone('greenlight');
+    if (w.hapticsEnabled) GameIO.haptic('success');
     notifyListeners();
   }
 
-  /// Run a synchronous engine action, then persist and notify. The engine
-  /// methods return '' on success or a short reason when the action is refused.
-  String run(String Function(GameEngine e) action) {
-    final e = engine;
-    if (e == null) return 'Start a studio first.';
-    final result = action(e);
-    if (result.isEmpty) {
-      _tap();
-      _cue('tap');
+  /// Runs any typed simulation action, persists on success, and notifies UI.
+  SimResult<T> perform<T>(SimResult<T> Function(WorldState w) action) {
+    final w = state;
+    if (w == null) return const SimResult.failure('No active career.');
+    final res = action(w);
+    if (res.ok) {
+      if (w.hapticsEnabled) GameIO.haptic('tap');
       _persist();
     } else {
-      if (e.g.haptics) GameIO.haptic('error');
-      _cue('error');
+      if (w.hapticsEnabled) GameIO.haptic('error');
     }
     notifyListeners();
-    return result;
+    return res;
   }
 
-  /// Use when the UI mutates state directly (settings, inbox, etc.).
-  void commit() {
-    _persist();
+  Future<AdvanceReport?> advanceDays(int days) async {
+    final s = sim;
+    final w = state;
+    if (s == null || w == null || advancing || w.gameOver) return null;
+    advancing = true;
     notifyListeners();
-  }
-
-  Future<String?> advance([int weeks = 1]) async {
-    final e = engine;
-    if (e == null || e.g.isOver) return null;
-    e.advanceWeeks(weeks);
-    if (e.g.haptics) GameIO.haptic('advance');
-    _cue('advance');
-    if (e.g.pendingCrisis != null) stopAuto();
+    final report = s.advanceDays(days, respectAutoPause: w.autoPauseOnDecisions);
+    advancing = false;
+    if (report.pausedForDecision || report.gameOver) stopAuto();
+    if (w.hapticsEnabled) GameIO.haptic(report.pausedForDecision ? 'warning' : 'advance');
     await _persist();
     notifyListeners();
-    return e.g.pendingCrisis == null ? null : e.currentCrisis?.title;
+    return report;
   }
 
-  void toggleAuto() {
-    if (engine == null) return;
+  void toggleAutoPlay() {
+    if (sim == null) return;
     if (autoPlay) {
       stopAuto();
     } else {
       autoPlay = true;
       _autoTimer?.cancel();
-      _autoTimer = Timer.periodic(const Duration(milliseconds: 2400), (_) async {
-        final e = engine;
-        if (e == null || e.g.isOver) {
-          stopAuto();
-          return;
-        }
-        if (e.g.pendingCrisis != null) {
-          stopAuto();
-          return;
-        }
-        e.advanceWeeks(1);
-        if (e.g.haptics) GameIO.haptic('tick');
-        if (e.g.pendingCrisis != null) stopAuto();
-        await _persist();
-        notifyListeners();
+      _autoTimer = Timer.periodic(const Duration(milliseconds: 1800), (_) async {
+        final r = await advanceDays(7);
+        if (r == null || r.pausedForDecision || r.gameOver) stopAuto();
       });
     }
     notifyListeners();
@@ -168,120 +118,120 @@ class GameController extends ChangeNotifier {
     autoPlay = false;
   }
 
-  Future<void> _persist() async {
-    final g = game;
-    if (g == null) return;
-    g.lastSavedAt = DateTime.now().millisecondsSinceEpoch;
-    lastSaved = _timeLabel(DateTime.now());
-    await GameIO.writeAutosave(g.toJsonString());
-    await GameIO.updateWidget({
-      'studio': g.studioName,
-      'week': g.week,
-      'weekLabel': g.weekLabel(g.week),
-      'cash': g.cash,
-      'rep': g.rep.round(),
-      'running': g.runningFilms.length,
-      'next': g.runningFilms.isNotEmpty ? g.runningFilms.first.title : (g.activeProjects.isNotEmpty ? g.activeProjects.first.title : 'Open a new picture'),
-      'cashLabel': g.cash < -0.05 ? '−\$${g.cash.abs().toStringAsFixed(1)}M' : '\$${g.cash.toStringAsFixed(1)}M',
-    });
-  }
-
-  void _tap() {
-    final g = game;
-    if (g != null && g.haptics) GameIO.haptic('tap');
-  }
-
-  Future<void> refreshSlots() async {
-    slots = await GameIO.listSlots(slotCount);
+  Future<void> saveSlot(int slot) async {
+    if (state == null || repo == null) return;
+    await repo!.saveToSlot(slot, state!);
+    await repo!.saveAutosave(state!);
+    slots = await repo!.listSlots();
     notifyListeners();
   }
 
-  Future<String> saveToSlot(int slot) async {
-    final g = game;
-    if (g == null) return 'Nothing to save yet.';
-    g.lastSavedAt = DateTime.now().millisecondsSinceEpoch;
-    await GameIO.saveSlot(slot, g.toJsonString());
-    await GameIO.writeAutosave(g.toJsonString());
-    slots = await GameIO.listSlots(slotCount);
+  Future<String> loadSlot(int slot) async {
+    if (repo == null) return 'Storage unavailable.';
+    final loaded = await repo!.loadSlot(slot);
+    if (loaded == null) return 'Slot $slot is empty or unrecoverable.';
+    stopAuto();
+    state = loaded.state;
+    sim = WorldSimulation(loaded.state);
+    lastMigrationNotice = loaded.notes.join('\n');
+    await _persist();
     notifyListeners();
     return '';
   }
 
-  Future<String> loadSlot(int slot) async {
-    final raw = await GameIO.loadSlot(slot);
-    if (raw == null) return 'Slot $slot is empty.';
-    try {
-      final g = GameState.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      game = g;
-      engine = GameEngine(g);
-      stopAuto();
-      await GameIO.writeAutosave(raw);
-      lastSaved = _timeLabel(DateTime.now());
-      _syncAmbient();
-      notifyListeners();
-      return '';
-    } catch (_) {
-      return 'That save could not be read. The file is unchanged.';
-    }
-  }
-
   Future<void> deleteSlot(int slot) async {
-    await GameIO.deleteSlot(slot);
-    slots = await GameIO.listSlots(slotCount);
+    if (repo == null) return;
+    await repo!.deleteSlot(slot);
+    slots = await repo!.listSlots();
     notifyListeners();
   }
 
-  String exportSave() {
-    final g = game;
-    if (g == null) return '';
-    return base64Url.encode(utf8.encode(g.toJsonString()));
+  String exportCurrentSave() {
+    final w = state;
+    if (w == null) return '';
+    return SaveEnvelope.exportCode(w);
   }
 
-  String importSave(String text) {
+  Future<String> importSaveOrLegacy(String text) async {
     try {
-      final trimmed = text.trim();
-      final json = trimmed.startsWith('{') ? trimmed : utf8.decode(base64Url.decode(trimmed));
-      final g = GameState.fromJson(jsonDecode(json) as Map<String, dynamic>);
-      game = g;
-      engine = GameEngine(g);
+      final report = SaveMigrations.loadOrMigrate(text);
+      if (!SaveValidator.isValid(report.state)) {
+        return 'Save failed integrity validation.';
+      }
       stopAuto();
-      _persist();
-      _syncAmbient();
+      state = report.state;
+      sim = WorldSimulation(report.state);
+      lastMigrationNotice = 'Imported ${report.sourceEdition} (v${report.sourceVersion}):\n${report.notes.join('\n')}';
+      await _persist();
       notifyListeners();
       return '';
-    } catch (_) {
-      return 'That save code is not valid.';
+    } catch (e) {
+      return 'Could not import save: $e';
     }
   }
 
-  void markInboxSeen() {
-    final g = game;
-    if (g == null) return;
-    g.lastSeenWeek = g.week;
-    commit();
-  }
-
-  void openGame(GameState saved) {
-    game = saved;
-    engine = GameEngine(saved);
-    _syncAmbient();
+  void toggleTheme() {
+    final w = state;
+    if (w == null) return;
+    w.themeMode = w.themeMode == 'dark' ? 'light' : 'dark';
+    _persist();
     notifyListeners();
   }
 
-  void closeGame() {
+  void toggleReducedMotion() {
+    final w = state;
+    if (w == null) return;
+    w.reducedMotion = !w.reducedMotion;
+    _persist();
+    notifyListeners();
+  }
+
+  void toggleAutoPause() {
+    final w = state;
+    if (w == null) return;
+    w.autoPauseOnDecisions = !w.autoPauseOnDecisions;
+    _persist();
+    notifyListeners();
+  }
+
+  void closeCareer() {
     stopAuto();
-    game = null;
-    engine = null;
-    _persistEmpty();
-    GameIO.ambient(false, 'frontpage');
+    state = null;
+    sim = null;
+    repo?.backend.deleteKey(SaveRepository.autosaveKey);
     notifyListeners();
   }
 
-  Future<void> _persistEmpty() async {
-    await GameIO.delete(GameIO.autosaveName);
+  void markNewsSeen() {
+    final w = state;
+    if (w == null) return;
+    w.lastSeenNewsDay = w.calendar.dayIndex;
+    _persist();
+    notifyListeners();
   }
 
-  String _timeLabel(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  Future<void> _persist() async {
+    final w = state;
+    if (w == null || repo == null) return;
+    await repo!.saveAutosave(w);
+    // Keep Kotlin NativeVault SHA-256 backup mirrored!
+    try {
+      await GameIO.channel.invokeMethod<bool>('backupSave', SaveRepository.autosaveKey);
+    } catch (_) {}
+    final pc = w.playerCompany;
+    await GameIO.updateWidget({
+      'studio': pc.name,
+      'week': w.calendar.weekIndex,
+      'weekLabel': w.calendar.current.shortLabel,
+      'cash': pc.cashM,
+      'rep': pc.reputation.round(),
+      'running': w.movies.where((m) => m.ownerCompanyId == pc.id && m.inTheaters).length,
+      'next': w.playerPrimaryPlatform != null
+          ? '${w.playerPrimaryPlatform!.name}: ${SimMath.formatMillions(w.playerPrimaryPlatform!.totalPaidSubscribersM)} subs'
+          : 'Build your slate',
+      'cashLabel': SimMath.formatMoney(pc.cashM),
+    });
+  }
 
   @override
   void dispose() {

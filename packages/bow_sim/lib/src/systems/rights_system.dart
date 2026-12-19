@@ -1,0 +1,338 @@
+/// Content ownership ledger, licensing contract enforcement, automatic expiry
+/// removal, renewals, and active competitive Rights Marketplace auctions.
+library;
+
+import '../core/ledger.dart';
+import '../core/math_utils.dart';
+import '../core/result.dart';
+import '../models/enums.dart';
+import '../models/rights.dart';
+import '../models/world_state.dart';
+
+class RightsSystem {
+  RightsSystem._();
+
+  /// Returns true if granting [scope] over [territories] from [startDay]..[expiryDay]
+  /// conflicts with an existing active exclusive contract for [titleId].
+  static bool hasExclusivityConflict({
+    required WorldState state,
+    required int titleId,
+    required RightsScope scope,
+    required List<String> territories,
+    required int startDay,
+    required int expiryDay,
+    int ignoreContractId = 0,
+  }) {
+    for (final existing in state.contracts) {
+      if (!existing.active || existing.titleId != titleId) continue;
+      if (existing.id == ignoreContractId) continue;
+      if (!existing.overlapsTerritories(territories)) continue;
+      if (!existing.overlapsTime(startDay, expiryDay)) continue;
+      // Conflict if either existing OR new grant is exclusive!
+      if (existing.isExclusive || scope.isExclusive) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Grants or licenses a title onto a platform with strict exclusivity checking.
+  static SimResult<LicenseContract> executeLicense({
+    required WorldState state,
+    required int titleId,
+    required int licenseePlatformId,
+    required RightsScope scope,
+    required List<String> territories,
+    required int durationDays, // 0 = permanent
+    required double feeUpfrontM,
+    double revSharePct = 0.0,
+    bool autoRenew = false,
+  }) {
+    final title = state.titleById(titleId);
+    final plat = state.platformById(licenseePlatformId);
+    if (title == null || plat == null) {
+      return const SimResult.failure('Title or platform not found.');
+    }
+    final seller = state.companyById(title.ownerCompanyId);
+    final buyer = state.companyById(plat.ownerCompanyId);
+    if (seller == null || buyer == null || !buyer.isActive) {
+      return const SimResult.failure('Invalid buyer or seller company.');
+    }
+
+    final startDay = state.calendar.dayIndex;
+    final expiryDay = durationDays <= 0 ? 0 : startDay + durationDays;
+
+    if (hasExclusivityConflict(
+      state: state,
+      titleId: titleId,
+      scope: scope,
+      territories: territories,
+      startDay: startDay,
+      expiryDay: expiryDay,
+    )) {
+      return const SimResult.failure(
+          'Exclusive rights conflict with an existing contract in those territories.');
+    }
+
+    final isInternal = seller.id == buyer.id;
+    if (!isInternal) {
+      if (buyer.isPlayer && !state.sandboxMode && buyer.cashM < feeUpfrontM) {
+        return SimResult.failure(
+            'Need ${SimMath.formatMoney(feeUpfrontM)} to acquire license.');
+      }
+      if (feeUpfrontM > 0) {
+        buyer.ledger.spend(
+          TxCategory.ottContentLicenseIn,
+          feeUpfrontM,
+          idempotencyKey: 'lic_buy_${titleId}_${plat.id}_$startDay',
+        );
+        seller.ledger.earn(
+          TxCategory.catalogLicensingOut,
+          feeUpfrontM,
+          idempotencyKey: 'lic_sell_${titleId}_${plat.id}_$startDay',
+        );
+      }
+    }
+
+    // Permanent ownership transfer
+    if (scope == RightsScope.permanentOwnership && !isInternal) {
+      title.ownerCompanyId = buyer.id;
+    }
+
+    final contract = LicenseContract(
+      id: state.ids.next(),
+      titleId: titleId,
+      licensorCompanyId: seller.id,
+      licenseePlatformId: plat.id,
+      licenseeCompanyId: buyer.id,
+      scope: scope,
+      territories: territories.isEmpty ? const ['ALL'] : List.of(territories),
+      startDay: startDay,
+      expiryDay: expiryDay,
+      feeUpfrontM: feeUpfrontM,
+      revSharePct: SimMath.clamp(revSharePct, 0.0, 0.45),
+      autoRenew: autoRenew,
+    );
+    state.contracts.add(contract);
+
+    // Boost platform catalog freshness on notable additions
+    plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness + (title.quality / 900.0), 0, 1);
+
+    return SimResult.success(
+      contract,
+      '${plat.name} licensed "${title.title}" (${scope.label}).',
+    );
+  }
+
+  /// Opens a competitive auction where rival streaming platforms bid for rights.
+  static SimResult<RightsAuction> openAuction(
+    WorldState state, {
+    required int titleId,
+    required RightsScope scope,
+    required List<String> territories,
+    required int durationDays,
+    double? reservePriceM,
+    int auctionDays = 10,
+  }) {
+    final title = state.titleById(titleId);
+    if (title == null) return const SimResult.failure('Title not found.');
+    final startDay = state.calendar.dayIndex;
+    final expiryDay = durationDays <= 0 ? 0 : startDay + durationDays;
+    if (hasExclusivityConflict(
+      state: state,
+      titleId: titleId,
+      scope: scope,
+      territories: territories,
+      startDay: startDay,
+      expiryDay: expiryDay,
+    )) {
+      return const SimResult.failure('Cannot auction: conflicting exclusive rights already active.');
+    }
+
+    final fair = fairRightsValueM(
+      titleValueM: title.catalogValueM,
+      audienceDemand: title.audienceDemand,
+      scope: scope,
+      durationDays: durationDays,
+    );
+    final reserve = reservePriceM ?? SimMath.round2(fair * 0.78);
+    final auction = RightsAuction(
+      id: state.ids.next(),
+      titleId: titleId,
+      sellerCompanyId: title.ownerCompanyId,
+      scope: scope,
+      territories: territories.isEmpty ? const ['ALL'] : List.of(territories),
+      durationDays: durationDays,
+      reservePriceM: reserve,
+      createdDay: startDay,
+      closesDay: startDay + auctionDays.clamp(3, 30),
+    );
+
+    // Generate immediate rival AI opening bids based on finances & needs!
+    for (final plat in state.platforms) {
+      if (!plat.active || plat.ownerCompanyId == title.ownerCompanyId) continue;
+      final bidder = state.companyById(plat.ownerCompanyId);
+      if (bidder == null || !bidder.isActive || bidder.isPlayer) continue;
+      if (bidder.cashM < reserve * 1.15) continue;
+      // Strategic fit: prestige wants high quality, mass/ad wants high demand
+      var mult = 0.85 + state.rng.nextDouble() * 0.45;
+      if (plat.brandIdentity == 'prestige' && title.quality >= 75) mult += 0.25;
+      if (plat.brandIdentity == 'mass_market' && title.audienceDemand >= 65) mult += 0.22;
+      if (plat.brandIdentity == 'family' && (title.genreId == 'animation' || title.genreId == 'family')) {
+        mult += 0.30;
+      }
+      final offer = SimMath.round2((fair * mult).clamp(reserve * 0.7, bidder.cashM * 0.45));
+      if (offer >= reserve * 0.85) {
+        auction.bids.add(AuctionBid(
+          bidderCompanyId: bidder.id,
+          bidderPlatformId: plat.id,
+          bidderName: plat.name,
+          offerM: offer,
+          revSharePct: scope == RightsScope.firstWindow ? 0.08 : 0.0,
+        ));
+      }
+    }
+
+    state.auctions.add(auction);
+    return SimResult.success(auction, 'Opened rights auction for "${title.title}" (${auction.bids.length} rival bids).');
+  }
+
+  /// Player places a bid inside an active marketplace auction.
+  static SimResult<RightsAuction> placeBid(
+    WorldState state, {
+    required int auctionId,
+    required int platformId,
+    required double offerM,
+  }) {
+    final auc = state.auctions.where((a) => a.id == auctionId && !a.resolved).toList();
+    if (auc.isEmpty) return const SimResult.failure('Auction closed or missing.');
+    final auction = auc.first;
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    final comp = state.companyById(plat.ownerCompanyId);
+    if (comp == null || (comp.isPlayer && !state.sandboxMode && comp.cashM < offerM)) {
+      return const SimResult.failure('Insufficient funds for this bid.');
+    }
+    final high = auction.highestBid?.offerM ?? auction.reservePriceM;
+    if (offerM <= high * 0.99 && auction.bids.isNotEmpty) {
+      return SimResult.failure('Bid must beat ${SimMath.formatMoney(high)}.');
+    }
+    auction.bids.add(AuctionBid(
+      bidderCompanyId: comp.id,
+      bidderPlatformId: plat.id,
+      bidderName: plat.name,
+      offerM: SimMath.round2(offerM),
+      revSharePct: 0.05,
+    ));
+    return SimResult.success(auction, 'Bid ${SimMath.formatMoney(offerM)} submitted.');
+  }
+
+  /// Accepts highest bid immediately (or auto-resolves on closesDay).
+  static SimResult<LicenseContract> resolveAuction(WorldState state, int auctionId) {
+    final matches = state.auctions.where((a) => a.id == auctionId && !a.resolved).toList();
+    if (matches.isEmpty) return const SimResult.failure('Auction already closed.');
+    final auction = matches.first;
+    auction.resolved = true;
+    final best = auction.highestBid;
+    if (best == null || best.offerM < auction.reservePriceM * 0.8) {
+      return const SimResult.failure('No qualifying bid met reserve.');
+    }
+    final res = executeLicense(
+      state: state,
+      titleId: auction.titleId,
+      licenseePlatformId: best.bidderPlatformId,
+      scope: auction.scope,
+      territories: auction.territories,
+      durationDays: auction.durationDays,
+      feeUpfrontM: best.offerM,
+      revSharePct: best.revSharePct,
+    );
+    if (res.ok) {
+      final t = state.titleById(auction.titleId);
+      state.emitNews(
+        category: NewsCategory.subscriptionWar,
+        headline: '${best.bidderName} wins rights to "${t?.title ?? 'title'}"',
+        detail: '${auction.scope.label} deal closed at ${SimMath.formatMoney(best.offerM)}.',
+        sourceEntityType: 'title',
+        sourceEntityId: '${auction.titleId}',
+      );
+    }
+    return res;
+  }
+
+  /// Daily check: remove expired licenses unless renewed, and settle closed auctions.
+  static void tickDaily(WorldState state) {
+    final today = state.calendar.dayIndex;
+
+    // 1. Contract expiry check
+    for (final c in state.contracts) {
+      if (!c.active || c.expiryDay <= 0 || c.expiryDay > today) continue;
+      if (c.autoRenew && c.licensorCompanyId != c.licenseeCompanyId) {
+        final buyer = state.companyById(c.licenseeCompanyId);
+        final seller = state.companyById(c.licensorCompanyId);
+        final title = state.titleById(c.titleId);
+        final renewFee = SimMath.round2((title?.catalogValueM ?? 3.0) * 0.35);
+        if (buyer != null && seller != null && buyer.isActive && buyer.cashM >= renewFee) {
+          buyer.ledger.spend(TxCategory.ottContentLicenseIn, renewFee, idempotencyKey: 'ren_${c.id}_$today');
+          seller.ledger.earn(TxCategory.catalogLicensingOut, renewFee, idempotencyKey: 'ren_s_${c.id}_$today');
+          c.expiryDay = today + 365;
+          c.renewalCount++;
+          continue;
+        }
+      }
+      // Remove title automatically from platform upon expiry!
+      c.active = false;
+      final plat = state.platformById(c.licenseePlatformId);
+      final title = state.titleById(c.titleId);
+      if (plat != null && title != null && plat.ownerCompanyId == state.playerCompanyId) {
+        state.emitNews(
+          category: NewsCategory.streamingMilestone,
+          headline: 'License expired: "${title.title}" left ${plat.name}',
+          detail: 'Renew rights in the marketplace to bring this title back.',
+          sourceEntityType: 'ott',
+          sourceEntityId: '${plat.id}',
+        );
+      }
+    }
+
+    // 2. Resolve closed auctions
+    for (final a in state.auctions) {
+      if (!a.resolved && a.closesDay <= today) {
+        resolveAuction(state, a.id);
+      }
+    }
+    if (state.auctions.length > 60) {
+      state.auctions.removeWhere((a) => a.resolved && today - a.closesDay > 30);
+    }
+  }
+
+  /// Active licensed titles available on [platformId] right now.
+  static List<ContentTitle> activeCatalogForPlatform(WorldState state, int platformId) {
+    final ids = <int>{};
+    for (final c in state.contracts) {
+      if (c.active && c.licenseePlatformId == platformId) ids.add(c.titleId);
+    }
+    return ids.map(state.titleById).whereType<ContentTitle>().toList();
+  }
+
+  static double fairRightsValueM({
+    required double titleValueM,
+    required double audienceDemand,
+    required RightsScope scope,
+    required int durationDays,
+  }) {
+    final durMult = durationDays <= 0 ? 2.6 : SimMath.clamp(durationDays / 365.0, 0.25, 2.5);
+    final scopeMult = switch (scope) {
+      RightsScope.exclusiveWorldwide => 1.45,
+      RightsScope.permanentOwnership => 2.25,
+      RightsScope.firstWindow => 1.18,
+      RightsScope.regional => 0.65,
+      RightsScope.nonExclusive => 0.42,
+      RightsScope.preBuy => 1.32,
+      _ => 0.80,
+    };
+    return SimMath.round2(
+      SimMath.clamp(titleValueM * (0.55 + audienceDemand / 125.0) * durMult * scopeMult, 0.4, 420.0),
+    );
+  }
+}

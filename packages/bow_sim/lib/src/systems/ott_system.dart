@@ -1,0 +1,490 @@
+/// First-class OTT Streaming Platform business system.
+/// Handles platform creation/expansion/closure, independent pricing per tier,
+/// tech/reliability upgrades, password-sharing crackdown, daily engagement, and
+/// monthly finite-market cohort billing with causal metric explanations.
+library;
+
+import '../core/ledger.dart';
+import '../core/math_utils.dart';
+import '../core/result.dart';
+import '../data/markets_data.dart';
+import '../models/enums.dart';
+import '../models/ott.dart';
+import '../models/world_state.dart';
+import 'rights_system.dart';
+import 'rules_ott.dart';
+import 'world_factory.dart';
+
+class OttSystem {
+  OttSystem._();
+
+  /// Launches a brand-new OTT platform for the player or an AI company.
+  static SimResult<OttPlatform> launchPlatform(
+    WorldState state, {
+    required String companyId,
+    required String name,
+    required String brandIdentity,
+    required String primaryMarketId,
+    required double initialTechInvestmentM,
+    required double initialMarketingM,
+    List<String> extraMarkets = const [],
+    List<String> supportedLanguages = const ['English'],
+  }) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.isActive) {
+      return const SimResult.failure('Company not active.');
+    }
+    final cleanName = name.trim();
+    if (cleanName.length < 2) {
+      return const SimResult.failure('Enter a valid platform name.');
+    }
+    final launchFee = SimMath.round2(18.0 + initialTechInvestmentM + initialMarketingM);
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < launchFee) {
+      return SimResult.failure(
+          'Launching "$cleanName" needs ${SimMath.formatMoney(launchFee)}.');
+    }
+    comp.ledger.spend(
+      TxCategory.ottTech,
+      launchFee,
+      idempotencyKey: 'ott_launch_${comp.id}_$cleanName',
+    );
+    final plat = WorldFactory.buildDefaultPlatform(
+      id: state.ids.next(),
+      ownerCompanyId: comp.id,
+      name: cleanName,
+      brandIdentity: brandIdentity,
+      primaryMarketId: primaryMarketId,
+      initialPaidSubsM: SimMath.clamp(0.08 + initialMarketingM * 0.04, 0.05, 0.85),
+      launchedDay: state.calendar.dayIndex,
+      extraMarkets: extraMarkets,
+    );
+    plat.techLevel = SimMath.clampInt(1 + (initialTechInvestmentM / 8.0).floor(), 1, 6);
+    plat.monthlyMarketingBudgetM = SimMath.round2(initialMarketingM.clamp(0.5, 40.0));
+    plat.supportedLanguages = List.of(supportedLanguages);
+    state.registerPlatform(plat);
+
+    state.emitNews(
+      category: NewsCategory.subscriptionWar,
+      headline: '${comp.name} launches streaming service "$cleanName"',
+      detail: 'Initial market: ${MarketsData.byId(primaryMarketId).name}. Investment: ${SimMath.formatMoney(launchFee)}.',
+      sourceEntityType: 'ott',
+      sourceEntityId: '${plat.id}',
+      priority: 'important',
+    );
+    return SimResult.success(plat, 'Launched "$cleanName".');
+  }
+
+  /// Toggles an active subscription plan or updates its independent monthly price.
+  static SimResult<OttPlatform> configurePlan(
+    WorldState state, {
+    required int platformId,
+    required SubscriptionPlanType planType,
+    required bool active,
+    required double monthlyPriceUsd,
+    double? adLoadMinutesPerHour,
+  }) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    final idx = plat.plans.indexWhere((p) => p.type == planType);
+    if (idx < 0) return const SimResult.failure('Plan not available.');
+    final plan = plat.plans[idx];
+    final prevPrice = plan.monthlyPriceUsd;
+    plan.active = active;
+    plan.monthlyPriceUsd = planType.isFree ? 0.0 : SimMath.clamp(monthlyPriceUsd, 0.99, 99.99);
+    if (adLoadMinutesPerHour != null) {
+      plan.adLoadMinutesPerHour = planType.hasAds
+          ? SimMath.clamp(adLoadMinutesPerHour, 1.0, 14.0)
+          : 0.0;
+    }
+    if ((plan.monthlyPriceUsd - prevPrice).abs() >= 1.5 && plat.ownerCompanyId == state.playerCompanyId) {
+      state.emitNews(
+        category: NewsCategory.priceChange,
+        headline: '${plat.name} changes ${planType.label} price to \$${plan.monthlyPriceUsd.toStringAsFixed(2)}',
+        detail: plan.monthlyPriceUsd > prevPrice
+            ? 'Higher ARPU expected; watch monthly churn closely.'
+            : 'Lower pricing should boost additions in sensitive regions.',
+        sourceEntityType: 'ott',
+        sourceEntityId: '${plat.id}',
+      );
+    }
+    return SimResult.success(plat, 'Updated ${planType.label} plan.');
+  }
+
+  /// Expands the platform into a new global market territory.
+  static SimResult<OttPlatform> launchMarket(
+    WorldState state, {
+    required int platformId,
+    required String marketId,
+    double priceIndex = 1.0,
+    double localizationInvestmentM = 2.0,
+  }) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    final comp = state.companyById(plat.ownerCompanyId);
+    if (comp == null) return const SimResult.failure('Owner company missing.');
+    final t = plat.territories[marketId];
+    if (t == null) return const SimResult.failure('Unknown market.');
+    if (t.launched) return const SimResult.failure('Already active in this market.');
+    final cost = SimMath.round2(3.5 + localizationInvestmentM);
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+      return SimResult.failure('Market launch requires ${SimMath.formatMoney(cost)}.');
+    }
+    comp.ledger.spend(TxCategory.ottMarketing, cost, idempotencyKey: 'ott_mkt_${plat.id}_$marketId');
+    t.launched = true;
+    t.priceIndex = SimMath.clamp(priceIndex, 0.18, 1.5);
+    t.localizationScore = SimMath.clamp(0.45 + localizationInvestmentM * 0.08, 0.4, 0.98);
+    t.marketingBudgetMonthlyM = 1.2;
+    return SimResult.success(plat, '${plat.name} expanded into ${MarketsData.byId(marketId).name}.');
+  }
+
+  /// Upgrades streaming tech (recommendation AI, compression, CDN reliability).
+  static SimResult<OttPlatform> upgradeTech(WorldState state, int platformId) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    if (plat.techLevel >= 10) return const SimResult.failure('Tech is already maxed.');
+    final comp = state.companyById(plat.ownerCompanyId)!;
+    final cost = SimMath.round2(8.0 + plat.techLevel * 6.5);
+    if (comp.isPlayer && !state.sandboxMode && comp.cashM < cost) {
+      return SimResult.failure('Tech upgrade needs ${SimMath.formatMoney(cost)}.');
+    }
+    comp.ledger.spend(TxCategory.ottTech, cost, idempotencyKey: 'ott_tech_${plat.id}_${plat.techLevel + 1}');
+    plat.techLevel++;
+    plat.reliability = SimMath.clamp(plat.reliability + 0.008, 0.85, 0.998);
+    plat.satisfaction = SimMath.clamp(plat.satisfaction + 0.04, 0.1, 0.99);
+    if (plat.techLevel >= 4) plat.maxQuality = StreamingQuality.uhd;
+    if (plat.techLevel >= 8) plat.maxQuality = StreamingQuality.imaxEnhanced;
+    return SimResult.success(plat, '${plat.name} upgraded to Tech Level ${plat.techLevel}.');
+  }
+
+  /// Toggles password-sharing crackdown (short-term conversion lift, churn spike).
+  static SimResult<OttPlatform> toggleSharingCrackdown(WorldState state, int platformId, bool enable) {
+    final plat = state.platformById(platformId);
+    if (plat == null) return const SimResult.failure('Platform not found.');
+    plat.sharingCrackdownActive = enable;
+    if (enable) {
+      plat.crackdownGraceDays = 90;
+      plat.satisfaction = SimMath.clamp(plat.satisfaction - 0.08, 0.1, 0.99);
+    }
+    return SimResult.success(plat, enable ? 'Sharing crackdown enabled.' : 'Sharing crackdown paused.');
+  }
+
+  /// Sells or shuts down an OTT platform cleanly.
+  static SimResult<double> sellPlatform(WorldState state, int platformId) {
+    final plat = state.platformById(platformId);
+    if (plat == null || !plat.active) return const SimResult.failure('Platform not active.');
+    final comp = state.companyById(plat.ownerCompanyId)!;
+    final salePrice = SimMath.round2(
+      (plat.totalPaidSubscribersM * SimMath.clamp(plat.currentArpuUsd * 9.5, 18.0, 120.0)).clamp(5.0, 18000.0),
+    );
+    comp.ledger.earn(TxCategory.divestiture, salePrice, idempotencyKey: 'ott_sell_${plat.id}');
+    plat.active = false;
+    state.emitNews(
+      category: NewsCategory.acquisition,
+      headline: '${comp.name} sells ${plat.name} for ${SimMath.formatMoney(salePrice)}',
+      detail: 'Divested ${SimMath.formatMillions(plat.totalPaidSubscribersM)} paid subscribers.',
+      sourceEntityType: 'ott',
+      sourceEntityId: '${plat.id}',
+    );
+    return SimResult.success(salePrice, 'Sold ${plat.name} for ${SimMath.formatMoney(salePrice)}.');
+  }
+
+  /// Daily engagement & chart viewership attribution for every active platform.
+  static void tickDaily(WorldState state) {
+    final dayWeight = state.calendar.current.dailyStreamingWeight;
+    // Daily viewership & attention attribution runs weekly on Sunday close
+    // (or daily for titles <30 days old) for fast 50-year simulation on mid-range phones!
+    final doFullCatalog = state.calendar.current.isEndOfWeek;
+    for (final plat in state.platforms) {
+      if (!plat.active) continue;
+      if (plat.crackdownGraceDays > 0) {
+        plat.crackdownGraceDays--;
+        if (plat.crackdownGraceDays == 0) plat.sharingCrackdownActive = false;
+      }
+
+      if (!doFullCatalog) {
+        // Gentle freshness decay daily
+        plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness - 0.0016, 0.12, 1.0);
+        continue;
+      }
+
+      final catalog = RightsSystem.activeCatalogForPlatform(state, plat.id);
+      if (catalog.isEmpty) continue;
+
+      final activeUsersM = plat.totalPaidSubscribersM + plat.totalFreeUsersM * 0.65;
+      final dau = SimMath.round4(activeUsersM * (0.42 + plat.satisfaction * 0.24));
+      plat.currentDauM = dau;
+
+      final totalAttentionScore = catalog.fold(
+        0.0,
+        (s, t) => s + _titleAttentionWeight(t, state.calendar.dayIndex),
+      );
+      if (totalAttentionScore <= 0.001) continue;
+
+      final weeklyPoolViewsM = dau * 1.45 * 7.0 * (dayWeight / 0.143);
+      for (final t in catalog) {
+        final share = _titleAttentionWeight(t, state.calendar.dayIndex) / totalAttentionScore;
+        final views = SimMath.round4(weeklyPoolViewsM * share);
+        t.dailyViewsM = SimMath.round4(views / 7.0);
+        t.weeklyViewsM = SimMath.round4(t.weeklyViewsM + views);
+        t.monthlyViewsM = SimMath.round4(t.monthlyViewsM + views);
+        t.yearlyViewsM = SimMath.round4(t.yearlyViewsM + views);
+        t.totalViewsM = SimMath.round4(t.totalViewsM + views);
+        final wh = SimMath.round4(views * t.runtimeHours * t.completionRate);
+        t.totalWatchHoursM = SimMath.round4(t.totalWatchHoursM + wh);
+        t.trendingScore = SimMath.round2(t.trendingScore * 0.70 + views * 0.9);
+        if (t.dailyViewsM > t.everPremierePeakM) t.everPremierePeakM = t.dailyViewsM;
+      }
+
+      plat.catalogFreshness = SimMath.clamp(plat.catalogFreshness - 0.0016, 0.12, 1.0);
+    }
+  }
+
+  /// Monthly billing, cohort acquisition/churn, ad impressions, ARPU, CAC, LTV, and P&L.
+  static void tickMonthly(WorldState state) {
+    final activePlatforms = state.platforms.where((p) => p.active).toList();
+    if (activePlatforms.isEmpty) return;
+
+    final monthLabel = '${state.calendar.current.monthName} ${state.calendar.year}';
+    final day = state.calendar.dayIndex;
+
+    // Precompute average catalog appeal per platform
+    final appeals = <int, double>{};
+    final origStrengths = <int, double>{};
+    for (final p in activePlatforms) {
+      final cat = RightsSystem.activeCatalogForPlatform(state, p.id);
+      if (cat.isEmpty) {
+        appeals[p.id] = 15.0;
+        origStrengths[p.id] = 10.0;
+      } else {
+        final avgQ = cat.fold(0.0, (s, t) => s + t.quality) / cat.length;
+        final sizeFactor = (cat.length / 22.0).clamp(0.25, 1.25);
+        appeals[p.id] = SimMath.clamp(avgQ * sizeFactor * (0.65 + p.catalogFreshness * 0.35), 10, 98);
+        final origs = cat.where((t) => t.isOriginal).toList();
+        origStrengths[p.id] = origs.isEmpty
+            ? 12.0
+            : SimMath.clamp(
+                (origs.fold(0.0, (s, t) => s + t.quality) / origs.length) *
+                    (origs.length / 8.0).clamp(0.35, 1.15),
+                12,
+                99,
+              );
+      }
+    }
+
+    for (final p in activePlatforms) {
+      final comp = state.companyById(p.ownerCompanyId);
+      if (comp == null || !comp.isActive) continue;
+
+      final hasFast = p.plans.any((pl) => pl.active && pl.type == SubscriptionPlanType.fast);
+      final hasAvod = p.plans.any((pl) => pl.active && pl.type == SubscriptionPlanType.adSupported);
+      final avgAdLoad = p.plans.where((pl) => pl.active && pl.type.hasAds).isEmpty
+          ? 0.0
+          : p.plans.where((pl) => pl.active && pl.type.hasAds).fold(0.0, (s, pl) => s + pl.adLoadMinutesPerHour) /
+              p.plans.where((pl) => pl.active && pl.type.hasAds).length;
+
+      final activeMarkets = p.territories.values.where((t) => t.launched).toList();
+      final totalLaunchedCount = activeMarkets.isEmpty ? 1 : activeMarkets.length;
+      final baseUsdPrice = p.weightedAvgPaidPriceUsd <= 0 ? 9.99 : p.weightedAvgPaidPriceUsd;
+
+      var totalSubRevM = 0.0;
+      var totalAdRevM = 0.0;
+      var totalAdImpM = 0.0;
+      var totalWatchHrsM = 0.0;
+      var totalGrossAddsM = 0.0;
+      var totalNetAddsM = 0.0;
+      var churnWeightedSum = 0.0;
+      var compWeightedSum = 0.0;
+      var totalSubsPrev = 0.0;
+      var totalAddressableM = 0.0;
+      final reasons = <String>{};
+
+      final boostEach = p.pendingSubscribersBoostM / totalLaunchedCount;
+      p.pendingSubscribersBoostM = 0.0;
+
+      for (final t in activeMarkets) {
+        final mDef = MarketsData.byId(t.marketId);
+        totalAddressableM += mDef.addressableOttHouseholdsM;
+        final rivalPaidSum = activePlatforms
+            .where((o) => o.id != p.id)
+            .fold(0.0, (s, o) => s + (o.territories[t.marketId]?.paidSubscribersM ?? 0.0));
+        final rivalFreeSum = activePlatforms
+            .where((o) => o.id != p.id)
+            .fold(0.0, (s, o) => s + (o.territories[t.marketId]?.freeUsersM ?? 0.0));
+        final rivalsHere = activePlatforms.where((o) => o.id != p.id).toList();
+        final rivalAvgAppeal = rivalsHere.isEmpty
+            ? 45.0
+            : rivalsHere.fold(0.0, (s, o) => s + (appeals[o.id] ?? 45.0)) / rivalsHere.length;
+        final rivalAvgPrice = rivalsHere.isEmpty
+            ? 9.99
+            : rivalsHere.fold(0.0, (s, o) => s + (o.weightedAvgPaidPriceUsd * (o.territories[t.marketId]?.priceIndex ?? 1.0))) /
+                rivalsHere.length;
+
+        final effPrice = SimMath.round2(baseUsdPrice * t.priceIndex);
+        final res = OttRules.computeMonthlyMarket(OttMarketTickInput(
+          addressableHouseholdsM: mDef.addressableOttHouseholdsM,
+          currentPaidSubsM: t.paidSubscribersM,
+          currentFreeUsersM: t.freeUsersM,
+          totalRivalPaidSubsM: rivalPaidSum,
+          totalRivalFreeUsersM: rivalFreeSum,
+          catalogAppeal: appeals[p.id] ?? 30.0,
+          originalsStrength: origStrengths[p.id] ?? 20.0,
+          catalogFreshness: p.catalogFreshness,
+          effectivePriceUsd: effPrice,
+          affordabilityIndex: mDef.affordabilityIndex,
+          hasFreeAdTier: hasFast,
+          hasAdSupportedPaidTier: hasAvod,
+          avgAdLoadMinPerHr: avgAdLoad,
+          adCpmUsd: mDef.adCpmUsd,
+          marketingBudgetM: t.marketingBudgetMonthlyM + p.monthlyMarketingBudgetM / totalLaunchedCount,
+          localizationScore: t.localizationScore,
+          satisfaction: p.satisfaction,
+          reliability: p.reliability,
+          techLevel: p.techLevel,
+          rivalAvgAppeal: rivalAvgAppeal,
+          rivalAvgPriceUsd: rivalAvgPrice,
+          crackdownActive: p.sharingCrackdownActive,
+          householdSharingRate: p.householdSharingRate,
+          eventSubBoostM: boostEach,
+        ));
+
+        totalSubsPrev += t.paidSubscribersM;
+        t.paidSubscribersM = res.nextPaidSubsM;
+        t.freeUsersM = res.nextFreeUsersM;
+        t.monthlyGrossAddsM = res.grossAddsM;
+        t.monthlyReturningM = res.returningAddsM;
+        t.monthlyChurnM = res.churnedM;
+        t.monthlyUpgradesM = res.upgradesM;
+        t.monthlyDowngradesM = res.downgradesM;
+        t.marketShare = res.marketShare;
+        t.monthlyWatchHoursM = res.watchHoursM;
+        t.monthlyAdRevenueM = res.adRevenueM;
+        t.monthlySubRevenueM = res.subRevenueM;
+
+        totalSubRevM += res.subRevenueM;
+        totalAdRevM += res.adRevenueM;
+        totalAdImpM += res.adImpressionsM;
+        totalWatchHrsM += res.watchHoursM;
+        totalGrossAddsM += res.grossAddsM;
+        totalNetAddsM += t.monthlyNetAddsM;
+        churnWeightedSum += res.churnRateMonthly * res.nextPaidSubsM;
+        compWeightedSum += res.completionRate * (res.nextPaidSubsM + 0.01);
+        reasons.addAll(res.drivers.take(2));
+      }
+
+      // Sync plan-level subscriber distribution proportionally
+      final newTotalPaid = p.totalPaidSubscribersM;
+      final activePaidPlans = p.plans.where((pl) => pl.active && !pl.type.isFree && !pl.type.isTransactional).toList();
+      if (activePaidPlans.isNotEmpty) {
+        final weights = activePaidPlans.map((pl) {
+          return switch (pl.type) {
+            SubscriptionPlanType.adSupported => 0.30,
+            SubscriptionPlanType.standard => 0.34,
+            SubscriptionPlanType.mobileOnly => 0.14,
+            SubscriptionPlanType.premium => 0.14,
+            SubscriptionPlanType.annual => 0.08,
+            _ => 0.10,
+          };
+        }).toList();
+        final wSum = weights.fold(0.0, (s, w) => s + w);
+        for (var i = 0; i < activePaidPlans.length; i++) {
+          activePaidPlans[i].subscribersM = SimMath.round4(newTotalPaid * (weights[i] / wSum));
+        }
+      }
+
+      // Realistic streaming P&L (target ~14–24% operating margin at scale, NOT 95%!)
+      final grossRevM = totalSubRevM + totalAdRevM;
+      final bandwidthCostM = SimMath.round2(totalWatchHrsM * 0.018 * p.maxQuality.bandwidthMult);
+      final billingAndSupportM = SimMath.round2(
+        totalSubRevM * 0.08 + newTotalPaid * 1.15 + p.totalFreeUsersM * 0.16,
+      );
+      final contentReplenishM = SimMath.round2(grossRevM * 0.44);
+      final techCostM = SimMath.round2(p.monthlyTechInvestmentM + newTotalPaid * 0.22);
+      final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + grossRevM * 0.07);
+      final opsCostM = SimMath.round2(0.85 + billingAndSupportM);
+
+      final mKey = '${p.id}_d$day';
+      if (totalSubRevM > 0) {
+        comp.ledger.earn(TxCategory.ottSubscriptions, totalSubRevM, idempotencyKey: 'ott_sub_$mKey');
+      }
+      if (totalAdRevM > 0) {
+        comp.ledger.earn(TxCategory.ottAds, totalAdRevM, idempotencyKey: 'ott_ad_$mKey');
+      }
+      comp.ledger.spend(TxCategory.ottBandwidth, bandwidthCostM, idempotencyKey: 'ott_bw_$mKey');
+      comp.ledger.spend(TxCategory.ottContentLicenseIn, contentReplenishM, idempotencyKey: 'ott_cr_$mKey');
+      comp.ledger.spend(TxCategory.ottTech, techCostM, idempotencyKey: 'ott_tech_$mKey');
+      comp.ledger.spend(TxCategory.ottMarketing, mktCostM, idempotencyKey: 'ott_mkt_$mKey');
+      comp.ledger.spend(TxCategory.ottOperations, opsCostM, idempotencyKey: 'ott_ops_$mKey');
+
+      final totalRevM = grossRevM;
+      final totalExpM = bandwidthCostM + contentReplenishM + techCostM + mktCostM + opsCostM;
+      final opProfitM = SimMath.round2(totalRevM - totalExpM);
+
+      p.currentSubRevenueMonthlyM = SimMath.round2(totalSubRevM);
+      p.currentAdRevenueMonthlyM = SimMath.round2(totalAdRevM);
+      p.currentAdImpressionsMonthlyM = SimMath.round2(totalAdImpM);
+      p.currentWatchHoursMonthlyM = SimMath.round2(totalWatchHrsM);
+      p.currentChurnRateMonthly = newTotalPaid > 0 ? SimMath.round4(churnWeightedSum / newTotalPaid) : 0.055;
+      p.currentCompletionRate = SimMath.round4(compWeightedSum / (newTotalPaid + 0.01 * totalLaunchedCount));
+      final totalUsersM = newTotalPaid + p.totalFreeUsersM;
+      p.currentArpuUsd = totalUsersM > 0 ? SimMath.round2(totalRevM / totalUsersM) : 0.0;
+      p.currentCacUsd = OttRules.cacUsd(mktCostM, totalGrossAddsM);
+      p.currentLtvUsd = OttRules.ltvUsd(p.currentArpuUsd, p.currentChurnRateMonthly);
+      p.currentMauM = SimMath.round2((newTotalPaid + p.totalFreeUsersM) * 0.88);
+      p.currentOperatingProfitMonthlyM = opProfitM;
+      p.currentCashBurnMonthlyM = opProfitM < 0 ? opProfitM.abs() : 0.0;
+      p.globalMarketShare = totalAddressableM > 0 ? SimMath.round4(newTotalPaid / totalAddressableM) : 0.0;
+      p.currentContentRoi = totalExpM > 0 ? SimMath.round2(totalRevM / totalExpM) : 1.0;
+      comp.marketShareOtt = p.globalMarketShare;
+
+      final explanationList = reasons.take(3).toList();
+      p.latestExplanations
+        ..clear()
+        ..addAll(explanationList);
+
+      p.monthlyHistory.add(OttMonthlySnapshot(
+        monthLabel: monthLabel,
+        endDay: day,
+        totalSubscribersM: p.totalSubscribersM,
+        paidSubscribersM: newTotalPaid,
+        mauM: p.currentMauM,
+        dauM: p.currentDauM,
+        grossAddsM: SimMath.round4(totalGrossAddsM),
+        netAddsM: SimMath.round4(totalNetAddsM),
+        churnRateMonthly: p.currentChurnRateMonthly,
+        arpuUsd: p.currentArpuUsd,
+        cacUsd: p.currentCacUsd,
+        ltvUsd: p.currentLtvUsd,
+        watchHoursM: p.currentWatchHoursMonthlyM,
+        completionRate: p.currentCompletionRate,
+        adImpressionsM: p.currentAdImpressionsMonthlyM,
+        adRevenueM: p.currentAdRevenueMonthlyM,
+        subRevenueM: p.currentSubRevenueMonthlyM,
+        operatingProfitM: opProfitM,
+        cashBurnM: p.currentCashBurnMonthlyM,
+        globalMarketShare: p.globalMarketShare,
+        contentRoi: p.currentContentRoi,
+        reasons: explanationList,
+      ));
+      if (p.monthlyHistory.length > 36) p.monthlyHistory.removeAt(0);
+
+      // Satisfaction drifts smoothly with freshness & reliability
+      final satTarget = SimMath.clamp(
+        0.48 + (appeals[p.id] ?? 40) / 220.0 + (p.reliability - 0.90) * 1.4 - (p.sharingCrackdownActive ? 0.08 : 0.0),
+        0.25,
+        0.96,
+      );
+      p.satisfaction = SimMath.round4(p.satisfaction + (satTarget - p.satisfaction) * 0.15);
+
+      // Suppress unused local
+      if (totalSubsPrev < -1) continue;
+    }
+  }
+
+  static double _titleAttentionWeight(dynamic t, int today) {
+    final ageDays = (today - (t.releaseDay as int)).clamp(0, 3650);
+    final recency = ageDays < 14
+        ? 3.2
+        : (ageDays < 45 ? 1.9 : (ageDays < 180 ? 1.0 : 0.45));
+    return ((t.audienceDemand as double) * 0.7 + (t.quality as double) * 0.3) * recency;
+  }
+}

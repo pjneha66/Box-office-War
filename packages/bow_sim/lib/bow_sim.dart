@@ -1,0 +1,58 @@
+/// Public API barrel for the pure Dart Box Office War v50 simulation engine.
+/// Zero Flutter imports — safe for CLI tools, Dart VM tests, isolates, and Flutter UI.
+library bow_sim;
+
+// Core
+export 'src/core/calendar.dart';
+export 'src/core/ids.dart';
+export 'src/core/ledger.dart';
+export 'src/core/math_utils.dart';
+export 'src/core/result.dart';
+export 'src/core/rng.dart';
+
+// Data
+export 'src/data/content_data.dart';
+export 'src/data/markets_data.dart';
+export 'src/data/name_pools.dart';
+export 'src/data/world_seed.dart';
+
+// Models
+export 'src/models/company.dart';
+export 'src/models/enums.dart';
+export 'src/models/events_awards.dart';
+export 'src/models/finance.dart';
+export 'src/models/franchise.dart';
+export 'src/models/movie.dart';
+export 'src/models/ott.dart';
+export 'src/models/rights.dart';
+export 'src/models/series.dart';
+export 'src/models/talent.dart';
+export 'src/models/world_state.dart';
+
+// Pure rule modules
+export 'src/systems/rules_box_office.dart';
+export 'src/systems/rules_finance.dart';
+export 'src/systems/rules_ott.dart';
+
+// Simulation systems
+export 'src/systems/box_office_system.dart';
+export 'src/systems/charts_system.dart';
+export 'src/systems/finance_system.dart';
+export 'src/systems/franchise_system.dart';
+export 'src/systems/ma_system.dart';
+export 'src/systems/marketing_system.dart';
+export 'src/systems/movie_system.dart';
+export 'src/systems/ott_system.dart';
+export 'src/systems/rights_system.dart';
+export 'src/systems/rival_ai_system.dart';
+export 'src/systems/series_system.dart';
+export 'src/systems/talent_events_awards_system.dart';
+export 'src/systems/windows_synergy_system.dart';
+export 'src/systems/world_factory.dart';
+export 'src/systems/world_simulation.dart';
+
+// Persistence & Migrations
+export 'src/persistence/save_migrations.dart';
+export 'src/persistence/save_repository.dart';
+export 'src/persistence/save_schema.dart';
+export 'src/persistence/save_validator.dart';

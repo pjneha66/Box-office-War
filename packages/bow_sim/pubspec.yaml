@@ -1,0 +1,10 @@
+name: bow_sim
+description: Pure Dart simulation engine for Box Office War v50 (Movie Studio & OTT Business Simulator). Zero Flutter dependencies, fully offline, deterministic seeded RNG.
+version: 50.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.5.0
+
+# Zero external runtime dependencies: fast cold launch, fully offline,
+# runs natively on Dart VM, Android AOT, and CI without network access.

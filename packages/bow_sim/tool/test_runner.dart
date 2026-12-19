@@ -1,0 +1,527 @@
+/// Zero-dependency automated test suite for `packages/bow_sim`.
+/// Covers every required business system, accounting invariant, save migration,
+/// rival AI, M&A, and 25–50 simulated year economic stability runs.
+///
+/// Run: `dart run tool/test_runner.dart`
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'package:bow_sim/bow_sim.dart';
+
+int _passed = 0;
+int _failed = 0;
+
+void _expect(bool condition, String label) {
+  if (!condition) {
+    throw StateError('Assertion failed: $label');
+  }
+}
+
+void _expectClose(double a, double b, double eps, String label) {
+  if ((a - b).abs() > eps) {
+    throw StateError('Expected $a ≈ $b (±$eps) — $label');
+  }
+}
+
+Future<void> _test(String name, Future<void> Function() body) async {
+  try {
+    await body();
+    _passed++;
+    stdout.writeln('PASS  $name');
+  } catch (e, st) {
+    _failed++;
+    stdout.writeln('FAIL  $name\n  $e\n  ${st.toString().split('\n').take(3).join('\n  ')}');
+  }
+}
+
+void _assertWorldClean(WorldState state, String context) {
+  final issues = SaveValidator.validate(state);
+  final errors = issues.where((i) => i.severity == 'error').toList();
+  if (errors.isNotEmpty) {
+    throw StateError('$context validation errors: ${errors.join('; ')}');
+  }
+}
+
+Future<void> main() async {
+  stdout.writeln('=== Box Office War v50 (bow_sim) Test Suite ===');
+
+  // 1. Seeded RNG & Calendar determinism
+  await _test('SeededRng deterministic & persistable across JSON round-trip', () async {
+    final r1 = SeededRng.fromSeedString('ALPHA-42');
+    final r2 = SeededRng.fromSeedString('ALPHA-42');
+    for (var i = 0; i < 10; i++) {
+      _expect(r1.nextUint32() == r2.nextUint32(), 'PRNG step $i matches');
+    }
+    final saved = r1.toJson();
+    final restored = SeededRng.fromJson(saved);
+    _expect(r1.nextDouble() == restored.nextDouble(), 'restored PRNG matches');
+  });
+
+  await _test('Single-day stepping matches multi-week fast-forward identically', () async {
+    final w1 = WorldFactory.createWorld(companyName: 'DetA', seed: 'SAME-SEED');
+    final w2 = WorldFactory.createWorld(companyName: 'DetA', seed: 'SAME-SEED');
+    final s1 = WorldSimulation(w1);
+    final s2 = WorldSimulation(w2);
+    for (var d = 0; d < 28; d++) {
+      s1.advanceDay();
+    }
+    s2.advanceDays(28, respectAutoPause: false);
+    _expect(w1.calendar.dayIndex == w2.calendar.dayIndex, 'same dayIndex');
+    _expectClose(w1.playerCompany.cashM, w2.playerCompany.cashM, 0.0001, 'same cash');
+    _expect(w1.rng.state == w2.rng.state, 'same PRNG state');
+    _expect(w1.ids.nextValue == w2.ids.nextValue, 'same ID counter');
+  });
+
+  // 2. Central Ledger & Idempotency
+  await _test('Ledger enforces idempotency and excludes financing from operating net', () async {
+    final led = CompanyLedger(initialCash: 100);
+    _expect(led.earn(TxCategory.theatricalDomestic, 25, idempotencyKey: 'k1'), 'first earn');
+    _expect(!led.earn(TxCategory.theatricalDomestic, 25, idempotencyKey: 'k1'), 'duplicate blocked');
+    _expect(led.duplicateBlockedCount == 1, 'dup counter incremented');
+    _expect(led.earn(TxCategory.loanProceeds, 50), 'loan inflow');
+    _expect(led.spend(TxCategory.production, 10), 'prod spend');
+    _expect(!led.earn(TxCategory.theatricalDomestic, double.nan), 'NaN rejected');
+    _expect(!led.spend(TxCategory.marketing, -5), 'negative spend rejected');
+    _expectClose(led.cash, 165.0, 0.01, 'cash = 100 + 25 + 50 - 10');
+    _expectClose(led.currentWeekOperatingNet, 15.0, 0.01, 'operating net excludes \$50M loan');
+  });
+
+  await _test('Loan interest is paid in cash and NOT added onto principal', () async {
+    final w = WorldFactory.createWorld(companyName: 'DebtCo', origin: CareerOrigin.establishedStudio, seed: 'DEBT1');
+    final startLoan = w.playerCompany.totalLoansM;
+    _expect(startLoan > 0, 'starts with debt');
+    final sim = WorldSimulation(w);
+    sim.advanceDays(14, respectAutoPause: false);
+    _expect(w.playerCompany.totalLoansM <= startLoan + 0.01, 'principal never grew from interest');
+  });
+
+  // 3. Movie Production Lifecycle, Marketing Diminishing Returns & Capacity-Constrained Box Office
+  await _test('Movie lifecycle: greenlight -> shoot -> post -> release -> run -> close', () async {
+    final w = WorldFactory.createWorld(companyName: 'CineTest', origin: CareerOrigin.establishedStudio, seed: 'MOV1');
+    final sim = WorldSimulation(w);
+    final dir = w.talent.firstWhere((t) => t.role == TalentRole.director);
+    final lead = w.talent.firstWhere((t) => t.role == TalentRole.leadActor);
+    final res = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: MovieCreationSpec(
+        title: 'Starlight Horizon',
+        genreId: 'scifi',
+        scale: MovieScale.mid,
+        budgetM: 42,
+        scriptQuality: 80,
+        crewIds: {'director': dir.id},
+        leadCastIds: [lead.id],
+        locationId: 'atlanta',
+        cameraFormatId: 'large_format_65',
+        plfEnabled: true,
+        targetMarkets: const ['us_ca', 'uk', 'india', 'europe'],
+      ),
+    );
+    _expect(res.ok && res.value != null, 'greenlight succeeded: ${res.error}');
+    final m = res.value!;
+    var guard = 0;
+    while (m.phase != ProductionPhase.ready && guard < 240) {
+      sim.advanceDay();
+      guard++;
+    }
+    _expect(m.phase == ProductionPhase.ready, 'movie reached ready state');
+    _expect(m.qualityOverall > 0, 'quality computed');
+
+    // Marketing diminishing returns
+    final t1 = MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'trailer');
+    final aware1 = m.marketing.awareness;
+    final t2 = MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'trailer');
+    final gain2 = m.marketing.awareness - aware1;
+    _expect(t1.ok && t2.ok, 'two trailer pushes allowed');
+    _expect(gain2 < aware1, 'diminishing returns verified');
+
+    // Schedule & run theatrical window
+    final friday = w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 7);
+    final sch = BoxOfficeSystem.scheduleRelease(
+      w,
+      movieId: m.id,
+      releaseDay: friday,
+      strategy: ReleaseStrategy.wide,
+      theatricalWindowDays: 45,
+      targetMarkets: const ['us_ca', 'uk', 'india', 'europe'],
+      plfEnabled: true,
+    );
+    _expect(sch.ok, 'scheduled cleanly');
+    sim.advanceDays(90, respectAutoPause: false);
+
+    _expect(m.worldwideGrossM > 0, 'earned real WW gross');
+    _expect(m.studioRentalsTotalM > 0 && m.studioRentalsTotalM < m.worldwideGrossM,
+        'studio rentals strictly less than gross box office');
+    _expect(m.exhibitionIncomeM > 0, 'exhibitors kept their share');
+    _expect(m.dailyHistory.every((p) => p.occupancy >= 0 && p.occupancy <= 0.98),
+        'seat capacity cap respected');
+    _assertWorldClean(w, 'MovieLifecycle');
+  });
+
+  await _test('Presales keep international box office intact while withholding studio rental', () async {
+    final w = WorldFactory.createWorld(companyName: 'PreCo', origin: CareerOrigin.establishedStudio, seed: 'PRE1');
+    final sim = WorldSimulation(w);
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(
+        title: 'Global Test',
+        genreId: 'action',
+        scale: MovieScale.indie,
+        budgetM: 12,
+        targetMarkets: ['us_ca', 'uk', 'india'],
+      ),
+    ).value!;
+    while (m.phase != ProductionPhase.ready) {
+      sim.advanceDay();
+    }
+    BoxOfficeSystem.scheduleRelease(
+      w,
+      movieId: m.id,
+      releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 3),
+      strategy: ReleaseStrategy.wide,
+      theatricalWindowDays: 45,
+      targetMarkets: const ['us_ca', 'uk', 'india'],
+      sellIntlPresales: true,
+    );
+    _expect(m.presalesReceivedM > 0, 'presales cash banked');
+    sim.advanceDays(45, respectAutoPause: false);
+    _expect(m.intlGrossM > 0, 'intl gross NOT wiped out by presales');
+    _expect(m.marketRuns['uk']!.studioRevenueM == 0, 'presold intl market pays buyer not studio');
+  });
+
+  // 4. OTT Subscription Growth, Churn, Tiers, Ads, Finite Market Cap
+  await _test('OTT finite-market subscriber simulation, ads, tiers, churn & explanations', () async {
+    final w = WorldFactory.createWorld(companyName: 'StreamCo', origin: CareerOrigin.establishedStreamer, seed: 'OTT1');
+    final p = w.playerPrimaryPlatform!;
+    OttSystem.configurePlan(w, platformId: p.id, planType: SubscriptionPlanType.fast, active: true, monthlyPriceUsd: 0, adLoadMinutesPerHour: 6);
+    OttSystem.configurePlan(w, platformId: p.id, planType: SubscriptionPlanType.standard, active: true, monthlyPriceUsd: 11.99);
+    final sim = WorldSimulation(w);
+    sim.advanceDays(120, respectAutoPause: false);
+
+    _expect(p.monthlyHistory.length >= 3, 'monthly OTT snapshots recorded');
+    _expect(p.currentSubRevenueMonthlyM > 0, 'subscription revenue positive');
+    _expect(p.currentAdRevenueMonthlyM > 0, 'AVOD/FAST ad revenue computed from real impressions');
+    _expect(p.currentChurnRateMonthly > 0 && p.currentChurnRateMonthly < 0.25, 'realistic monthly churn');
+    _expect(p.currentLtvUsd > 0 && p.currentArpuUsd > 0, 'LTV and ARPU tracked');
+    _expect(p.latestExplanations.isNotEmpty, 'causal explanations generated');
+    _assertWorldClean(w, 'OTT');
+  });
+
+  // 5. Rights Conflicts, Expiry Removal & Competitive Auctions
+  await _test('Rights enforce exclusivity conflicts and remove expired titles automatically', () async {
+    final w = WorldFactory.createWorld(companyName: 'RightsCo', origin: CareerOrigin.conglomerate, seed: 'RGTS1');
+    final title = ContentTitle(
+      id: w.ids.next(),
+      title: 'Unique Exclusive Feature',
+      contentType: ContentType.movie,
+      ownerCompanyId: 'apex_pictures',
+      productionCompanyId: 'apex_pictures',
+      releaseDay: 1,
+      genreId: 'drama',
+      language: 'English',
+      availableTerritories: const ['ALL'],
+      quality: 84,
+      audienceDemand: 80,
+      catalogValueM: 24,
+    );
+    w.registerTitle(title);
+    final p1 = w.playerPrimaryPlatform!;
+    final p2 = w.platforms.firstWhere((p) => p.id != p1.id);
+
+    final okGrant = RightsSystem.executeLicense(
+      state: w,
+      titleId: title.id,
+      licenseePlatformId: p1.id,
+      scope: RightsScope.exclusiveWorldwide,
+      territories: const ['ALL'],
+      durationDays: 20,
+      feeUpfrontM: 12,
+    );
+    _expect(okGrant.ok, 'initial exclusive grant succeeded');
+
+    final conflictGrant = RightsSystem.executeLicense(
+      state: w,
+      titleId: title.id,
+      licenseePlatformId: p2.id,
+      scope: RightsScope.nonExclusive,
+      territories: const ['us_ca'],
+      durationDays: 10,
+      feeUpfrontM: 4,
+    );
+    _expect(!conflictGrant.ok, 'overlapping license blocked by exclusivity guard');
+
+    // Advance past expiry (20 days) -> auto removed!
+    WorldSimulation(w).advanceDays(25, respectAutoPause: false);
+    _expect(!okGrant.value!.active, 'expired contract deactivated');
+    final afterExpiry = RightsSystem.executeLicense(
+      state: w,
+      titleId: title.id,
+      licenseePlatformId: p2.id,
+      scope: RightsScope.regional,
+      territories: const ['europe'],
+      durationDays: 90,
+      feeUpfrontM: 6,
+    );
+    _expect(afterExpiry.ok, 're-licensing allowed after expiry');
+  });
+
+  await _test('Rights Auction draws real AI rival bids and transfers upon resolution', () async {
+    final w = WorldFactory.createWorld(companyName: 'AucCo', origin: CareerOrigin.establishedStudio, seed: 'AUC1');
+    final t = w.titles.firstWhere((x) => x.ownerCompanyId == w.playerCompanyId);
+    final res = RightsSystem.openAuction(
+      w,
+      titleId: t.id,
+      scope: RightsScope.firstWindow,
+      territories: const ['ALL'],
+      durationDays: 365,
+    );
+    _expect(res.ok, 'auction opened');
+    final auc = res.value!;
+    _expect(auc.bids.isNotEmpty, 'rival streamers bid competitively');
+    final cashBefore = w.playerCompany.cashM;
+    final settled = RightsSystem.resolveAuction(w, auc.id);
+    _expect(settled.ok, 'auction settled');
+    _expect(w.playerCompany.cashM > cashBefore, 'seller received auction fee');
+  });
+
+  // 6. Series Production, Episode Drop-offs, Renewals & Spin-offs
+  await _test('Series tracks episodes, drop-offs, renewal, cancellation & movie spin-off', () async {
+    final w = WorldFactory.createWorld(companyName: 'TVCo', origin: CareerOrigin.conglomerate, seed: 'SER1');
+    final sr = w.talent.firstWhere((t) => t.role == TalentRole.showrunner);
+    final sRes = SeriesSystem.greenlightSeries(
+      w,
+      companyId: w.playerCompanyId,
+      title: 'Monsoon Heirs',
+      genreId: 'thriller',
+      format: SeriesFormat.multiSeason,
+      episodeCount: 6,
+      budgetPerEpisodeM: 3.0,
+      releaseStrategy: SeriesReleaseStrategy.weekly,
+      showrunnerId: sr.id,
+      targetPlatformId: w.playerPrimaryPlatform!.id,
+    );
+    _expect(sRes.ok, 'series ordered');
+    final s = sRes.value!;
+    final sim = WorldSimulation(w);
+    sim.advanceDays(110, respectAutoPause: false);
+    final sn1 = s.seasons.first;
+    _expect(sn1.allEpisodesAired, 'all 6 episodes aired');
+    _expect(sn1.episodes.first.viewsM >= sn1.episodes.last.viewsM * 0.5, 'episode drop-off tracked');
+    _expect(sn1.renewalDemand > 0 && sn1.completionRate > 0, 'renewal & completion calculated');
+
+    final renew = SeriesSystem.renewSeries(w, s.id);
+    _expect(renew.ok && s.seasons.length == 2, 'renewed for season 2');
+
+    final spin = WindowsSynergySystem.greenlightSeriesSpinoff(
+      w,
+      seriesId: s.id,
+      movieTitle: 'Monsoon Heirs: The Movie',
+      scale: MovieScale.mid,
+      budgetM: 35,
+    );
+    _expect(spin.ok && spin.value!.parentContentId == s.id, 'series spin-off movie greenlit');
+  });
+
+  // 7. Connected Movie ↔ OTT Pay-1 Single Payout (NO double Pay-1 bug!)
+  await _test('Pay-1 executes exactly once (no v48.4 double payout bug)', () async {
+    final w = WorldFactory.createWorld(companyName: 'PayCo', origin: CareerOrigin.conglomerate, seed: 'PAY1');
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Single Window', genreId: 'thriller', scale: MovieScale.indie, budgetM: 10),
+    ).value!;
+    final sim = WorldSimulation(w);
+    while (m.phase != ProductionPhase.ready) {
+      sim.advanceDay();
+    }
+    BoxOfficeSystem.scheduleRelease(
+      w,
+      movieId: m.id,
+      releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 2),
+      strategy: ReleaseStrategy.theatricalExclusive,
+      theatricalWindowDays: 45,
+      targetMarkets: const ['us_ca', 'uk'],
+    );
+    sim.advanceDays(160, respectAutoPause: false);
+    // Player chooses explicitly between immediate Pay-1 cash OR exclusive retention.
+    final firstTry = WindowsSynergySystem.sellPay1Rights(w, movieId: m.id);
+    _expect(firstTry.ok && m.pay1Paid, 'first Pay-1 sale settled cleanly');
+    final secondTry = WindowsSynergySystem.sellPay1Rights(w, movieId: m.id);
+    _expect(!secondTry.ok, 'second Pay-1 sale rejected (no double payout)');
+    final retainTry = WindowsSynergySystem.retainMovieOnOwnStreamer(
+      w,
+      movieId: m.id,
+      platformId: w.playerPrimaryPlatform!.id,
+    );
+    _expect(!retainTry.ok, 'cannot also retain after Pay-1 sold');
+  });
+
+  // 8. M&A preserves third-party licensing contracts
+  await _test('M&A transfers catalog & debt while honoring existing third-party licenses', () async {
+    final w = WorldFactory.createWorld(companyName: 'MegaCorp', origin: CareerOrigin.sandbox, seed: 'MA1');
+    final target = w.companyById('lantern_house')!;
+    final targetTitle = w.titles.firstWhere((t) => t.ownerCompanyId == target.id);
+    final thirdPartyPlat = w.platforms.firstWhere((p) => p.ownerCompanyId != w.playerCompanyId && p.ownerCompanyId != target.id);
+    final lic = RightsSystem.executeLicense(
+      state: w,
+      titleId: targetTitle.id,
+      licenseePlatformId: thirdPartyPlat.id,
+      scope: RightsScope.exclusiveWorldwide,
+      territories: const ['ALL'],
+      durationDays: 365,
+      feeUpfrontM: 8,
+    ).value!;
+    final targetDebtBefore = target.totalDebtM;
+    final playerDebtBefore = w.playerCompany.totalDebtM;
+    final res = MaSystem.acquireCompany(w, buyerCompanyId: w.playerCompanyId, targetCompanyId: target.id);
+    _expect(res.ok, 'acquisition completed');
+    _expect(targetTitle.ownerCompanyId == w.playerCompanyId, 'ownership transferred');
+    _expect(lic.active && lic.licenseePlatformId == thirdPartyPlat.id, 'pre-existing license honored!');
+    _expectClose(w.playerCompany.totalDebtM, playerDebtBefore + targetDebtBefore, 0.01, 'debt assumed');
+  });
+
+  // 9. Save Migrations: v50 checksum recovery, native-v49 (v:1), and web-v48.4 (v:15)
+  await _test('SaveEnvelope places "v" in first 24 bytes and recovers from corruption', () async {
+    final w = WorldFactory.createWorld(companyName: 'VaultStudio', origin: CareerOrigin.conglomerate, seed: 'SAV1');
+    final encoded = SaveEnvelope.encodeWorld(w);
+    _expect(encoded.substring(0, 24).contains('"v"'), 'NativeVault sees "v" in first 24 bytes');
+    final mem = InMemorySaveStorage();
+    final repo = SaveRepository(mem);
+    await repo.saveAutosave(w);
+    mem.corruptForTest(SaveRepository.autosaveKey, '{"v":50,"chk":"bad","payload":{}}');
+    final recovered = await repo.loadAutosave();
+    _expect(recovered != null, 'backup recovered automatically');
+    _expect(recovered!.state.playerCompany.name == 'VaultStudio', 'data intact after recovery');
+  });
+
+  await _test('Explicit migration from native-v49.0.0 (v:1) converts streamer asset to OTT platform', () async {
+    final v49Json = jsonEncode({
+      'v': 1,
+      'studioName': 'Legacy Native',
+      'week': 20,
+      'cash': 195.5,
+      'debt': 30.0,
+      'rep': 62,
+      'overhead': 1.1,
+      'difficulty': 'normal',
+      'seed': 'OLD49',
+      'assets': {'streamer': 2},
+      'films': [
+        {'id': 10, 'title': 'Old Hit', 'genre': 'action', 'scale': 'mid', 'budget': 40, 'quality': 78, 'dom': 95, 'intl': 120, 'studioRev': 90},
+      ],
+      'franchises': [{'name': 'Old Saga', 'genre': 'action', 'entries': 2, 'fatigue': 0.2, 'bestGross': 215}],
+    });
+    final report = SaveMigrations.loadOrMigrate(v49Json);
+    _expect(report.sourceEdition == 'native-v49', 'detected native v49');
+    _expect(report.state.playerPrimaryPlatform != null, 'streamer asset converted to live OTT platform');
+    _expect(report.state.movies.length == 1, 'film migrated');
+    _assertWorldClean(report.state, 'NativeV49Migration');
+  });
+
+  await _test('Explicit migration from web v48.4.0 (v:15) base64 export sanitizes NaN and re-indexes', () async {
+    final webJson = jsonEncode({
+      'v': 15,
+      'week': 12,
+      'difficulty': 'normal',
+      'seed': 'WEB48',
+      'studio': {'name': 'Old Web Pictures', 'cash': 160, 'debt': 20, 'rep': 55, 'overhead': 0.9},
+      'streamer': {'name': 'WebFlix', 'subs': 8.4},
+      'films': [
+        {'title': 'Classic Drama', 'genre': 'drama', 'scale': 'indie', 'budget': 12, 'quality': {'overall': 81, 'critic': 85, 'audience': 77}, 'dom': 34, 'intl': 20, 'studioRev': 25},
+      ],
+      'series': [{'title': 'Night Desk', 'genre': 'thriller', 'eps': 8, 'epCost': 2.5, 'quality': 74}],
+    });
+    final b64 = base64Url.encode(utf8.encode(webJson));
+    final report = SaveMigrations.loadOrMigrate(b64);
+    _expect(report.sourceEdition == 'web-v48.4', 'detected web v48.4');
+    _expectClose(report.state.playerPrimaryPlatform!.totalPaidSubscribersM, 8.4, 0.05, 'subs preserved');
+    _expect(report.state.series.length == 1, 'series migrated');
+    _assertWorldClean(report.state, 'WebV48Migration');
+  });
+
+  // 10. Long-horizon 25-year simulations: Movie-Only, OTT-Only, Combined!
+  for (final cfg in [
+    (label: '25yr Movie-Only (Established Studio)', origin: CareerOrigin.establishedStudio, years: 25),
+    (label: '25yr OTT-Only (Established Streamer)', origin: CareerOrigin.establishedStreamer, years: 25),
+    (label: '50yr Combined (Conglomerate Sandbox)', origin: CareerOrigin.sandbox, years: 50),
+  ]) {
+    await _test(cfg.label, () async {
+      final w = WorldFactory.createWorld(
+        companyName: cfg.label,
+        origin: cfg.origin,
+        seed: 'LONG-${cfg.origin.id}',
+      );
+      final sim = WorldSimulation(w);
+      final sw = Stopwatch()..start();
+      for (var y = 0; y < cfg.years; y++) {
+        // Play actively month-by-month (greenlight, market, release, settle Pay-1!)
+        for (var mo = 0; mo < 12; mo++) {
+          if (w.gameOver) break;
+          if (w.playerCompany.cashM > 45 && (mo == 0 || mo == 4 || mo == 8)) {
+            final leads = w.talent.where((t) => t.isAvailableOn(w.calendar.dayIndex) && t.role == TalentRole.leadActor).take(1).map((t) => t.id).toList();
+            final dirs = w.talent.where((t) => t.isAvailableOn(w.calendar.dayIndex) && t.role == TalentRole.director).take(1).toList();
+            MovieSystem.greenlightMovie(
+              w,
+              companyId: w.playerCompanyId,
+              spec: MovieCreationSpec(
+                title: 'Feature Y${y + 1}-M${mo + 1}',
+                genreId: ContentData.genres[(y + mo) % ContentData.genres.length].id,
+                scale: w.playerCompany.cashM > 180 ? MovieScale.mid : MovieScale.indie,
+                budgetM: w.playerCompany.cashM > 180 ? 38 : 11,
+                scriptQuality: 76,
+                crewIds: dirs.isEmpty ? const {} : {'director': dirs.first.id},
+                leadCastIds: leads,
+                targetMarkets: const ['us_ca', 'uk', 'india', 'europe', 'latam'],
+              ),
+            );
+          }
+          final ready = w.movies
+              .where((m) =>
+                  m.ownerCompanyId == w.playerCompanyId &&
+                  m.phase == ProductionPhase.ready &&
+                  m.plannedReleaseDay <= 0)
+              .toList();
+          for (final m in ready) {
+            MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'posters');
+            MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'trailer');
+            MarketingSystem.runCampaignAction(w, movieId: m.id, actionId: 'social_campaign');
+            BoxOfficeSystem.scheduleRelease(
+              w,
+              movieId: m.id,
+              releaseDay: w.calendar.nextFridayOnOrAfter(w.calendar.dayIndex + 5),
+              strategy: cfg.origin == CareerOrigin.establishedStreamer
+                  ? ReleaseStrategy.directToOtt
+                  : ReleaseStrategy.wide,
+              theatricalWindowDays: 45,
+              targetMarkets: const ['us_ca', 'uk', 'india', 'europe', 'latam'],
+            );
+          }
+          for (final m in w.movies.where((m) =>
+              m.ownerCompanyId == w.playerCompanyId &&
+              m.phase == ProductionPhase.released &&
+              !m.inTheaters &&
+              !m.pay1Paid)) {
+            WindowsSynergySystem.sellPay1Rights(w, movieId: m.id);
+          }
+          sim.advanceDays(30, respectAutoPause: false);
+        }
+        if (w.gameOver) break;
+        sim.advanceDays(5, respectAutoPause: false);
+      }
+      sw.stop();
+      _assertWorldClean(w, cfg.label);
+      _expect(!w.gameOver, '${cfg.label} survived all ${cfg.years} years without bankruptcy');
+      _expect(w.talent.where((t) => !t.retired).isNotEmpty, 'talent pool stayed alive via regeneration');
+      _expect(w.awardsHistory.isNotEmpty, 'awards resolved annually');
+      _expect(w.news.length <= 250, 'news history bounded');
+      _expect(w.movies.any((m) => m.ownerCompanyId != w.playerCompanyId), 'AI rivals produced movies autonomously');
+      stdout.writeln('      (${cfg.years}y simulated in ${sw.elapsedMilliseconds}ms · talent=${w.talent.length} · movies=${w.movies.length} · awards=${w.awardsHistory.length} · cash=${SimMath.formatMoney(w.playerCompany.cashM)})');
+    });
+  }
+
+  stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');
+  if (_failed > 0) exit(1);
+}

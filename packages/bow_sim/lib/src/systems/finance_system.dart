@@ -1,0 +1,341 @@
+/// Corporate finance engine: loans, bonds, equity/IPO, share buybacks,
+/// dividends, restructuring/bankruptcy, amortization, and unified forecasting.
+///
+/// Bugs fixed vs legacy editions:
+/// - Interest is PAID in cash via ledger — NEVER capitalized onto principal!
+/// - Negative cash automatically draws a short-term loan via `TxCategory.loanProceeds`.
+/// - Bonds & loans BOTH count toward totalDebt, credit rating, and insolvency.
+library;
+
+import '../core/ledger.dart';
+import '../core/math_utils.dart';
+import '../core/result.dart';
+import '../models/enums.dart';
+import '../models/finance.dart';
+import '../models/world_state.dart';
+import 'rules_finance.dart';
+
+class FinanceSystem {
+  FinanceSystem._();
+
+  static SimResult<LoanRecord> takeLoan(
+    WorldState state, {
+    required String companyId,
+    required double amountM,
+    int termYears = 5,
+  }) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.isActive) return const SimResult.failure('Company not active.');
+    final amt = SimMath.round2(amountM);
+    if (amt <= 0.5) return const SimResult.failure('Minimum loan is \$0.5M.');
+    if (comp.isPlayer && !state.sandboxMode && comp.totalDebtM + amt > comp.creditLimitM * 1.15) {
+      return SimResult.failure(
+          'Credit limit (${SimMath.formatMoney(comp.creditLimitM)}) exceeded.');
+    }
+    final apr = FinanceRules.borrowingApr(comp, state.economy.baseInterestRate);
+    final loan = LoanRecord(
+      id: state.ids.next(),
+      lenderName: 'Meridian Media Bank',
+      principalM: amt,
+      balanceM: amt,
+      annualRate: apr,
+      startDay: state.calendar.dayIndex,
+      maturityDay: state.calendar.dayIndex + termYears.clamp(1, 10) * 365,
+    );
+    comp.loans.add(loan);
+    comp.ledger.earn(TxCategory.loanProceeds, amt, idempotencyKey: 'loan_${loan.id}');
+    return SimResult.success(loan, 'Borrowed ${SimMath.formatMoney(amt)} at ${(apr * 100).toStringAsFixed(1)}% APR.');
+  }
+
+  static SimResult<double> repayLoan(
+    WorldState state, {
+    required String companyId,
+    required double amountM,
+  }) {
+    final comp = state.companyById(companyId);
+    if (comp == null) return const SimResult.failure('Company not found.');
+    var remaining = SimMath.round2(amountM.clamp(0.0, comp.cashM.clamp(0.0, 100000.0)));
+    if (remaining <= 0.05) return const SimResult.failure('Insufficient cash to repay debt.');
+    var paid = 0.0;
+    for (final loan in comp.loans) {
+      if (loan.isRepaid || remaining <= 0) continue;
+      final pay = remaining < loan.balanceM ? remaining : loan.balanceM;
+      loan.balanceM = SimMath.round2(loan.balanceM - pay);
+      remaining = SimMath.round2(remaining - pay);
+      paid = SimMath.round2(paid + pay);
+    }
+    comp.loans.removeWhere((l) => l.isRepaid);
+    if (paid <= 0) return const SimResult.failure('No active loans to repay.');
+    comp.ledger.spend(TxCategory.loanRepayment, paid);
+    return SimResult.success(paid, 'Repaid ${SimMath.formatMoney(paid)} of loan principal.');
+  }
+
+  static SimResult<BondRecord> issueBond(
+    WorldState state, {
+    required String companyId,
+    required double faceValueM,
+    int termYears = 4,
+  }) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.isActive) return const SimResult.failure('Company not active.');
+    final activeBonds = comp.bonds.where((b) => !b.redeemed).length;
+    if (activeBonds >= 5) return const SimResult.failure('Maximum 5 active bond series reached.');
+    final face = SimMath.round2(faceValueM.clamp(10.0, 600.0));
+    if (comp.creditRating == 'CCC' || comp.creditRating == 'D') {
+      return const SimResult.failure('Bond market closed to CCC/D rated issuers.');
+    }
+    final coupon = FinanceRules.borrowingApr(comp, state.economy.baseInterestRate) - 0.004;
+    final bond = BondRecord(
+      id: state.ids.next(),
+      faceValueM: face,
+      couponRateAnnual: SimMath.clamp(coupon, 0.025, 0.18),
+      creditRating: comp.creditRating,
+      issueDay: state.calendar.dayIndex,
+      maturityDay: state.calendar.dayIndex + termYears.clamp(2, 10) * 365,
+    );
+    comp.bonds.add(bond);
+    comp.ledger.earn(TxCategory.bondProceeds, face, idempotencyKey: 'bond_${bond.id}');
+    return SimResult.success(bond, 'Issued ${SimMath.formatMoney(face)} ${bond.creditRating} bond at ${(bond.couponRateAnnual * 100).toStringAsFixed(1)}%.');
+  }
+
+  static SimResult<double> executeIpo(WorldState state, {required String companyId}) {
+    final comp = state.companyById(companyId);
+    if (comp == null || comp.equity.isPublic) {
+      return const SimResult.failure('Company is already public or unavailable.');
+    }
+    if (comp.reputation < 48) {
+      return const SimResult.failure('IPO requires at least 48 company reputation.');
+    }
+    final val = FinanceRules.companyValuationM(
+      company: comp,
+      ownedPlatforms: state.platformsOwnedBy(comp.id),
+    );
+    final floatShares = 25.0; // 25% sold to public
+    final totalShares = 100.0;
+    final raiseM = SimMath.round2((val * 0.25).clamp(25.0, 4000.0));
+    comp.equity
+      ..isPublic = true
+      ..sharesTotalM = totalShares
+      ..founderOwnership = 0.75
+      ..sharePrice = SimMath.round2(val / totalShares)
+      ..prevSharePrice = SimMath.round2(val / totalShares);
+    comp.equity.priceHistory.add(comp.equity.sharePrice);
+    comp.ledger.earn(TxCategory.equityIssuance, raiseM, idempotencyKey: 'ipo_${comp.id}');
+    state.emitNews(
+      category: NewsCategory.financialCrisis,
+      headline: '${comp.name} goes public in ${SimMath.formatMoney(raiseM)} IPO',
+      detail: 'Opened at \$${comp.equity.sharePrice.toStringAsFixed(2)}/share (${floatShares.toInt()}% public float).',
+      sourceEntityType: 'company',
+      sourceEntityId: comp.id,
+      priority: 'important',
+    );
+    return SimResult.success(raiseM, 'IPO completed! Raised ${SimMath.formatMoney(raiseM)}.');
+  }
+
+  static SimResult<double> buybackShares(WorldState state, String companyId, double budgetM) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.equity.isPublic) {
+      return const SimResult.failure('Company must be public to buy back shares.');
+    }
+    if (comp.cashM < budgetM || budgetM < 2.0) {
+      return const SimResult.failure('Need sufficient cash (min \$2.0M) for buyback.');
+    }
+    final sharesBought = (budgetM / (comp.equity.sharePrice * 1.05))
+        .clamp(0.0, comp.equity.sharesTotalM * 0.15);
+    comp.equity.sharesTotalM = SimMath.round2((comp.equity.sharesTotalM - sharesBought).clamp(20.0, 1000.0));
+    comp.equity.sharePrice = SimMath.round2(comp.equity.sharePrice * 1.03);
+    comp.ledger.spend(TxCategory.shareBuyback, budgetM);
+    return SimResult.success(budgetM, 'Bought back ${sharesBought.toStringAsFixed(2)}M shares.');
+  }
+
+  static SimResult<double> payDividend(WorldState state, String companyId, double totalPayoutM) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.equity.isPublic) {
+      return const SimResult.failure('Only public companies pay dividends.');
+    }
+    if (comp.cashM < totalPayoutM || totalPayoutM < 1.0) {
+      return const SimResult.failure('Need sufficient cash (min \$1.0M) for dividend.');
+    }
+    comp.ledger.spend(TxCategory.dividend, totalPayoutM);
+    comp.boardApproval = SimMath.clamp(comp.boardApproval + 4.0, 0, 100);
+    return SimResult.success(totalPayoutM, 'Distributed ${SimMath.formatMoney(totalPayoutM)} dividend.');
+  }
+
+  /// Raises emergency private equity investment (dilutes ownership).
+  static SimResult<double> raisePrivateInvestorRound(WorldState state, String companyId, double targetM) {
+    final comp = state.companyById(companyId);
+    if (comp == null || !comp.isActive) return const SimResult.failure('Company not active.');
+    final amount = SimMath.round2(targetM.clamp(5.0, 250.0));
+    comp.equity.investorCount++;
+    comp.equity.founderOwnership = SimMath.round4((comp.equity.founderOwnership * 0.90).clamp(0.25, 1.0));
+    comp.ledger.earn(TxCategory.equityIssuance, amount);
+    return SimResult.success(amount, 'Raised ${SimMath.formatMoney(amount)} investor equity (10% dilution).');
+  }
+
+  /// Weekly corporate tick: overhead, interest (NO double-count!), bond maturity,
+  /// auto credit-line coverage via ledger, and bankruptcy / restructuring.
+  static void tickWeekly(WorldState state) {
+    final day = state.calendar.dayIndex;
+    final wIdx = state.calendar.weekIndex;
+    for (final comp in state.companies) {
+      if (!comp.isActive) continue;
+
+      // 1. Corporate overhead
+      final oh = SimMath.round2(comp.weeklyOverheadM * state.difficulty.costMult);
+      comp.ledger.spend(TxCategory.overhead, oh, idempotencyKey: 'oh_${comp.id}_w$wIdx');
+
+      // 1b. Realistic back-catalog residual & syndication annuity from owned library
+      // (keeps classic movie studios viable during quiet theatrical quarters!)
+      final libVal = state.titles
+          .where((t) => t.ownerCompanyId == comp.id)
+          .fold(0.0, (s, t) => s + t.catalogValueM);
+      if (libVal > 0.5) {
+        final annuity = SimMath.round2((libVal * 0.0028).clamp(0.05, 8.5));
+        comp.ledger.earn(TxCategory.syndication, annuity, idempotencyKey: 'lib_${comp.id}_w$wIdx');
+      }
+
+      // 2. Loan interest paid cleanly in cash (NOT added onto principal!)
+      for (final loan in comp.loans) {
+        if (loan.isRepaid) continue;
+        final weeklyInt = SimMath.round4(loan.balanceM * loan.annualRate / 52.0);
+        if (weeklyInt > 0) {
+          comp.ledger.spend(TxCategory.interest, weeklyInt, idempotencyKey: 'li_${loan.id}_w$wIdx');
+        }
+        if (day >= loan.maturityDay && comp.cashM >= loan.balanceM) {
+          final pay = loan.balanceM;
+          loan.balanceM = 0;
+          comp.ledger.spend(TxCategory.loanRepayment, pay, idempotencyKey: 'lm_${loan.id}');
+        }
+      }
+      comp.loans.removeWhere((l) => l.isRepaid);
+
+      // 3. Bond coupons & maturity
+      for (final bond in comp.bonds) {
+        if (bond.redeemed) continue;
+        comp.ledger.spend(TxCategory.interest, bond.weeklyCouponM, idempotencyKey: 'bc_${bond.id}_w$wIdx');
+        if (day >= bond.maturityDay) {
+          bond.redeemed = true;
+          comp.ledger.spend(TxCategory.bondRepayment, bond.faceValueM, idempotencyKey: 'bm_${bond.id}');
+        }
+      }
+
+      // 4. Settle due accounts receivable
+      for (final ar in comp.receivables) {
+        if (!ar.settled && ar.dueDay <= day) {
+          ar.settled = true;
+          comp.ledger.earn(TxCategory.fromId(ar.categoryId), ar.amountM, idempotencyKey: 'ar_${ar.id}');
+        }
+      }
+      comp.receivables.removeWhere((r) => r.settled);
+
+      // 5. Never mutate cash directly — if negative, draw an emergency credit-line loan!
+      if (comp.cashM < 0) {
+        final deficit = SimMath.round2(-comp.cashM + 0.5);
+        final loan = LoanRecord(
+          id: state.ids.next(),
+          lenderName: 'Emergency Revolving Credit',
+          principalM: deficit,
+          balanceM: deficit,
+          annualRate: 0.115,
+          startDay: day,
+          maturityDay: day + 365 * 2,
+        );
+        comp.loans.add(loan);
+        comp.ledger.earn(TxCategory.loanProceeds, deficit, idempotencyKey: 'revolver_${comp.id}_w$wIdx');
+      }
+
+      // 6. Insolvency / Bankruptcy check (player & rivals follow identical rules!)
+      if (comp.isPlayer && state.sandboxMode) {
+        comp.weeksInDistress = 0;
+        continue;
+      }
+      final netDebt = comp.totalDebtM - comp.cashM;
+      if (netDebt > comp.creditLimitM * 1.25) {
+        comp.weeksInDistress++;
+        if (comp.weeksInDistress == 4 && comp.isPlayer) {
+          state.emitNews(
+            category: NewsCategory.financialCrisis,
+            headline: 'Liquidity warning: ${comp.name} near insolvency',
+            detail: 'Net debt (${SimMath.formatMoney(netDebt)}) exceeds credit ceiling (${SimMath.formatMoney(comp.creditLimitM)}).',
+            sourceEntityType: 'company',
+            sourceEntityId: comp.id,
+            priority: 'important',
+          );
+        }
+        if (comp.weeksInDistress >= 10) {
+          comp.bankrupt = true;
+          state.emitNews(
+            category: NewsCategory.bankruptcy,
+            headline: '${comp.name} files for bankruptcy',
+            detail: 'Excessive debt (${SimMath.formatMoney(comp.totalDebtM)}) exhausted restructuring options.',
+            sourceEntityType: 'company',
+            sourceEntityId: comp.id,
+            priority: 'important',
+          );
+          if (comp.isPlayer) {
+            state.gameOver = true;
+            state.gameOverTitle = 'Chapter 11 Insolvency';
+            state.gameOverReason = '${comp.name} stayed beyond its credit ceiling for 10 weeks.';
+          }
+        }
+      } else {
+        comp.weeksInDistress = 0;
+      }
+    }
+  }
+
+  /// Monthly non-cash content amortization & public stock re-pricing.
+  static void tickMonthly(WorldState state) {
+    final mIdx = '${state.calendar.year}_${state.calendar.current.month}';
+    for (final comp in state.companies) {
+      if (!comp.isActive) continue;
+      for (final asset in comp.contentAssets) {
+        if (asset.fullyAmortized) continue;
+        final amort = FinanceRules.monthlyAmortization(
+          asset.originalCostM,
+          asset.amortizationMonthsTotal,
+        ).clamp(0.0, asset.remainingBookValueM);
+        asset.remainingBookValueM = SimMath.round4(asset.remainingBookValueM - amort);
+        asset.monthsElapsed++;
+        comp.ledger.recordNonCash(
+          TxCategory.amortization,
+          -amort,
+          idempotencyKey: 'am_${asset.contentId}_$mIdx',
+        );
+      }
+      comp.contentAssets.removeWhere((a) => a.fullyAmortized);
+
+      if (comp.equity.isPublic) {
+        final fairVal = FinanceRules.companyValuationM(
+          company: comp,
+          ownedPlatforms: state.platformsOwnedBy(comp.id),
+        );
+        final targetPx = SimMath.clamp(fairVal / comp.equity.sharesTotalM, 0.5, 999.0);
+        comp.equity.prevSharePrice = comp.equity.sharePrice;
+        comp.equity.sharePrice = SimMath.round2(
+          comp.equity.sharePrice + (targetPx - comp.equity.sharePrice) * 0.25 + state.rng.gauss(stdDev: 0.2),
+        );
+        comp.equity.priceHistory.add(comp.equity.sharePrice);
+        if (comp.equity.priceHistory.length > 60) comp.equity.priceHistory.removeAt(0);
+      }
+    }
+  }
+
+  /// 12-week consolidated cashflow forecast derived from real trailing history + active runs.
+  static List<double> cashflowForecast12Weeks(WorldState state, String companyId) {
+    final comp = state.companyById(companyId);
+    if (comp == null) return const [];
+    final out = <double>[comp.cashM];
+    var cash = comp.cashM;
+    final hist = comp.ledger.weeklyHistory;
+    final recent = hist.length > 6 ? hist.sublist(hist.length - 6) : hist;
+    final baselineNet = recent.isEmpty
+        ? -comp.weeklyOverheadM
+        : recent.fold(0.0, (s, e) => s + e.operatingProfit) / recent.length;
+    for (var w = 1; w <= 12; w++) {
+      cash = SimMath.round2(cash + baselineNet);
+      out.add(cash);
+    }
+    return out;
+  }
+}
