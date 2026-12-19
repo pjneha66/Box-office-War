@@ -615,7 +615,7 @@ class _OttTabState extends State<OttTab> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
       children: [
-        const SectionHeader('12-month drought heatmap', trailing: '${droughts.length} gap month(s)'),
+        SectionHeader('12-month drought heatmap', trailing: '${droughts.length} gap month(s)'),
         Wrap(
           spacing: 6,
           runSpacing: 6,

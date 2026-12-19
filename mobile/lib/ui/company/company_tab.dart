@@ -8,6 +8,7 @@
 /// - Guide & Settings
 library;
 
+import 'dart:convert';
 import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
@@ -257,7 +258,7 @@ class _CompanyTabState extends State<CompanyTab> {
                     children: [
                       Row(
                         children: [
-                          Expanded(child: Text(s.label, style: t.titleMedium)),
+                          Expanded(child: Text(s.periodLabel, style: t.titleMedium)),
                           Text(
                             SimMath.formatMoney(s.operatingProfit),
                             style: t.titleMedium?.copyWith(color: s.operatingProfit >= 0 ? c.good : c.bad),
@@ -403,7 +404,7 @@ class _CompanyTabState extends State<CompanyTab> {
           ],
           const SizedBox(height: 8),
         ],
-        const SectionHeader('Awards season honours', trailing: '${w.awardsHistory.length} records'),
+        SectionHeader('Awards season honours', trailing: '${w.awardsHistory.length} records'),
         if (w.awardsHistory.isEmpty)
           const PanelCard(child: Text('Award ceremonies fire across Jan (Critics), Mar (Golden Reel), Apr (Bharat), Sep (Crown TV) & Nov (Audience).'))
         else
@@ -531,7 +532,7 @@ class _CompanyTabState extends State<CompanyTab> {
                 ctrl.dispose();
                 if (raw != null && context.mounted) {
                   try {
-                    w.importCustomDatabase(raw);
+                    w.importCustomDatabase(jsonDecode(raw) as Map<String, dynamic>);
                     await widget.controller.persistAndNotify();
                     if (context.mounted) showFeedback(context, 'Custom database imported & saved.');
                   } catch (e) {
@@ -707,7 +708,7 @@ class _CompanyTabState extends State<CompanyTab> {
                 ],
               ),
             );
-            if (ok == true) await widget.controller.closeCareer();
+            if (ok == true) widget.controller.closeCareer();
           },
         ),
       ],

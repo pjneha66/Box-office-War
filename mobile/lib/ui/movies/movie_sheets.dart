@@ -1014,7 +1014,7 @@ Future<void> showBoxOfficeReportSheet({
                     Row(
                       children: [
                         Expanded(child: Text(MarketsData.byId(entry.key).name, style: t.titleMedium)),
-                        Text(SimMath.formatMoney(entry.value.grossTotalM), style: t.titleMedium?.copyWith(color: c.gold)),
+                        Text(SimMath.formatMoney(entry.value.totalGrossM), style: t.titleMedium?.copyWith(color: c.gold)),
                       ],
                     ),
                     Text(

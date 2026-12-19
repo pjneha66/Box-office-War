@@ -225,7 +225,7 @@ class _StartScreenState extends State<StartScreen> {
                                 Text(def.tagline, style: t.titleMedium),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Cash ${SimMath.formatMoney(def.startingCashM)} · Debt ${SimMath.formatMoney(def.startingDebtM)} · Rep ${def.startingRep.round()}'
+                                  'Cash ${SimMath.formatMoney(def.startingCash)} · Debt ${SimMath.formatMoney(def.startingDebt)} · Rep ${def.startingRep.round()}'
                                   '${def.startsWithOtt ? ' · Includes OTT Platform' : ''}',
                                   style: t.bodySmall?.copyWith(color: c.gold),
                                 ),

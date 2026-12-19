@@ -338,7 +338,7 @@ Future<void> showLicenseDealSheet({
                                       renewalOption: autoRenew,
                                     ))
                                 : controller.perform((st) => RightsSystem.executeLicense(
-                                      st,
+                                      state: st,
                                       titleId: title.id,
                                       licenseePlatformId: platform.id,
                                       scope: scope,

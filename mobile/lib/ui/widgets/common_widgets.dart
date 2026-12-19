@@ -51,12 +51,14 @@ class KpiTile extends StatelessWidget {
     required this.value,
     this.sub,
     this.valueColor,
+    this.accent,
   });
 
   final String label;
   final String value;
   final String? sub;
   final Color? valueColor;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +83,7 @@ class KpiTile extends StatelessWidget {
               fontFamily: 'serif',
               fontSize: 17,
               fontWeight: FontWeight.w700,
-              color: valueColor ?? c.text,
+              color: valueColor ?? accent ?? c.text,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -473,6 +475,39 @@ class _ShaderPaint extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ShaderPaint old) => old.time != time || old.warmth != warmth;
+}
+
+class StatChip extends StatelessWidget {
+  const StatChip({
+    super.key,
+    required this.label,
+    required this.value,
+    this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.bow;
+    final t = Theme.of(context).textTheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label.toUpperCase(), style: t.labelSmall),
+        Text(
+          value,
+          style: t.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: color ?? c.text,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 void showFeedback(BuildContext context, String message, {bool error = false}) {

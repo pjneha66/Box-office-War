@@ -115,7 +115,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (ok == true) await c.closeCareer();
+    if (ok == true) c.closeCareer();
   }
 
   @override
