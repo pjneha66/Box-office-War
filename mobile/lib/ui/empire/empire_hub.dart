@@ -125,20 +125,20 @@ class _EmpireHubViewState extends State<EmpireHubView> {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
+              Text(
+                w.empire.emergencyStop
+                    ? 'EMERGENCY STOP ACTIVE — All autonomous assistants halted.'
+                    : 'Assistants: $activeAst enabled ($autoAst autonomous) · ${pending.length} pending',
+                style: t.bodySmall?.copyWith(
+                  color: w.empire.emergencyStop ? c.bad : c.muted,
+                  fontWeight: w.empire.emergencyStop ? FontWeight.w700 : FontWeight.w400,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
                 children: [
-                  Expanded(
-                    child: Text(
-                      w.empire.emergencyStop
-                          ? 'EMERGENCY STOP ACTIVE — All autonomous assistants halted.'
-                          : 'Assistants: $activeAst enabled ($autoAst autonomous) · ${pending.length} pending',
-                      style: t.bodySmall?.copyWith(
-                        color: w.empire.emergencyStop ? c.bad : c.muted,
-                        fontWeight: w.empire.emergencyStop ? FontWeight.w700 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   ActionButton(
                     label: 'Quick Setup',
                     icon: Icons.tune_rounded,
@@ -152,7 +152,6 @@ class _EmpireHubViewState extends State<EmpireHubView> {
                       entityLabel: w.playerCompany.name,
                     ),
                   ),
-                  const SizedBox(width: 6),
                   ActionButton(
                     label: w.empire.emergencyStop ? 'Resume' : 'Stop All',
                     color: w.empire.emergencyStop ? c.good : c.bad,
