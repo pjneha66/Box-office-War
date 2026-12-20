@@ -172,6 +172,7 @@ class ContentProposal {
     this.scriptProjectId = 0,
     this.scriptQuality = 62.0,
     this.directorTalentId = 0,
+    Map<String, int>? crewIds,
     List<int>? castTalentIds,
     this.scaleId = 'mid',
     this.budgetM = 20.0,
@@ -191,7 +192,8 @@ class ContentProposal {
     this.createdDay = 0,
     this.expiresDay = 0,
     this.createdEntityId = 0,
-  }) : castTalentIds = List.of(castTalentIds ?? const []);
+  })  : castTalentIds = List.of(castTalentIds ?? const []),
+        crewIds = Map.of(crewIds ?? const {});
 
   final int id;
   final String roleId;
@@ -209,6 +211,7 @@ class ContentProposal {
   int scriptProjectId;
   double scriptQuality;
   int directorTalentId;
+  Map<String, int> crewIds;
   List<int> castTalentIds;
   String scaleId;
   double budgetM;
@@ -254,6 +257,7 @@ class ContentProposal {
         'sp': scriptProjectId,
         'sq': scriptQuality,
         'dir': directorTalentId,
+        'crew': crewIds,
         'cast': castTalentIds,
         'sc': scaleId,
         'b': budgetM,
@@ -292,6 +296,9 @@ class ContentProposal {
         scriptProjectId: _v62i(j['sp']),
         scriptQuality: SimMath.clamp(_v62d(j['sq'], 62), 0, 100),
         directorTalentId: _v62i(j['dir']),
+        crewIds: (j['crew'] is Map)
+            ? (j['crew'] as Map).map((k, v) => MapEntry('$k', _v62i(v)))
+            : const {},
         castTalentIds: _v62il(j['cast']),
         scaleId: _v62s(j['sc'], 'mid'),
         budgetM: SimMath.clamp(_v62d(j['b'], 20), 0, 1000),

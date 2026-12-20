@@ -348,6 +348,31 @@ class AssistantGovernance {
     final chosenCast = actors.take(scale == MovieScale.indie ? 1 : 2).map((a) => a.id).toList();
     final castCost = actors.take(scale == MovieScale.indie ? 1 : 2).fold(0.0, (s, a) => s + a.salaryM);
 
+    // v62.1: Attach essential unprotected crew beyond director (writer, DP, editor, composer).
+    final crewMap = <String, int>{'director': chosenDir.id};
+    var crewCost = chosenDir.salaryM;
+    for (final roleSpec in const [
+      (TalentRole.writer, 'writer'),
+      (TalentRole.cinematographer, 'cinematographer'),
+      (TalentRole.editor, 'editor'),
+      (TalentRole.composer, 'composer'),
+    ]) {
+      final pick = state.talent
+          .where((t) =>
+              !t.retired &&
+              t.injuryDaysLeft <= 0 &&
+              t.role == roleSpec.$1 &&
+              t.isAvailableOn(today) &&
+              !isTalentProtected(state, t.id) &&
+              (t.contractedCompanyId.isEmpty || t.contractedCompanyId == companyId || t.contractProjectsLeft <= 0))
+          .toList()
+        ..sort((a, b) => (b.skill / (b.salaryM + 1)).compareTo(a.skill / (a.salaryM + 1)));
+      if (pick.isNotEmpty) {
+        crewMap[roleSpec.$2] = pick.first.id;
+        crewCost += pick.first.salaryM;
+      }
+    }
+
     // Prefer a real owned/developed screenplay project if ready, otherwise market option.
     final devScript = state.v61.scriptProjects.where((sp) =>
         sp.ownerCompanyId == companyId &&
@@ -404,10 +429,11 @@ class AssistantGovernance {
       scriptProjectId: devScript?.id ?? 0,
       scriptQuality: scriptQ,
       directorTalentId: chosenDir.id,
+      crewIds: crewMap,
       castTalentIds: chosenCast,
       scaleId: scale.id,
       budgetM: SimMath.round2(budgetM),
-      talentCostM: SimMath.round2(chosenDir.salaryM + castCost),
+      talentCostM: SimMath.round2(crewCost + castCost),
       marketingBudgetM: mktEst,
       durationDays: durDays,
       releaseStrategy: kind == 'ott_movie' ? ReleaseStrategy.directToOtt.id : ReleaseStrategy.theatricalExclusive.id,
@@ -418,7 +444,7 @@ class AssistantGovernance {
       expectedUpsideM: report.upsideRevenueM,
       expectedSubsImpactM: kind == 'ott_movie' ? SimMath.round2((scriptQ / 100.0) * 0.42 + (chosenCast.length * 0.08)) : 0.0,
       riskScore: risk,
-      rationale: 'Research: ${report.verdict} (Base ${SimMath.formatMoney(report.baseRevenueM)}, Downside ${SimMath.formatMoney(report.downsideRevenueM)}, BE ${SimMath.formatMoney(report.breakEvenGrossM)}). Director ${chosenDir.name}, Cast ${chosenCast.length}, Script Q${scriptQ.round()}.',
+      rationale: 'Research: ${report.verdict} (Base ${SimMath.formatMoney(report.baseRevenueM)}, Downside ${SimMath.formatMoney(report.downsideRevenueM)}, BE ${SimMath.formatMoney(report.breakEvenGrossM)}). Director ${chosenDir.name}, Crew ${crewMap.length}, Cast ${chosenCast.length}, Script Q${scriptQ.round()}.',
       status: 'proposed',
       createdDay: today,
       expiresDay: today + 21,
@@ -430,6 +456,69 @@ class AssistantGovernance {
     return prop;
   }
 
+  /// v62.1: Lets the player edit a pending `ContentProposal` and re-runs
+  /// `ResearchLabSystem.analyzeMovieConcept` to refresh forecasts honestly.
+  static SimResult<ContentProposal> updateProposal(
+    WorldState state,
+    int proposalId, {
+    String? title,
+    String? synopsis,
+    String? genreId,
+    String? language,
+    double? budgetM,
+    String? releaseStrategy,
+  }) {
+    final prop = state.v62.proposals.where((p) => p.id == proposalId).firstOrNull;
+    if (prop == null) return const SimResult.failure('Proposal not found.');
+    if (prop.status != 'proposed') return const SimResult.failure('Only pending proposals can be edited.');
+    if (title != null) {
+      final clean = title.trim();
+      if (clean.length < 2) return const SimResult.failure('Title must be at least 2 characters.');
+      prop.title = clean;
+    }
+    if (synopsis != null) {
+      final clean = synopsis.trim();
+      if (clean.length < 8) return const SimResult.failure('Synopsis must be at least 8 characters.');
+      prop.synopsis = clean;
+    }
+    if (genreId != null && genreId.trim().isNotEmpty) prop.genreId = genreId.trim();
+    if (language != null && language.trim().isNotEmpty) prop.language = language.trim();
+    if (budgetM != null) {
+      if (!budgetM.isFinite || budgetM < 0.5 || budgetM > 600.0) {
+        return const SimResult.failure('Budget must be between \$0.5M and \$600M.');
+      }
+      prop.budgetM = SimMath.round2(budgetM);
+    }
+    if (releaseStrategy != null && releaseStrategy.trim().isNotEmpty) {
+      prop.releaseStrategy = releaseStrategy.trim();
+    }
+    if (!prop.isCompleteForMovie) {
+      return const SimResult.failure('Edited proposal is incomplete (requires title, synopsis, script, director & cast).');
+    }
+    final report = ResearchLabSystem.analyzeMovieConcept(
+      state,
+      title: prop.title,
+      genreId: prop.genreId,
+      marketId: prop.targetRegion,
+      scale: MovieScale.fromId(prop.scaleId),
+      budgetM: prop.budgetM,
+      castIds: prop.castTalentIds,
+      plannedReleaseDay: prop.premiereTargetDay > state.calendar.dayIndex
+          ? prop.premiereTargetDay
+          : state.calendar.dayIndex + 150,
+    );
+    prop.expectedDownsideM = report.downsideRevenueM;
+    prop.expectedBaseM = report.baseRevenueM;
+    prop.expectedUpsideM = report.upsideRevenueM;
+    prop.riskScore = report.downsideRevenueM >= report.breakEvenGrossM
+        ? 0.24
+        : (report.baseRevenueM >= report.breakEvenGrossM ? 0.42 : 0.68);
+    prop.marketingBudgetM = SimMath.round2(prop.budgetM * (prop.kind == 'ott_movie' ? 0.14 : 0.28));
+    prop.rationale =
+        'Updated Research: ${report.verdict} (Base ${SimMath.formatMoney(report.baseRevenueM)}, Downside ${SimMath.formatMoney(report.downsideRevenueM)}, BE ${SimMath.formatMoney(report.breakEvenGrossM)}). Crew ${prop.crewIds.length}, Cast ${prop.castTalentIds.length}, Script Q${prop.scriptQuality.round()}.';
+    return SimResult.success(prop, 'Updated proposal "${prop.title}" & refreshed forecast.');
+  }
+
   /// Executes a validated `ContentProposal` (rejects incomplete proposals!).
   static SimResult<MovieEntity> executeProposal(WorldState state, int proposalId) {
     final prop = state.v62.proposals.where((p) => p.id == proposalId).firstOrNull;
@@ -438,6 +527,7 @@ class AssistantGovernance {
     if (!prop.isCompleteForMovie) {
       return const SimResult.failure('Incomplete proposal rejected (requires title, synopsis, script, director & cast).');
     }
+    final execCrew = Map<String, int>.of(prop.crewIds)..putIfAbsent('director', () => prop.directorTalentId);
     final res = MovieSystem.greenlightMovie(
       state,
       companyId: prop.payerCompanyId,
@@ -451,7 +541,7 @@ class AssistantGovernance {
         scale: MovieScale.fromId(prop.scaleId),
         budgetM: prop.budgetM,
         scriptQuality: prop.scriptQuality,
-        crewIds: {'director': prop.directorTalentId},
+        crewIds: execCrew,
         leadCastIds: prop.castTalentIds,
         releaseStrategy: ReleaseStrategy.fromId(prop.releaseStrategy),
         theatricalWindowDays: prop.kind == 'ott_movie' ? 0 : 45,

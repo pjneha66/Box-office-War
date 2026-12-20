@@ -41,6 +41,7 @@ class BusinessAssistantPanel extends StatelessWidget {
         .toList();
     final recentDecisions = prof.decisions.take(6).toList();
     final pendingApprovals = w.empire.pendingApprovals.where((a) => a.role == role).toList();
+    final reports = w.empire.reports.take(8).toList();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
@@ -198,7 +199,7 @@ class BusinessAssistantPanel extends StatelessWidget {
                   Text(pr.synopsis, style: t.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
                   const SizedBox(height: 4),
                   Text(
-                    '${pr.genreId.toUpperCase()} · ${pr.language} · Script Q${pr.scriptQuality.round()} · Cast ${pr.castTalentIds.length} · ${SimMath.formatMoney(pr.budgetM)}',
+                    '${pr.genreId.toUpperCase()} · ${pr.language} · Script Q${pr.scriptQuality.round()} · Crew ${pr.crewIds.length} · Cast ${pr.castTalentIds.length} · ${SimMath.formatMoney(pr.budgetM)}',
                     style: t.bodySmall?.copyWith(color: c.ottAccent),
                   ),
                   Text(
@@ -209,7 +210,15 @@ class BusinessAssistantPanel extends StatelessWidget {
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 8,
+                      runSpacing: 6,
                       children: [
+                        ActionButton(
+                          label: 'Edit',
+                          outlined: true,
+                          color: c.gold,
+                          icon: Icons.edit_outlined,
+                          onPressed: () => _openEditProposalDialog(context, pr),
+                        ),
                         ActionButton(
                           label: 'Greenlight Proposal',
                           color: c.good,
@@ -253,7 +262,109 @@ class BusinessAssistantPanel extends StatelessWidget {
             ),
             const SizedBox(height: 6),
           ],
+        if (reports.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          PanelCard(
+            child: ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: Text('Periodic Reports (${reports.length})', style: t.titleMedium),
+              subtitle: Text('Weekly, monthly, quarterly & annual summaries', style: t.bodySmall),
+              children: [
+                for (final rep in reports) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${rep.kind.toUpperCase()} · ${rep.periodLabel}',
+                          style: t.labelSmall?.copyWith(color: c.gold),
+                        ),
+                        for (final line in rep.lines.take(4))
+                          Text('• $line', style: t.bodySmall),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _openEditProposalDialog(BuildContext context, ContentProposal pr) async {
+    final titleCtrl = TextEditingController(text: pr.title);
+    final synCtrl = TextEditingController(text: pr.synopsis);
+    final langCtrl = TextEditingController(text: pr.language);
+    final budgetCtrl = TextEditingController(text: pr.budgetM.toStringAsFixed(1));
+    var genreId = pr.genreId;
+    final genres = ContentData.genres.map((g) => g.id).toList();
+    if (!genres.contains(genreId)) genreId = genres.first;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          title: const Text('Edit Production Proposal'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Title')),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: synCtrl,
+                  maxLines: 3,
+                  decoration: const InputDecoration(labelText: 'Synopsis'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  key: ValueKey('pg_$genreId'),
+                  isExpanded: true,
+                  initialValue: genreId,
+                  decoration: const InputDecoration(labelText: 'Genre'),
+                  items: [
+                    for (final g in ContentData.genres)
+                      DropdownMenuItem(value: g.id, child: Text(g.name)),
+                  ],
+                  onChanged: (v) => setS(() => genreId = v ?? genreId),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: langCtrl, decoration: const InputDecoration(labelText: 'Language')),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: budgetCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Budget (\$M)'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ActionButton(label: 'Save & Re-Forecast', onPressed: () => Navigator.pop(ctx, true)),
+          ],
+        ),
+      ),
+    );
+    if (saved == true && context.mounted) {
+      final parsedBudget = double.tryParse(budgetCtrl.text.trim());
+      final res = controller.perform((ws) => AssistantGovernance.updateProposal(
+            ws,
+            pr.id,
+            title: titleCtrl.text,
+            synopsis: synCtrl.text,
+            genreId: genreId,
+            language: langCtrl.text,
+            budgetM: parsedBudget,
+          ));
+      showFeedback(context, res.ok ? res.message : res.error, error: !res.ok);
+    }
+    titleCtrl.dispose();
+    synCtrl.dispose();
+    langCtrl.dispose();
+    budgetCtrl.dispose();
   }
 }

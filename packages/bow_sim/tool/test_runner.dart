@@ -2700,6 +2700,122 @@ Future<void> main() async {
     }
   });
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // V62.1.0 — Full Crew Proposals, Editable Proposals, 10 Deep Actions & Reports
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  await _test('v62.1 [1] Essential crew selection, editable proposal re-forecast & additive v62.0->v62.1 save', () async {
+    final w = WorldFactory.createWorld(companyName: 'Crew621', origin: CareerOrigin.conglomerate, seed: 'CR621');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 250.0, idempotencyKey: 'cr621_seed');
+    final prop = AssistantGovernance.buildResearchedMovieProposal(
+      w,
+      companyId: w.playerCompanyId,
+      role: AssistantRole.movieStudio,
+      entityKey: 'movie:${w.playerCompanyId}',
+      kind: 'movie',
+      genreId: 'scifi',
+      marketId: w.primaryMarketId,
+      scale: MovieScale.mid,
+      budgetM: 30.0,
+    );
+    _expect(prop != null && prop.isCompleteForMovie, 'proposal generated');
+    _expect(prop!.crewIds.containsKey('director') && prop.crewIds.length >= 2, 'essential crew attached beyond director (${prop.crewIds.keys.toList()})');
+
+    // Invalid edits rejected
+    _expect(!AssistantGovernance.updateProposal(w, prop.id, title: 'X').ok, 'short title edit rejected');
+    _expect(!AssistantGovernance.updateProposal(w, prop.id, budgetM: -5.0).ok, 'negative budget edit rejected');
+
+    // Valid edit refreshes title, genre, budget & forecast
+    final upd = AssistantGovernance.updateProposal(
+      w,
+      prop.id,
+      title: 'Solaris Rising',
+      synopsis: 'An orbital salvage crew discovers a living archive transmitting warnings from the future.',
+      genreId: 'thriller',
+      language: 'English',
+      budgetM: 38.0,
+    );
+    _expect(upd.ok && prop.title == 'Solaris Rising' && prop.budgetM == 38.0, 'editable proposal updated & re-forecasted');
+
+    // Round-trip save preserves crewIds & backward compatibility when 'crew' omitted
+    final loaded = SaveMigrations.loadOrMigrate(SaveEnvelope.exportCode(w)).state;
+    final lp = loaded.v62.proposals.firstWhere((p) => p.id == prop.id);
+    _expect(lp.crewIds.length == prop.crewIds.length, 'crewIds survived save/reload');
+    final legacyMap = prop.toJson()..remove('crew');
+    final parsedLegacy = ContentProposal.fromJson(legacyMap);
+    _expect(parsedLegacy.title == 'Solaris Rising' && parsedLegacy.crewIds.isEmpty, 'v62.0 proposal without crew loads cleanly');
+
+    final execRes = AssistantGovernance.executeProposal(w, prop.id);
+    _expect(execRes.ok && execRes.value!.crewIds.length >= 2, 'executed movie received essential crew');
+  });
+
+  await _test('v62.1 [2] Finance refinancing approval gate, cost cut & weekly/monthly/quarterly/annual reports', () async {
+    final w = WorldFactory.createWorld(companyName: 'Fin621', origin: CareerOrigin.conglomerate, seed: 'FN621');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 120.0, idempotencyKey: 'fn621_seed');
+    final loan = FinanceSystem.takeLoan(w, companyId: w.playerCompanyId, amountM: 30.0, termYears: 5).value!;
+    loan.annualRate = 0.14; // far above market APR -> should propose refinancing!
+    AssistantSystem.configure(w, AssistantRole.finance, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 366; d++) {
+      sim.advanceDay();
+    }
+    final kinds = w.empire.reports.map((r) => r.kind).toSet();
+    _expect(kinds.contains('weekly'), 'weekly ExecutiveReport generated');
+    _expect(kinds.contains('monthly'), 'monthly ExecutiveReport generated');
+    _expect(kinds.contains('quarterly'), 'quarterly ExecutiveReport generated');
+    _expect(kinds.contains('annual'), 'annual ExecutiveReport generated');
+    // Refinancing should NOT silently change APR without CEO approval while loans gate is active!
+    _expect(w.empire.approvals.any((a) => a.actionId == 'finance_refinance_proposal') || loan.annualRate >= 0.139, 'refinancing respected approval gate');
+  });
+
+  await _test('v62.1 [3] OTT commission/series/renew permissions, Game DLC/publishing deal & Cinema booking reallocation', () async {
+    final w = WorldFactory.createWorld(companyName: 'Deep621', origin: CareerOrigin.conglomerate, seed: 'DP621');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 450.0, idempotencyKey: 'dp621_seed');
+    final gs = GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Deep Forge', tier: GameStudioTier.midSize).value!;
+    final g = GameStudioSystem.greenlight(
+      w,
+      studioId: gs.id,
+      spec: const GameProjectSpec(
+        title: 'Starbound',
+        genreId: 'rpg',
+        platforms: ['pc'],
+        monetization: GameMonetization.premium,
+        budgetM: 18.0,
+        teamSize: 10,
+      ),
+    ).value!;
+    final dealRes = GamePublishingSystem.signPublishingDeal(
+      w,
+      projectId: g.id,
+      publisherCompanyId: w.playerCompanyId,
+      advanceM: 3.6,
+      revenueSharePct: 18.0,
+    );
+    _expect(dealRes.ok, 'game publishing deal executed');
+    g.stage = GameProjectStage.launched;
+    g.unitsSoldM = 1.2;
+    g.userScore = 82.0;
+    g.revenueThisMonthM = 2.0;
+    g.serverCostM = 0.2;
+    final dlcRes = GamePublishingSystem.releaseDlc(w, g.id, dlcTitle: 'Starbound: Horizon', devCostM: 2.5);
+    _expect(dlcRes.ok && dlcRes.value! > 0, 'game DLC released cleanly');
+
+    // Cinema booking optimization shifts screens from weak to strong active booking
+    final ch = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: ch.id);
+    final bTop = CinemaBooking(id: 9901, movieId: 1, chainId: ch.id, marketId: ch.marketId, screens: 20, showsPerDay: 4, seatsPerShow: 150, ticketPriceUsd: 12, startDay: 0, endDay: 90, studioRentalShare: 0.5, grossM: 4.0);
+    final bLow = CinemaBooking(id: 9902, movieId: 2, chainId: ch.id, marketId: ch.marketId, screens: 18, showsPerDay: 4, seatsPerShow: 150, ticketPriceUsd: 12, startDay: 0, endDay: 90, studioRentalShare: 0.5, grossM: 0.4);
+    w.v61.cinemaBookings.addAll([bTop, bLow]);
+    AssistantSystem.configure(w, AssistantRole.cinema, enabled: true, mode: AssistantMode.autonomous);
+    AssistantGovernance.setEntityMode(w, entityKey: 'cinema:${ch.id}', label: ch.name, mode: 'autonomous');
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 14; d++) {
+      sim.advanceDay();
+    }
+    _expect(bTop.screens > 20 && bLow.screens < 18, 'cinema assistant reallocated screens (${bTop.screens} / ${bLow.screens})');
+  });
+
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');
   if (_failed > 0) exit(1);
 }

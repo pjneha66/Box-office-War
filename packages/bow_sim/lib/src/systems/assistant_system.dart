@@ -32,9 +32,11 @@ import '../models/world_state.dart';
 import 'assistant_budget_engine.dart';
 import 'assistant_intelligence.dart';
 import 'cinema_ops_system.dart';
+import 'content_lifecycle_system.dart';
 import 'corporate_system.dart';
 import 'era_system.dart';
 import 'finance_system.dart';
+import 'game_publishing_system.dart';
 import 'game_studio_system.dart';
 import 'gameplay_systems.dart';
 import 'ma_system.dart';
@@ -42,6 +44,7 @@ import 'marketing_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
 import 'rights_system.dart';
+import 'rules_finance.dart';
 import 'series_system.dart';
 import 'social_platform_system.dart';
 
@@ -125,7 +128,7 @@ class AssistantSystem {
 
   static const int maxDecisionsPerRole = 60;
   static const int maxApprovals = 14;
-  static const int maxReports = 14;
+  static const int maxReports = 48;
 
   /// Restriction ids exposed to UI.
   static const List<String> restrictionIds = [
@@ -845,6 +848,25 @@ class AssistantSystem {
         periodLabel: '${cal.current.monthName} ${cal.year}',
       );
       if (report != null) _pushReport(state, report);
+      if (cal.current.month % 3 == 0) {
+        final qNum = cal.current.month ~/ 3;
+        final qRep = _buildReport(
+          state,
+          profile,
+          kind: 'quarterly',
+          periodLabel: 'Q$qNum ${cal.year}',
+        );
+        if (qRep != null) _pushReport(state, qRep);
+      }
+      if (cal.current.month == 12) {
+        final aRep = _buildReport(
+          state,
+          profile,
+          kind: 'annual',
+          periodLabel: 'FY ${cal.year}',
+        );
+        if (aRep != null) _pushReport(state, aRep);
+      }
       // Goal deadlines: re-baseline expired unfinished goals as failed renewals.
       for (final g in profile.goals) {
         if (g.deadlineDay > 0 && today_after(cal.dayIndex, g.deadlineDay)) {
@@ -888,7 +910,13 @@ class AssistantSystem {
     required String periodLabel,
   }) {
     final lines = <String>[];
-    final since = state.calendar.dayIndex - (kind == 'weekly' ? 7 : 31);
+    final lookback = switch (kind) {
+      'weekly' => 7,
+      'quarterly' => 92,
+      'annual' => 365,
+      _ => 31,
+    };
+    final since = state.calendar.dayIndex - lookback;
     final recent = profile.decisions.where((d) => d.day >= since).toList();
     final executed = recent.where((d) => d.status == AssistantActionStatus.executed).length;
     final recommended = recent.where((d) => d.status == AssistantActionStatus.recommended).length;
@@ -2229,14 +2257,118 @@ class AssistantSystem {
           reviewDays: 180,
         ));
       }
-      // 3. Acquire a catalog title with a legitimate NON-EXCLUSIVE regional license (unless originals_only).
+      // 3. Acquire a catalog movie/series with a legitimate NON-EXCLUSIVE regional license (unless originals_only).
       if (originalsOnly) continue;
+      final expiring = state.contracts
+          .where((c) =>
+              c.active &&
+              c.licenseePlatformId == plat.id &&
+              c.expiryDay > today &&
+              c.expiryDay <= today + 60)
+          .toList();
+      if (expiring.isNotEmpty && AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.renewRights)) {
+        final ctr = expiring.first;
+        final titleObj = state.titleById(ctr.titleId);
+        if (titleObj != null && titleObj.quality >= 58) {
+          final estFee = SimMath.round2(1.0 + titleObj.quality * 0.045);
+          if (estFee <= profile.limits.maxTransactionM) {
+            out.add(_Candidate(
+              actionId: 'ott_renew_rights',
+              category: 'licensing',
+              summary: 'Renew catalog rights for "${titleObj.title}" on ${plat.name}',
+              rationale: 'License expires in ${ctr.expiryDay - today}d; title quality ${titleObj.quality.round()}/100 supports retention.',
+              payerCompanyId: owner.id,
+              costM: estFee,
+              expectedBenefitM: SimMath.round2(estFee * 1.25),
+              risk: 0.18,
+              targetId: '${ctr.id}',
+              entityKey: entKey,
+              permissionKey: AssistantPermission.renewRights,
+              baselineMetricValue: plat.totalPaidSubscribersM,
+              metricLabel: 'ott_subs_M',
+              args: {'payer': owner.id, 'entityKey': entKey, 'contractId': ctr.id, 'platformId': plat.id},
+              reviewDays: 120,
+            ));
+          }
+        }
+      }
+      if (drought && AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.commissionContent)) {
+        final indies = CommissionSystem.eligibleProducers(state, owner.id)
+            .where((c) => !c.isPlayer && c.id != owner.id)
+            .toList();
+        if (indies.isNotEmpty) {
+          final prod = indies.first;
+          final commGenre = _pickMovieGenre(state, profile);
+          final commBudget = lowBudgetMode ? 7.0 : 12.0;
+          out.add(_Candidate(
+            actionId: 'ott_commission_movie',
+            category: 'production',
+            summary: 'Commission independent ${commGenre.toUpperCase()} movie from ${prod.name} for ${plat.name}',
+            rationale: 'Independent commission fills upcoming slate gap via ${prod.name} without pulling internal studio crews.',
+            payerCompanyId: owner.id,
+            costM: SimMath.round2(commBudget * 0.25),
+            commitmentM: commBudget,
+            expectedBenefitM: SimMath.round2(commBudget * 1.25),
+            risk: 0.34,
+            targetId: '${plat.id}',
+            entityKey: entKey,
+            permissionKey: AssistantPermission.commissionContent,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
+            args: {
+              'payer': owner.id,
+              'entityKey': entKey,
+              'platformId': plat.id,
+              'producerId': prod.id,
+              'title': _movieTitle(state, commGenre),
+              'genreId': commGenre,
+              'scale': lowBudgetMode ? MovieScale.micro.id : MovieScale.indie.id,
+              'budget': commBudget,
+              'deadline': today + 150,
+            },
+            reviewDays: 210,
+          ));
+        }
+      }
       final licensedIds = state.contracts
           .where((c) => c.licenseePlatformId == plat.id && (c.expiryDay == 0 || c.expiryDay > state.calendar.dayIndex))
           .map((c) => c.titleId)
           .toSet();
+      final availableSeries = state.titles
+          .where((t) =>
+              t.contentType == 'series' &&
+              !licensedIds.contains(t.id) &&
+              !_inGroup(state, t.ownerCompanyId) &&
+              t.isDelivered &&
+              t.quality >= 55)
+          .toList()
+        ..sort((a, b) => b.audienceDemand.compareTo(a.audienceDemand));
+      if (availableSeries.isNotEmpty && AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.licenseSeries)) {
+        final ts = availableSeries.first;
+        final fee = SimMath.round2(1.5 + ts.quality * 0.06 + ts.audienceDemand * 0.025);
+        if (fee <= profile.limits.maxTransactionM) {
+          out.add(_Candidate(
+            actionId: 'ott_license_series',
+            category: 'licensing',
+            summary: 'License series "${ts.title}" (non-exclusive) for ${plat.name} (${SimMath.formatMoney(fee)})',
+            rationale: 'Multi-episode catalog demand ${ts.audienceDemand.round()}/100 boosts ongoing viewing hours.',
+            payerCompanyId: owner.id,
+            costM: fee,
+            expectedBenefitM: SimMath.round2(fee * 1.4),
+            risk: 0.28,
+            targetId: '${plat.id}',
+            entityKey: entKey,
+            permissionKey: AssistantPermission.licenseSeries,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
+            args: {'payer': owner.id, 'entityKey': entKey, 'platformId': plat.id, 'titleId': ts.id, 'fee': fee},
+            reviewDays: 120,
+          ));
+        }
+      }
       final available = state.titles
           .where((t) =>
+              t.contentType != 'series' &&
               !licensedIds.contains(t.id) &&
               !_inGroup(state, t.ownerCompanyId) &&
               t.isDelivered &&
@@ -2513,6 +2645,63 @@ class AssistantSystem {
           permissionKey: AssistantPermission.cancelProjects,
           args: {'payer': owner.id, 'entityKey': gEntKey, 'projectId': p.id},
           reviewDays: 30,
+        ));
+      }
+      // v62.1: Negotiate publishing agreement or ship DLC on hit live games.
+      if (p.stage.isPreLaunch &&
+          p.budgetM >= 12.0 &&
+          GamePublishingSystem.dealForProject(state, p.id) == null &&
+          AssistantGovernance.isPermissionAllowed(state, gEntKey, AssistantPermission.publishGames)) {
+        out.add(_Candidate(
+          actionId: 'game_publish_deal',
+          category: 'licensing',
+          summary: 'Sign internal publishing agreement for "${p.title}"',
+          rationale: 'Structured storefront distribution terms for ${p.platforms.join("/")} release.',
+          payerCompanyId: owner.id,
+          expectedBenefitM: SimMath.round2(p.budgetM * 0.25),
+          risk: 0.12,
+          targetId: '${p.id}',
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.publishGames,
+          args: {
+            'payer': owner.id,
+            'entityKey': gEntKey,
+            'projectId': p.id,
+            'advance': SimMath.round2(p.budgetM * 0.2),
+            'revSharePct': 18.0,
+          },
+          reviewDays: 180,
+        ));
+      }
+      final existingDeal = GamePublishingSystem.dealForProject(state, p.id);
+      if (p.stage.isLive &&
+          p.unitsSoldM >= 0.3 &&
+          p.userScore >= 60 &&
+          (existingDeal?.dlcCount ?? 0) < 3 &&
+          p.revenueThisMonthM >= p.serverCostM * 0.25) {
+        final dlcCost = SimMath.round2(SimMath.clamp(p.budgetM * 0.15, 1.0, 12.0));
+        out.add(_Candidate(
+          actionId: 'game_dlc',
+          category: 'production',
+          summary: 'Release expansion DLC for "${p.title}" (${SimMath.formatMoney(dlcCost)})',
+          rationale: '${p.unitsSoldM.toStringAsFixed(2)}M copies sold with ${p.userScore.round()}/100 player score supports paid expansion.',
+          payerCompanyId: owner.id,
+          costM: dlcCost,
+          expectedBenefitM: SimMath.round2(dlcCost * 1.45),
+          risk: 0.25,
+          targetId: '${p.id}',
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.developGames,
+          baselineMetricValue: p.lifetimeRevenueM,
+          metricLabel: 'game_rev_M',
+          args: {
+            'payer': owner.id,
+            'entityKey': gEntKey,
+            'projectId': p.id,
+            'dlcTitle': '${p.title}: Expansion ${(existingDeal?.dlcCount ?? 0) + 1}',
+            'cost': dlcCost,
+          },
+          reviewDays: 90,
         ));
       }
       // v62 fix: NEVER retire a profitable live-service game merely because of age!
@@ -2911,6 +3100,35 @@ class AssistantSystem {
           reviewDays: 240,
         ));
       }
+      // v62.1: Active title-level booking optimization (shift screens off weak performers).
+      final activeBookings = state.v61.cinemaBookings
+          .where((b) => b.chainId == chain.id && b.active)
+          .toList();
+      if (activeBookings.length >= 2) {
+        activeBookings.sort((a, b) => (b.grossM / SimMath.max(1, b.screens)).compareTo(a.grossM / SimMath.max(1, a.screens)));
+        final topB = activeBookings.first;
+        final lowB = activeBookings.last;
+        final topYield = topB.grossM / SimMath.max(1, topB.screens);
+        final lowYield = lowB.grossM / SimMath.max(1, lowB.screens);
+        if (lowB.screens > 8 && topYield > lowYield * 1.65 && topYield > 0.01) {
+          out.add(_Candidate(
+            actionId: 'cinema_optimize_bookings',
+            category: 'operating',
+            summary: 'Shift 6 screens at ${chain.name} from weak booking #${lowB.id} to top performer #${topB.id}',
+            rationale: 'Top booking per-screen yield is ${(topYield / SimMath.max(0.0001, lowYield)).toStringAsFixed(1)}x higher than lowest active run.',
+            payerCompanyId: owner.id,
+            expectedBenefitM: SimMath.round2((topYield - lowYield) * 6.0 * 4.0),
+            risk: 0.1,
+            targetId: chain.id,
+            entityKey: cEntKey,
+            permissionKey: AssistantPermission.operateCinema,
+            baselineMetricValue: ops.cumulativeProfitM,
+            metricLabel: 'cinema_profit_M',
+            args: {'payer': owner.id, 'entityKey': cEntKey, 'chainId': chain.id, 'fromId': lowB.id, 'toId': topB.id, 'screens': 6},
+            reviewDays: 30,
+          ));
+        }
+      }
       // Dynamic pricing: respond to attendance vs. target.
       final admissions = ops.lastWeekendAttendanceM;
       final cap = CinemaOpsSystem.weeklyAdmissionsM(state, chain, ops);
@@ -3028,6 +3246,35 @@ class AssistantSystem {
         reviewDays: 90,
       ));
     }
+    // v62.1: Coordinated OTT retention/awareness marketing (fatigue + cooldown guarded).
+    for (final plat in state.platforms) {
+      if (!_inGroup(state, plat.ownerCompanyId) || !plat.active) continue;
+      final oEntKey = 'ott:${plat.id}';
+      if (AssistantGovernance.effectiveEntityMode(state, oEntKey) == 'off') continue;
+      if (!AssistantGovernance.isPermissionAllowed(state, oEntKey, AssistantPermission.manageMarketing)) continue;
+      if (!AssistantGovernance.canRunMarketing(state, targetKey: 'ott:${plat.id}', roleId: profile.role.id, cooldownDays: 45)) continue;
+      if (plat.currentChurnRateMonthly > 0.055 && plat.monthlyMarketingBudgetM < 8.0) {
+        final nextMkt = SimMath.round2(SimMath.clamp(plat.monthlyMarketingBudgetM + 1.5, 1.0, 12.0));
+        out.add(_Candidate(
+          actionId: 'ott_marketing',
+          category: 'marketing',
+          summary: 'Raise ${plat.name} retention/awareness marketing to ${SimMath.formatMoney(nextMkt)}/mo',
+          rationale: 'Churn ${(plat.currentChurnRateMonthly * 100).toStringAsFixed(1)}% warrants targeted campaign without overlapping active push.',
+          payerCompanyId: plat.ownerCompanyId,
+          costM: 1.5,
+          recurringMonthlyM: nextMkt,
+          expectedBenefitM: SimMath.round2(2.4 + plat.totalPaidSubscribersM * 0.15),
+          risk: 0.28,
+          targetId: '${plat.id}',
+          entityKey: oEntKey,
+          permissionKey: AssistantPermission.manageMarketing,
+          baselineMetricValue: plat.totalPaidSubscribersM,
+          metricLabel: 'ott_subs_M',
+          args: {'payer': plat.ownerCompanyId, 'entityKey': oEntKey, 'platformId': plat.id, 'monthlyMkt': nextMkt},
+          reviewDays: 90,
+        ));
+      }
+    }
     return out;
   }
 
@@ -3045,6 +3292,28 @@ class AssistantSystem {
       );
       if (free <= 0.5) continue;
       final loan = loans.first;
+      // v62.1: Explicit approval-gated refinancing proposal when rates drop >= 1.5% below loan APR.
+      final marketApr = FinanceRules.borrowingApr(c, state.economy.baseInterestRate);
+      if (loan.annualRate >= marketApr + 0.015 && loan.balanceM >= 5.0) {
+        final refiFee = SimMath.round2(loan.balanceM * 0.005);
+        final annualSave = SimMath.round2(loan.balanceM * (loan.annualRate - marketApr));
+        out.add(_Candidate(
+          actionId: 'finance_refinance_proposal',
+          category: 'loan',
+          summary: 'Refinance ${c.name} Loan #${loan.id} from ${(loan.annualRate * 100).toStringAsFixed(1)}% to ${(marketApr * 100).toStringAsFixed(1)}% APR',
+          rationale: 'Requires CEO approval. Refinancing fee ${SimMath.formatMoney(refiFee)} saves ~${SimMath.formatMoney(annualSave)}/yr.',
+          payerCompanyId: c.id,
+          costM: refiFee,
+          expectedBenefitM: SimMath.round2(annualSave * 2.0 - refiFee),
+          risk: 0.08,
+          targetId: '${loan.id}',
+          permissionKey: AssistantPermission.issueFinancing,
+          baselineMetricValue: loan.annualRate,
+          metricLabel: 'loan_apr',
+          args: {'payer': c.id, 'loanId': loan.id, 'newApr': marketApr, 'fee': refiFee},
+          reviewDays: 180,
+        ));
+      }
       // Chunk repayment to fit inside maxTransactionM AND explicitly pass loanId!
       final pay = SimMath.round2(SimMath.min(profile.limits.maxTransactionM, SimMath.min(free, loan.balanceM)));
       if (pay <= 0.5) continue;
@@ -3065,6 +3334,32 @@ class AssistantSystem {
         args: {'payer': c.id, 'loanId': loan.id, 'amount': pay, 'annualRate': loan.annualRate},
         reviewDays: 90,
       ));
+    }
+    // v62.1: Cost-cut bloated optional marketing when company liquidity runway < 2 months.
+    for (final c in _group(state)) {
+      final obl = AssistantBudgetEngine.companyMonthlyObligationsM(state, c);
+      if (obl > 1.0 && c.cashM < obl * 2.0) {
+        final plat = state.platforms.where((p) => p.ownerCompanyId == c.id && p.active && p.monthlyMarketingBudgetM > 2.0).firstOrNull;
+        if (plat != null) {
+          final nextMkt = SimMath.round2(plat.monthlyMarketingBudgetM * 0.65);
+          out.add(_Candidate(
+            actionId: 'finance_cost_cut',
+            category: 'operating',
+            summary: 'Trim ${plat.name} monthly marketing from ${SimMath.formatMoney(plat.monthlyMarketingBudgetM)} to ${SimMath.formatMoney(nextMkt)}',
+            rationale: 'Cash runway (${SimMath.formatMoney(c.cashM)}) is under 2 months of obligations (${SimMath.formatMoney(obl)}/mo); preserving liquidity.',
+            payerCompanyId: c.id,
+            expectedBenefitM: SimMath.round2((plat.monthlyMarketingBudgetM - nextMkt) * 3.0),
+            risk: 0.15,
+            targetId: '${plat.id}',
+            entityKey: 'ott:${plat.id}',
+            permissionKey: AssistantPermission.manageMarketing,
+            baselineMetricValue: c.cashM,
+            metricLabel: 'cash_M',
+            args: {'payer': c.id, 'entityKey': 'ott:${plat.id}', 'platformId': plat.id, 'monthlyMkt': nextMkt},
+            reviewDays: 60,
+          ));
+        }
+      }
     }
     return out;
   }
@@ -3211,12 +3506,43 @@ class AssistantSystem {
       case 'ott_tech_upgrade':
         return OttSystem.upgradeTech(state, c.args['platformId'] as int);
       case 'ott_license_title':
+      case 'ott_license_series':
         return _licenseTitle(
           state,
           platformId: c.args['platformId'] as int,
           titleId: c.args['titleId'] as int,
           feeM: (c.args['fee'] as num).toDouble(),
         );
+      case 'ott_renew_rights':
+        return RightsSystem.renewContract(state, contractId: c.args['contractId'] as int, extraDays: 365);
+      case 'ott_commission_movie':
+        return CommissionSystem.commissionMovie(
+          state,
+          platformId: c.args['platformId'] as int,
+          producerCompanyId: c.args['producerId'] as String,
+          title: c.args['title'] as String,
+          genreId: c.args['genreId'] as String,
+          scale: MovieScale.fromId(c.args['scale'] as String),
+          budgetM: (c.args['budget'] as num).toDouble(),
+          deliveryDeadlineDay: c.args['deadline'] as int,
+        );
+      case 'ott_marketing':
+      case 'finance_cost_cut':
+        final r = OttSystem.setPlatformBudgets(
+          state,
+          platformId: c.args['platformId'] as int,
+          monthlyMarketingM: (c.args['monthlyMkt'] as num).toDouble(),
+        );
+        if (r.ok && c.actionId == 'ott_marketing') {
+          AssistantGovernance.recordMarketingRun(
+            state,
+            targetKey: 'ott:${c.args['platformId']}',
+            roleId: profile.role.id,
+            spendM: c.costM,
+            cooldownDays: 45,
+          );
+        }
+        return r;
       case 'ott_price_adjust':
         return OttSystem.configurePlan(
           state,
@@ -3259,6 +3585,21 @@ class AssistantSystem {
         return GameStudioSystem.retireGame(state, c.args['projectId'] as int);
       case 'game_tech_upgrade':
         return GameStudioSystem.upgradeTech(state, c.args['studioId'] as int);
+      case 'game_publish_deal':
+        return GamePublishingSystem.signPublishingDeal(
+          state,
+          projectId: c.args['projectId'] as int,
+          publisherCompanyId: payerId,
+          advanceM: (c.args['advance'] as num).toDouble(),
+          revenueSharePct: (c.args['revSharePct'] as num).toDouble(),
+        );
+      case 'game_dlc':
+        return GamePublishingSystem.releaseDlc(
+          state,
+          c.args['projectId'] as int,
+          dlcTitle: c.args['dlcTitle'] as String,
+          devCostM: (c.args['cost'] as num).toDouble(),
+        );
       case 'social_found':
         return SocialPlatformSystem.foundPlatform(
           state,
@@ -3312,6 +3653,30 @@ class AssistantSystem {
           c.args['chainId'] as String,
           ticketPriceIndex: (c.args['priceIndex'] as num).toDouble(),
         );
+      case 'cinema_optimize_bookings':
+        final fromB = state.v61.cinemaBookings.where((b) => b.id == c.args['fromId'] && b.active).firstOrNull;
+        final toB = state.v61.cinemaBookings.where((b) => b.id == c.args['toId'] && b.active).firstOrNull;
+        final shift = (c.args['screens'] as int?) ?? 6;
+        if (fromB == null || toB == null || fromB.screens <= shift) {
+          return const SimResult.failure('Bookings changed before reallocation.');
+        }
+        fromB.screens -= shift;
+        toB.screens += shift;
+        return SimResult.success(toB, 'Shifted $shift screens from booking #${fromB.id} to #${toB.id}.');
+      case 'finance_refinance_proposal':
+        final comp = state.companyById(payerId);
+        final loan = comp?.loans.where((l) => l.id == c.args['loanId'] && !l.isRepaid).firstOrNull;
+        if (comp == null || loan == null) {
+          return const SimResult.failure('Selected loan unavailable for refinancing.');
+        }
+        final fee = (c.args['fee'] as num).toDouble();
+        final newApr = (c.args['newApr'] as num).toDouble();
+        if (!comp.ledger.spend(TxCategory.interest, fee, idempotencyKey: 'refi_${loan.id}_${state.calendar.dayIndex}')) {
+          return SimResult.failure('Insufficient cash for ${SimMath.formatMoney(fee)} refinancing fee.');
+        }
+        final oldApr = loan.annualRate;
+        loan.annualRate = SimMath.round2(newApr);
+        return SimResult.success(loan, 'Refinanced Loan #${loan.id} from ${(oldApr * 100).toStringAsFixed(1)}% to ${(newApr * 100).toStringAsFixed(1)}% APR.');
       case 'finance_repay':
         return FinanceSystem.repayLoan(
           state,
@@ -3448,6 +3813,10 @@ class AssistantSystem {
           }
         case 'ott_launch_market':
         case 'ott_license_title':
+        case 'ott_license_series':
+        case 'ott_renew_rights':
+        case 'ott_commission_movie':
+        case 'ott_marketing':
         case 'ott_price_adjust':
         case 'ott_original_series':
         case 'ott_renew_series':

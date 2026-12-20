@@ -44,3 +44,16 @@ Executed against `packages/bow_sim` after `dart analyze --fatal-infos` (`No issu
 - No physical Android device screenshot capture or frame-time profiling was performed locally in Termux; UI layout responsiveness (`320/360/390/412` portrait and `900x700` tablet) is verified by automated Flutter widget tests on GitHub Actions CI.
 - `mobile/test/widget_test.dart` exercises the simplified 4-tab OTT UI (`Overview`, `Content`, `Growth`, `Assistant` + `Storefront` preview), `Quick Setup`, and `Movie Studio Priority`, but does not automate a full multi-year interactive tap-through on Android hardware.
 - Advanced sub-flows inside OTT (`Content` / `Growth` chip strips) retain existing v52/v61 sheet widgets without redesigning every nested modal.
+
+## v62.1.0 Deep Gaps Verification (`35/35` Local v60–v62.1 PASS)
+
+After adding full essential crew selection, editable proposals, 9 new validated assistant actions (38 total `actionId`s), 8-step wizard growth targets, and quarterly/annual reports (`maxReports = 48`):
+
+- `dart analyze --fatal-infos`: `No issues found!`
+- `v60 [1–12]`: `12/12 PASS` (`3y OmniEmpire`: `groupCash=$1.98B · games=15 · ip=135 · subs=1`)
+- `v61 [1–10]`: `10/10 PASS` (`2y AutoForge`: `projects=10 · launched=8`; `3y IntelEmpire`: `cash=$1.87B · games=15 (launched=13) · snaps=36 · evals=60 · articles=60`)
+- `v62 [1–10]`: `10/10 PASS` (`Scenario A-G 2.3y`: `cash=$2.72B · ottSubs=45.75M · games=11 (launched=9) · socMau=11.43M · proposals=25`)
+- `v62.1 [1–3]`: `3/3 PASS`
+  - `[1]` Essential crew (`writer`, `cinematographer`, `editor`, `composer`) picked & forwarded; invalid edits rejected; valid edits re-forecasted; `v62.0` proposal JSON without `'crew'` loads cleanly.
+  - `[2]` `weekly`, `monthly`, `quarterly`, and `annual` `ExecutiveReport`s all retained after raising `maxReports` from `14` to `48`; refinancing proposal respects approval gate.
+  - `[3]` Game publishing deal & expansion DLC executed through `GamePublishingSystem`; cinema assistant reallocated screens from low-yield to high-yield active `CinemaBooking`.

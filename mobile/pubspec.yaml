@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v62.0.0 — Intelligent Assistants: Centralized Governance, Researched Proposals, Budget/Approval Integrity, Marketing Coordination & Simplified 4-Tab OTT."
+description: "Box Office War v62.1.0 — Deep Intelligent Assistants: Full Crew Proposals, Editable Proposals, 8-Step Setup Wizard, OTT Commission/Series/Renewals, Game Deals/DLC, Cinema Booking Reallocation, Finance Refinancing & Periodic Reports."
 publish_to: 'none'
-version: 62.0.0+110
+version: 62.1.0+111
 
 environment:
   sdk: ^3.5.0

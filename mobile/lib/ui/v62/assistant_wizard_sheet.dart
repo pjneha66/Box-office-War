@@ -59,12 +59,51 @@ class _AssistantWizardBodyState extends State<_AssistantWizardBody> {
   late double _reserveM;
   late bool _requireApproval;
   final Set<String> _enabledPerms = {};
+  final _targetValueCtrl = TextEditingController();
+  String _targetMetric = '';
+
+  @override
+  void dispose() {
+    _targetValueCtrl.dispose();
+    super.dispose();
+  }
+
+  List<(String, String)> get _metricOptions => switch (widget.role) {
+        AssistantRole.ott => const [
+            ('', 'None'),
+            ('subscribers_m', 'Paid Subscribers (M)'),
+            ('group_cash_m', 'Group Cash (\$M)'),
+          ],
+        AssistantRole.gameStudio => const [
+            ('', 'None'),
+            ('game_revenue_annual_m', 'Annual Game Revenue (\$M)'),
+            ('game_mau_m', 'Game MAU (M)'),
+          ],
+        AssistantRole.social => const [
+            ('', 'None'),
+            ('social_mau_m', 'Social MAU (M)'),
+            ('social_ad_revenue_annual_m', 'Social Ad Revenue (\$M)'),
+          ],
+        AssistantRole.cinema => const [
+            ('', 'None'),
+            ('cinema_screens', 'Total Screens'),
+            ('group_cash_m', 'Group Cash (\$M)'),
+          ],
+        _ => const [
+            ('', 'None'),
+            ('group_cash_m', 'Group Cash (\$M)'),
+            ('reputation', 'Studio Reputation'),
+          ],
+      };
 
   List<(String, String)> get _rolePerms => switch (widget.role) {
         AssistantRole.ott => const [
             (AssistantPermission.createOriginalMovies, 'Create Original Movies'),
             (AssistantPermission.createSeries, 'Create Series'),
+            (AssistantPermission.commissionContent, 'Commission Indie Films'),
             (AssistantPermission.licenseMovies, 'License Existing Movies'),
+            (AssistantPermission.licenseSeries, 'License Existing Series'),
+            (AssistantPermission.renewRights, 'Renew Catalog Rights'),
             (AssistantPermission.renewSeries, 'Renew Profitable Series'),
             (AssistantPermission.changeReleaseDates, 'Schedule Premieres'),
             (AssistantPermission.managePrices, 'Adjust Subscription Prices'),
@@ -72,7 +111,8 @@ class _AssistantWizardBodyState extends State<_AssistantWizardBody> {
             (AssistantPermission.upgradeTech, 'Upgrade Streaming Tech'),
           ],
         AssistantRole.gameStudio => const [
-            (AssistantPermission.developGames, 'Develop & QA Games'),
+            (AssistantPermission.developGames, 'Develop, QA & DLC'),
+            (AssistantPermission.publishGames, 'Publishing Deals'),
             (AssistantPermission.manageMarketing, 'Market Games'),
             (AssistantPermission.upgradeTech, 'Upgrade Studio Tech'),
             (AssistantPermission.cancelProjects, 'Cancel Doomed Games'),
@@ -137,6 +177,21 @@ class _AssistantWizardBodyState extends State<_AssistantWizardBody> {
           permissionKey: p.$1,
           allowed: _enabledPerms.contains(p.$1),
         );
+      }
+      final rawTarget = double.tryParse(_targetValueCtrl.text.trim());
+      if (_targetMetric.isNotEmpty && rawTarget != null && rawTarget > 0) {
+        final label = _metricOptions.firstWhere((e) => e.$1 == _targetMetric, orElse: () => ('', 'Target')).$2;
+        final tRes = AssistantSystem.addTask(
+          ws,
+          widget.role,
+          name: '${widget.entityLabel}: $label ${rawTarget.toStringAsFixed(1)}',
+          metricId: _targetMetric,
+          targetValue: rawTarget,
+          deadlineDays: 365,
+          targetEntityKey: widget.entityKey,
+          maxBudgetM: _annualM,
+        );
+        if (!tRes.ok) return tRes;
       }
       return SimResult.success(true, 'Saved assistant setup for ${widget.entityLabel}.');
     });
@@ -239,12 +294,43 @@ class _AssistantWizardBodyState extends State<_AssistantWizardBody> {
             ],
           ),
           const SizedBox(height: 8),
+          Text('7. Approval Policy', style: t.titleMedium),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Require CEO Approval Over \$25M'),
             subtitle: const Text('Large bets reserve funds and pause for your sign-off.'),
             value: _requireApproval,
             onChanged: (v) => setState(() => _requireApproval = v),
+          ),
+          const SizedBox(height: 8),
+          Text('8. Growth Target (Optional)', style: t.titleMedium),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey('tm_$_targetMetric'),
+                  isExpanded: true,
+                  initialValue: _metricOptions.any((e) => e.$1 == _targetMetric) ? _targetMetric : '',
+                  decoration: const InputDecoration(labelText: 'Metric'),
+                  items: [
+                    for (final m in _metricOptions)
+                      DropdownMenuItem(value: m.$1, child: Text(m.$2, overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (v) => setState(() => _targetMetric = v ?? ''),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _targetValueCtrl,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Target'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           SizedBox(
