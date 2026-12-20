@@ -26,10 +26,11 @@ import '../models/empire_models.dart';
 import '../models/enums.dart';
 import '../models/movie.dart';
 import '../models/ott.dart';
-import '../models/rights.dart';
 import '../models/v61_models.dart';
+import '../models/v62_models.dart';
 import '../models/world_state.dart';
 import 'assistant_budget_engine.dart';
+import 'assistant_intelligence.dart';
 import 'cinema_ops_system.dart';
 import 'corporate_system.dart';
 import 'era_system.dart';
@@ -40,6 +41,7 @@ import 'ma_system.dart';
 import 'marketing_system.dart';
 import 'movie_system.dart';
 import 'ott_system.dart';
+import 'rights_system.dart';
 import 'series_system.dart';
 import 'social_platform_system.dart';
 
@@ -74,9 +76,14 @@ class _Candidate {
     required this.payerCompanyId,
     this.costM = 0.0,
     this.commitmentM = 0.0,
+    this.recurringMonthlyM = 0.0,
     this.expectedBenefitM = 0.0,
     this.risk = 0.3,
     this.targetId = '',
+    this.entityKey = '',
+    this.permissionKey = '',
+    this.baselineMetricValue = 0.0,
+    this.metricLabel = '',
     this.args = const {},
     this.reviewDays = 90,
   });
@@ -88,9 +95,14 @@ class _Candidate {
   final String payerCompanyId;
   final double costM;
   final double commitmentM;
+  final double recurringMonthlyM;
   final double expectedBenefitM;
   final double risk; // 0..1
   final String targetId;
+  final String entityKey;
+  final String permissionKey;
+  final double baselineMetricValue;
+  final String metricLabel;
   final Map<String, dynamic> args;
   final int reviewDays;
   double score = 0.0;
@@ -772,10 +784,18 @@ class AssistantSystem {
         year: cal.year,
         month: cal.current.month,
       );
-      if (!profile.enabled || profile.mode == AssistantMode.manual) continue;
+      if (!profile.enabled || profile.mode == AssistantMode.manual || profile.mode == AssistantMode.off) {
+        state.v62.inactivityReasonByRole[role.id] = profile.mode == AssistantMode.off
+            ? 'Switched OFF'
+            : 'Manual player control';
+        continue;
+      }
       // Emergency stop halts all new planning immediately — including advisory
       // recommendations — while contractual obligations keep settling elsewhere.
-      if (empire.emergencyStop) break;
+      if (empire.emergencyStop) {
+        state.v62.inactivityReasonByRole[role.id] = 'Global Emergency Stop is engaged';
+        break;
+      }
       final cadence = planCadenceDays[role] ?? 7;
       if (today - profile.lastPlanDay < cadence) continue;
       profile.lastPlanDay = today;
@@ -1159,7 +1179,11 @@ class AssistantSystem {
     final today = state.calendar.dayIndex;
     if (profile.cooldownUntilDay > today) return;
     final candidates = _gather(state, profile);
-    if (candidates.isEmpty) return;
+    if (candidates.isEmpty) {
+      state.v62.inactivityReasonByRole[profile.role.id] =
+          'No justified opportunities right now (existing supply sufficient or prerequisites unmet).';
+      return;
+    }
     final plan = state.v61.planFor(profile.role.id);
     // Clean expired per-action blocked cooldowns.
     plan.blockedUntilDayByKey.removeWhere((_, until) => until <= today);
@@ -1179,7 +1203,11 @@ class AssistantSystem {
       final blockKey = '${c.actionId}:${c.targetId}';
       return (plan.blockedUntilDayByKey[blockKey] ?? 0) <= today;
     }).toList();
-    if (eligible.isEmpty) return;
+    if (eligible.isEmpty) {
+      state.v62.inactivityReasonByRole[profile.role.id] =
+          'All candidate actions had negative risk-adjusted return or are on cooldown.';
+      return;
+    }
 
     if (profile.mode == AssistantMode.advisory) {
       var recs = 0;
@@ -1227,6 +1255,7 @@ class AssistantSystem {
             expectedCostM: cand.costM,
             status: AssistantActionStatus.blocked,
             targetId: cand.targetId,
+            entityKey: cand.entityKey,
             reviewDay: 0,
           );
         }
@@ -1249,6 +1278,7 @@ class AssistantSystem {
         actionKey: resKey,
         immediateM: cand.costM,
         futureCommitmentM: cand.commitmentM,
+        recurringMonthlyM: cand.recurringMonthlyM,
         ttlDays: 2,
       );
       final execRes = _executeAndRecord(state, profile, cand);
@@ -1256,16 +1286,27 @@ class AssistantSystem {
         AssistantBudgetEngine.consumeByKey(state, resKey);
         if (cand.targetId.isNotEmpty) usedTargets.add(tgtKey);
         // Track per-entity annual spend when linked to a specific entity profile.
-        final entKey = cand.args['entityKey'];
-        if (entKey is String && entKey.isNotEmpty) {
-          final ep = entityProfileFor(state, entKey);
-          ep.spentYearM = SimMath.round2(ep.spentYearM + cand.costM + cand.commitmentM);
+        final entKey = cand.entityKey.isNotEmpty
+            ? cand.entityKey
+            : (cand.args['entityKey'] is String ? cand.args['entityKey'] as String : '');
+        if (entKey.isNotEmpty) {
+          // Only update an existing explicit profile — never auto-create a disabled
+          // EntityManagementProfile here (that would silently turn the business OFF!).
+          final ep = state.v61.entityProfiles[entKey];
+          if (ep != null) {
+            ep.spentYearM = SimMath.round2(ep.spentYearM + cand.costM + cand.commitmentM);
+          }
         }
+        state.v62.inactivityReasonByRole[profile.role.id] = 'Active: executed ${cand.actionId}';
         executed++;
       } else {
         AssistantBudgetEngine.releaseByKey(state, resKey);
         plan.blockedUntilDayByKey[tgtKey] = today + 21;
       }
+    }
+    if (executed == 0) {
+      state.v62.inactivityReasonByRole[profile.role.id] =
+          'Blocked by permissions, budget reserves, or awaiting CEO approval.';
     }
   }
 
@@ -1318,6 +1359,19 @@ class AssistantSystem {
     if (profile.cooldownUntilDay > today) {
       return (allowed: false, needsApproval: false, record: false, reason: 'assistant is in cooldown');
     }
+    // v62 Centralized individual business & granular permission gate!
+    final entKey = c.entityKey.isNotEmpty
+        ? c.entityKey
+        : (c.args['entityKey'] is String ? c.args['entityKey'] as String : '');
+    final entGate = AssistantGovernance.checkEntityAndPermission(
+      state,
+      entityKey: entKey,
+      permissionKey: c.permissionKey,
+      requireAutonomous: true,
+    );
+    if (!entGate.allowed) {
+      return (allowed: false, needsApproval: false, record: true, reason: entGate.reason);
+    }
     final lim = profile.limits;
     if (c.costM > lim.maxTransactionM + 0.001) {
       return (allowed: false, needsApproval: false, record: true, reason: 'cost exceeds maximum per-transaction limit');
@@ -1342,21 +1396,21 @@ class AssistantSystem {
       }
     }
     // Entity-level annual budget cap check (e.g., OTT Platform A vs B).
-    final entKey = c.args['entityKey'];
-    if (entKey is String && entKey.isNotEmpty && state.v61.entityProfiles.containsKey(entKey)) {
+    if (entKey.isNotEmpty && state.v61.entityProfiles.containsKey(entKey)) {
       final ep = state.v61.entityProfiles[entKey]!;
       if (ep.spentYearM + c.costM + c.commitmentM > ep.annualBudgetM + 0.001) {
         return (allowed: false, needsApproval: false, record: true, reason: '${ep.label} annual budget cap reached');
       }
     }
     // ACTUAL paying company ledger & liquidity + shared reservation pool!
-    if (c.costM > 0 || c.commitmentM > 0) {
+    if (c.costM > 0 || c.commitmentM > 0 || c.recurringMonthlyM > 0) {
       final check = AssistantBudgetEngine.checkAffordability(
         state,
         payerCompanyId: c.payerCompanyId,
         profile: profile,
         immediateM: c.costM,
         futureCommitmentM: c.commitmentM,
+        recurringMonthlyM: c.recurringMonthlyM,
         excludeActionKey: excludeReservationKey,
         isDebtAction: c.category == 'loan',
       );
@@ -1426,7 +1480,15 @@ class AssistantSystem {
           m.phase == ProductionPhase.cancelled) {
         continue;
       }
-      final remaining = m.budgetM - m.totalCostM;
+      // v62 fix: use m.spentM (production spend), NOT m.totalCostM (which mixes marketing!)
+      final remaining = m.budgetM - m.spentM;
+      if (remaining > 0) total += remaining;
+    }
+    for (final s in state.series) {
+      if (!_inGroup(state, s.ownerCompanyId) || s.status == 'cancelled') continue;
+      final sn = s.currentSeason;
+      if (sn == null || sn.phase == ProductionPhase.released || sn.phase == ProductionPhase.cancelled) continue;
+      final remaining = sn.totalBudgetM - sn.spentM;
       if (remaining > 0) total += remaining;
     }
     return SimMath.round2(total);
@@ -1492,6 +1554,9 @@ class AssistantSystem {
     final dup = state.empire.approvals.any((a) =>
         a.isPending && a.role == profile.role && a.actionId == c.actionId && a.targetId == c.targetId);
     if (dup) return;
+    final entKey = c.entityKey.isNotEmpty
+        ? c.entityKey
+        : (c.args['entityKey'] is String ? c.args['entityKey'] as String : '');
     final approval = AssistantApproval(
       id: state.empire.nextAssistantId(),
       role: profile.role,
@@ -1501,13 +1566,20 @@ class AssistantSystem {
       requestedDay: state.calendar.dayIndex,
       expiresDay: state.calendar.dayIndex + 21,
       costM: c.costM,
+      commitmentM: c.commitmentM,
+      recurringMonthlyM: c.recurringMonthlyM,
+      requiredReserveM: profile.limits.minCashReserveM,
+      maxAuthorizedCostM: SimMath.round2(c.costM > 0 ? c.costM * 1.1 : c.commitmentM),
+      payerCompanyId: c.payerCompanyId,
+      entityKey: entKey,
+      permissionKey: c.permissionKey,
       expectedBenefitM: c.expectedBenefitM,
       targetId: c.targetId,
       args: c.args,
       status: 'pending',
     );
     state.empire.approvals.insert(0, approval);
-    if (c.costM > 0 || c.commitmentM > 0) {
+    if (c.costM > 0 || c.commitmentM > 0 || c.recurringMonthlyM > 0) {
       AssistantBudgetEngine.reserve(
         state,
         payerCompanyId: c.payerCompanyId,
@@ -1515,6 +1587,7 @@ class AssistantSystem {
         actionKey: 'appr_${approval.id}',
         immediateM: c.costM,
         futureCommitmentM: c.commitmentM,
+        recurringMonthlyM: c.recurringMonthlyM,
         ttlDays: 21,
       );
     }
@@ -1532,19 +1605,41 @@ class AssistantSystem {
       return const SimResult.failure('Emergency stop is engaged. Release it before approving actions.');
     }
     final profile = state.empire.assistant(a.role);
-    if (!profile.enabled) return SimResult.failure('${a.role.label} is switched off.');
+    if (!profile.enabled || profile.mode == AssistantMode.off) {
+      return SimResult.failure('${a.role.label} is switched off.');
+    }
+    final payerId = a.payerCompanyId.isNotEmpty
+        ? a.payerCompanyId
+        : (a.args['payer'] is String ? a.args['payer'] as String : state.playerCompanyId);
+    // v62 fix: preserve FULL commitment, recurring, payer, entity & permission info!
     final c = _Candidate(
       actionId: a.actionId,
       category: _categoryForAction(a.actionId),
       summary: a.summary,
       rationale: a.rationale,
-      payerCompanyId: (a.args['payer'] is String ? a.args['payer'] as String : state.playerCompanyId),
+      payerCompanyId: payerId,
       costM: a.costM,
+      commitmentM: a.commitmentM,
+      recurringMonthlyM: a.recurringMonthlyM,
       expectedBenefitM: a.expectedBenefitM,
       targetId: a.targetId,
+      entityKey: a.entityKey,
+      permissionKey: a.permissionKey,
       args: a.args,
       reviewDays: 90,
     );
+    // Explicit entity & permission revalidation before execution!
+    final entGate = AssistantGovernance.checkEntityAndPermission(
+      state,
+      entityKey: c.entityKey,
+      permissionKey: c.permissionKey,
+      requireAutonomous: false,
+    );
+    if (!entGate.allowed) {
+      AssistantBudgetEngine.releaseByKey(state, 'appr_${a.id}');
+      a.status = 'rejected';
+      return SimResult.failure('Cannot approve: ${entGate.reason}.');
+    }
     final auth = _authorize(state, profile, c, excludeReservationKey: 'appr_${a.id}');
     if (!auth.allowed) {
       AssistantBudgetEngine.releaseByKey(state, 'appr_${a.id}');
@@ -1555,7 +1650,7 @@ class AssistantSystem {
     if (!res.ok) {
       AssistantBudgetEngine.releaseByKey(state, 'appr_${a.id}');
       a.status = 'expired';
-      return SimResult.failure(res.message);
+      return SimResult.failure(res.error.isNotEmpty ? res.error : res.message);
     }
     AssistantBudgetEngine.consumeByKey(state, 'appr_${a.id}');
     a.status = 'approved';
@@ -1606,6 +1701,10 @@ class AssistantSystem {
     required int reviewDay,
     double actualBenefitM = 0.0,
     double actualCostM = 0.0,
+    String entityKey = '',
+    String outcomeStatus = AssistantOutcomeStatus.pendingEvaluation,
+    double baselineMetricValue = 0.0,
+    String metricLabel = '',
   }) {
     profile.decisions.insert(
       0,
@@ -1622,6 +1721,10 @@ class AssistantSystem {
         actualCostM: actualCostM,
         status: status,
         targetId: targetId,
+        entityKey: entityKey,
+        outcomeStatus: outcomeStatus,
+        baselineMetricValue: baselineMetricValue,
+        metricLabel: metricLabel,
         reviewDay: reviewDay,
       ),
     );
@@ -1645,9 +1748,19 @@ class AssistantSystem {
       profile.lifetimeExpectedBenefitM = SimMath.round2(profile.lifetimeExpectedBenefitM + c.expectedBenefitM);
       profile.executedCount++;
       profile.consecutiveFailures = 0;
+      if (c.actionId == 'movie_marketing' || c.actionId == 'game_marketing') {
+        AssistantGovernance.recordMarketingRun(
+          state,
+          targetKey: '${c.actionId.startsWith('movie') ? 'movie' : 'game'}:${c.targetId}',
+          roleId: profile.role.id,
+          spendM: actualSpend,
+          cooldownDays: 30,
+        );
+      }
+      final valTarget = _targetIdOf(res.value);
       final targetId = res.value is int
           ? '${res.value}'
-          : (c.targetId.isNotEmpty ? c.targetId : _targetIdOf(res.value));
+          : (valTarget.isNotEmpty ? valTarget : c.targetId);
       _record(
         state,
         profile,
@@ -1659,6 +1772,10 @@ class AssistantSystem {
         actualCostM: actualSpend,
         status: AssistantActionStatus.executed,
         targetId: targetId,
+        entityKey: c.entityKey,
+        outcomeStatus: AssistantOutcomeStatus.pendingEvaluation,
+        baselineMetricValue: c.baselineMetricValue,
+        metricLabel: c.metricLabel,
         reviewDay: state.calendar.dayIndex + c.reviewDays,
       );
     } else {
@@ -1672,7 +1789,7 @@ class AssistantSystem {
         profile,
         actionId: c.actionId,
         summary: c.summary,
-        rationale: '${c.rationale} — failed: ${res.message}',
+        rationale: '${c.rationale} — failed: ${res.error.isNotEmpty ? res.error : res.message}',
         expectedBenefitM: c.expectedBenefitM,
         expectedCostM: c.costM,
         status: AssistantActionStatus.failed,
@@ -1736,77 +1853,109 @@ class AssistantSystem {
 
   static List<_Candidate> _gatherMovie(WorldState state, AssistantProfile profile) {
     final out = <_Candidate>[];
+    final movieEntKey = 'movie:${state.playerCompanyId}';
+    if (!AssistantGovernance.checkEntityAndPermission(state, entityKey: movieEntKey, permissionKey: '', requireAutonomous: false).allowed &&
+        AssistantGovernance.effectiveEntityMode(state, movieEntKey) == 'off') {
+      return out;
+    }
     final activeMovies = state.movies
-        .where((m) => _inGroup(state, m.ownerCompanyId) && m.ownerCompanyId == state.playerCompanyId)
+        .where((m) => m.ownerCompanyId == state.playerCompanyId)
         .where((m) => m.phase != ProductionPhase.released && m.phase != ProductionPhase.cancelled)
         .length;
     final maxProjects = profile.limits.maxActiveProjects;
     final budgetRoom = _remainingProjectBudget(state, profile);
     if (activeMovies < maxProjects && budgetRoom > 4.0) {
       final genreId = _pickMovieGenre(state, profile);
-      final trend = _genreTrend(state, genreId);
-      final scale = budgetRoom >= 45
-          ? MovieScale.tentpole
-          : budgetRoom >= 18
-              ? MovieScale.event
-              : budgetRoom >= 7
-                  ? MovieScale.mid
-                  : budgetRoom >= 2.5
-                      ? MovieScale.indie
-                      : MovieScale.micro;
-      final def = ContentData.scaleDef(scale);
-      final cap = SimMath.min(def.maxBudget, profile.limits.maxProjectBudgetM);
-      if (budgetRoom >= def.minBudget && cap >= def.minBudget) {
-        final budget = SimMath.round2(SimMath.clamp(budgetRoom, def.minBudget, cap));
-        // Preview-only RNG so Advisory recommendations never advance the
-        // world's deterministic random stream.
-        final nameRng = SeededRng(state: state.rng.state);
-        final title = '${nameRng.pick(NamePools.rivalMoviePrefixes)} ${nameRng.pick(NamePools.rivalMovieNouns)}';
-        final eBenefit = SimMath.round2(budget * (0.55 * trend + (scale == MovieScale.tentpole ? 0.35 : 0.1)));
+      final marketId = profile.targetMarketId.isEmpty ? state.primaryMarketId : profile.targetMarketId;
+      // Evaluate multiple production scales instead of always picking the largest!
+      final candidateScales = [
+        MovieScale.indie,
+        MovieScale.mid,
+        if (profile.strategy == 'blockbuster' || profile.limits.maxProjectBudgetM >= 95) MovieScale.event,
+      ];
+      ContentProposal? bestProp;
+      double bestScore = -999999.0;
+      for (final scale in candidateScales) {
+        final def = ContentData.scaleDef(scale);
+        final cap = SimMath.min(def.maxBudget, profile.limits.maxProjectBudgetM);
+        final budget = SimMath.round2(SimMath.clamp(SimMath.min(budgetRoom, def.defaultBudget), def.minBudget, cap));
+        if (budgetRoom < def.minBudget || cap < def.minBudget) continue;
+        final prop = AssistantGovernance.buildResearchedMovieProposal(
+          state,
+          companyId: state.playerCompanyId,
+          role: AssistantRole.movieStudio,
+          entityKey: movieEntKey,
+          kind: 'movie',
+          genreId: genreId,
+          marketId: marketId,
+          scale: scale,
+          budgetM: budget,
+          targetAudience: profile.targetAudience,
+        );
+        if (prop == null || !prop.isCompleteForMovie) continue;
+        final adj = (prop.expectedBaseM - prop.budgetM * 1.45) - prop.riskScore * prop.budgetM * 0.4;
+        if (adj > bestScore) {
+          bestScore = adj;
+          bestProp = prop;
+        }
+      }
+      if (bestProp != null && bestScore > -bestProp.budgetM * 0.15) {
+        final netExp = SimMath.round2(bestProp.expectedBaseM - bestProp.budgetM * 1.35);
         out.add(_Candidate(
           actionId: 'movie_greenlight',
           category: 'production',
-          summary: 'Greenlight "$title" ($genreId, ${def.name}, ${SimMath.formatMoney(budget)})',
-          rationale: 'Genre demand for $genreId is ${(trend * 100).round()}% of baseline and the studio has '
-              '$activeMovies of $maxProjects project slots in use.',
+          summary: 'Greenlight "${bestProp.title}" (${bestProp.genreId}, ${bestProp.scaleId}, ${SimMath.formatMoney(bestProp.budgetM)})',
+          rationale: bestProp.rationale,
           payerCompanyId: state.playerCompanyId,
-          costM: SimMath.round2(budget * 0.2),
-          commitmentM: SimMath.round2(budget * 0.8),
-          expectedBenefitM: eBenefit,
-          risk: 0.55,
+          costM: SimMath.round2(bestProp.budgetM * 0.2),
+          commitmentM: SimMath.round2(bestProp.budgetM * 0.8),
+          expectedBenefitM: netExp > 1.0 ? netExp : SimMath.round2(bestProp.budgetM * 0.2),
+          risk: bestProp.riskScore,
+          targetId: '${bestProp.id}',
+          entityKey: movieEntKey,
+          permissionKey: AssistantPermission.createOriginalMovies,
+          metricLabel: 'movie_profit_M',
           args: {
             'payer': state.playerCompanyId,
-            'title': title,
-            'genreId': genreId,
-            'scale': scale.id,
-            'budget': budget,
+            'entityKey': movieEntKey,
+            'proposalId': bestProp.id,
+            'title': bestProp.title,
+            'genreId': bestProp.genreId,
+            'scale': bestProp.scaleId,
+            'budget': bestProp.budgetM,
           },
           reviewDays: 400,
         ));
       }
     }
-    // Marketing for films that are finished or about to release.
+    // Marketing for unprotected films needing awareness (coordinated!)
     for (final m in state.movies) {
       if (m.ownerCompanyId != state.playerCompanyId) continue;
+      if (AssistantGovernance.isMovieProtected(state, m)) continue;
       if (m.phase != ProductionPhase.ready && m.phase != ProductionPhase.postProduction) continue;
-      if (m.marketing.spendM >= m.budgetM * 0.75) continue;
-      final desired = SimMath.round2(SimMath.clamp(m.budgetM * 0.25, 0.5, profile.limits.maxTransactionM));
-      if (desired <= 0.2) continue;
+      if (m.marketing.awareness >= 0.72 || m.marketing.spendM >= m.budgetM * 0.65) continue;
+      if (!AssistantGovernance.canRunMarketing(state, targetKey: 'movie:${m.id}', roleId: profile.role.id)) continue;
+      final gap = (0.72 - m.marketing.awareness).clamp(0.05, 0.72);
+      final desired = SimMath.round2(SimMath.clamp(m.budgetM * 0.12 + gap * 10.0, 0.5, profile.limits.maxTransactionM));
       out.add(_Candidate(
         actionId: 'movie_marketing',
         category: 'operating',
-        summary: 'Fund ${SimMath.formatMoney(desired)} theatrical marketing for "${m.title}"',
-        rationale: 'Marketing is ${(m.budgetM > 0 ? m.marketing.spendM / m.budgetM * 100 : 0).round()}% of budget; '
-            'building awareness before release improves opening weekend.',
+        summary: 'Fund ${SimMath.formatMoney(desired)} marketing for "${m.title}" (awareness ${(m.marketing.awareness * 100).round()}%)',
+        rationale: 'Current awareness ${(m.marketing.awareness * 100).round()}% leaves opening-weekend upside; coordinated with Marketing.',
         payerCompanyId: state.playerCompanyId,
         costM: desired,
-        expectedBenefitM: SimMath.round2(desired * 1.55),
+        expectedBenefitM: SimMath.round2(desired * (0.9 + gap * 1.4)),
         risk: 0.35,
+        targetId: '${m.id}',
+        entityKey: movieEntKey,
+        permissionKey: AssistantPermission.manageMarketing,
+        baselineMetricValue: m.marketing.awareness,
+        metricLabel: 'awareness',
         args: {'payer': state.playerCompanyId, 'movieId': m.id, 'amount': desired},
         reviewDays: 120,
       ));
     }
-    // Script marketplace acquisitions (cheap IP for the slate).
+    // Script marketplace acquisitions (matched to strategy genres).
     if (activeMovies < maxProjects) {
       final options = state.scriptMarket.where((s) => !s.ownedByPlayer).toList()
         ..sort((a, b) => (b.scriptQuality / (b.rightsCostM + 1)).compareTo(a.scriptQuality / (a.rightsCostM + 1)));
@@ -1817,11 +1966,14 @@ class AssistantSystem {
             actionId: 'movie_option_script',
             category: 'licensing',
             summary: 'Option screenplay "${s.title}" for ${SimMath.formatMoney(s.rightsCostM)}',
-            rationale: 'Script quality ${s.scriptQuality.round()}/100 at ${SimMath.formatMoney(s.rightsCostM)} is the best value on the market.',
+            rationale: 'Script quality ${s.scriptQuality.round()}/100 at ${SimMath.formatMoney(s.rightsCostM)} fits upcoming slate needs.',
             payerCompanyId: state.playerCompanyId,
             costM: s.rightsCostM,
-            expectedBenefitM: SimMath.round2(s.scriptQuality * 0.06 + s.rightsCostM * 0.4),
+            expectedBenefitM: SimMath.round2(s.scriptQuality * 0.05 + s.rightsCostM * 0.3),
             risk: 0.25,
+            targetId: '${s.id}',
+            entityKey: movieEntKey,
+            permissionKey: AssistantPermission.licenseMovies,
             args: {'payer': state.playerCompanyId, 'opportunityId': s.id},
             reviewDays: 60,
           ));
@@ -1851,7 +2003,8 @@ class AssistantSystem {
     for (final plat in platforms) {
       final entKey = 'ott:${plat.id}';
       final entProf = state.v61.entityProfiles[entKey];
-      if (entProf != null && (!entProf.enabled || entProf.mode == 'manual')) continue;
+      final effMode = AssistantGovernance.effectiveEntityMode(state, entKey);
+      if (effMode == 'off' || effMode == 'manual') continue;
       final owner = state.companyById(plat.ownerCompanyId) ?? state.playerCompany;
       final originalsOnly = entProf?.hasPolicy('originals_only') ?? false;
       final preferLicensing = entProf?.hasPolicy('prefer_licensing') ?? false;
@@ -1874,63 +2027,93 @@ class AssistantSystem {
       final drought = upcomingSlots + inProdMovies + inProdSeries < 2;
 
       if (drought && !preferLicensing) {
-        // Original OTT movie (within ScaleDef.minBudget bounds: indie >=4, mid >=22)
-        final movBudget = lowBudgetMode ? 8.0 : 24.0;
-        final movGenre = _pickMovieGenre(state, profile);
-        out.add(_Candidate(
-          actionId: 'ott_original_movie',
-          category: 'production',
-          summary: 'Commission original ${movGenre.toUpperCase()} movie for ${plat.name} (${SimMath.formatMoney(movBudget)})',
-          rationale: 'Upcoming 180-day slate has $upcomingSlots confirmed release(s); starting production early prevents a content drought.',
-          payerCompanyId: owner.id,
-          costM: SimMath.round2(movBudget * 0.25),
-          commitmentM: movBudget,
-          expectedBenefitM: SimMath.round2(movBudget * 1.55 + plat.totalPaidSubscribersM * 0.35),
-          risk: lowBudgetMode ? 0.25 : 0.38,
-          targetId: '${plat.id}',
-          args: {
-            'payer': owner.id,
-            'platformId': plat.id,
-            'entityKey': entKey,
-            'title': _movieTitle(state, movGenre),
-            'genreId': movGenre,
-            'scale': lowBudgetMode ? MovieScale.indie.id : MovieScale.mid.id,
-            'budget': movBudget,
-          },
-          reviewDays: 240,
-        ));
-        // Original OTT series
-        final epCount = lowBudgetMode ? 6 : 8;
-        final epBudget = lowBudgetMode ? 1.2 : 2.2;
-        final serTotal = SimMath.round2(epCount * epBudget);
-        final serGenre = _pickMovieGenre(state, profile);
-        out.add(_Candidate(
-          actionId: 'ott_original_series',
-          category: 'production',
-          summary: 'Commission $epCount-ep original series for ${plat.name} (${SimMath.formatMoney(serTotal)})',
-          rationale: 'Multi-episode series drive retention across weeks and fill the upcoming 180-day drought.',
-          payerCompanyId: owner.id,
-          costM: SimMath.round2(serTotal * 0.25),
-          commitmentM: serTotal,
-          expectedBenefitM: SimMath.round2(serTotal * 1.7 + plat.totalPaidSubscribersM * 0.45),
-          risk: 0.32,
-          targetId: '${plat.id}',
-          args: {
-            'payer': owner.id,
-            'platformId': plat.id,
-            'entityKey': entKey,
-            'title': '${_movieTitle(state, serGenre)} Series',
-            'genreId': serGenre,
-            'episodes': epCount,
-            'budgetPerEp': epBudget,
-            'weekly': weeklyRetention,
-          },
-          reviewDays: 270,
-        ));
+        // v62: Researched Original OTT movie proposal (real director, cast, script!)
+        if (AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.createOriginalMovies)) {
+          final movScale = lowBudgetMode ? MovieScale.indie : MovieScale.mid;
+          final movBudget = lowBudgetMode ? 8.0 : 24.0;
+          final movGenre = _pickMovieGenre(state, profile);
+          final marketId = _platformPrimaryMarket(state, plat);
+          final prop = AssistantGovernance.buildResearchedMovieProposal(
+            state,
+            companyId: owner.id,
+            role: AssistantRole.ott,
+            entityKey: entKey,
+            kind: 'ott_movie',
+            genreId: movGenre,
+            marketId: marketId,
+            scale: movScale,
+            budgetM: movBudget,
+            platformId: plat.id,
+            releaseOffsetDays: 145,
+          );
+          if (prop != null && prop.isCompleteForMovie) {
+            out.add(_Candidate(
+              actionId: 'ott_original_movie',
+              category: 'production',
+              summary: 'Commission original ${movGenre.toUpperCase()} movie "${prop.title}" for ${plat.name} (${SimMath.formatMoney(movBudget)})',
+              rationale: '${prop.rationale} Fills 180d slate gap ($upcomingSlots scheduled).',
+              payerCompanyId: owner.id,
+              costM: SimMath.round2(movBudget * 0.25),
+              commitmentM: movBudget,
+              expectedBenefitM: SimMath.round2(movBudget * 1.45 + prop.expectedSubsImpactM * 8.0),
+              risk: prop.riskScore,
+              targetId: '${plat.id}',
+              entityKey: entKey,
+              permissionKey: AssistantPermission.createOriginalMovies,
+              baselineMetricValue: plat.totalPaidSubscribersM,
+              metricLabel: 'ott_subs_M',
+              args: {
+                'payer': owner.id,
+                'platformId': plat.id,
+                'entityKey': entKey,
+                'proposalId': prop.id,
+                'title': prop.title,
+                'genreId': movGenre,
+                'scale': movScale.id,
+                'budget': movBudget,
+              },
+              reviewDays: 240,
+            ));
+          }
+        }
+        // Original OTT series (respects createSeries permission!)
+        if (AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.createSeries)) {
+          final epCount = lowBudgetMode ? 6 : 8;
+          final epBudget = lowBudgetMode ? 1.2 : 2.2;
+          final serTotal = SimMath.round2(epCount * epBudget);
+          final serGenre = _pickMovieGenre(state, profile);
+          out.add(_Candidate(
+            actionId: 'ott_original_series',
+            category: 'production',
+            summary: 'Commission $epCount-ep original series for ${plat.name} (${SimMath.formatMoney(serTotal)})',
+            rationale: 'Multi-episode series drive weekly retention (churn ${(plat.currentChurnRateMonthly * 100).toStringAsFixed(1)}%) and fill 180d slate gap.',
+            payerCompanyId: owner.id,
+            costM: SimMath.round2(serTotal * 0.25),
+            commitmentM: serTotal,
+            expectedBenefitM: SimMath.round2(serTotal * 1.65 + plat.totalPaidSubscribersM * 0.4),
+            risk: 0.32,
+            targetId: '${plat.id}',
+            entityKey: entKey,
+            permissionKey: AssistantPermission.createSeries,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
+            args: {
+              'payer': owner.id,
+              'platformId': plat.id,
+              'entityKey': entKey,
+              'title': '${_movieTitle(state, serGenre)} Series',
+              'genreId': serGenre,
+              'episodes': epCount,
+              'budgetPerEp': epBudget,
+              'weekly': weeklyRetention,
+            },
+            reviewDays: 270,
+          ));
+        }
       }
 
       // 0b. Auto-renew profitable ended series on this platform.
-      if (autoRenewHits) {
+      if (autoRenewHits && AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.renewSeries)) {
         final renewable = state.series.where((s) {
           if (s.targetPlatformId != plat.id || s.status == 'cancelled') return false;
           final sn = s.currentSeason;
@@ -1948,20 +2131,26 @@ class AssistantSystem {
             payerCompanyId: owner.id,
             costM: estUpfront,
             commitmentM: prev.totalBudgetM,
-            expectedBenefitM: SimMath.round2(prev.totalBudgetM * 1.5),
+            expectedBenefitM: SimMath.round2(prev.totalBudgetM * 1.45),
             risk: 0.22,
             targetId: '${s.id}',
+            entityKey: entKey,
+            permissionKey: AssistantPermission.renewSeries,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
             args: {'payer': owner.id, 'seriesId': s.id, 'entityKey': entKey},
             reviewDays: 180,
           ));
         }
       }
 
-      // 0c. Legitimately schedule DELIVERED ready originals into open calendar dates.
+      // 0c. v62 fix: Schedule DELIVERED ready originals strictly onto their OWN target platform!
       final readyDirectMovies = state.movies.where((m) =>
           m.ownerCompanyId == owner.id &&
           m.phase == ProductionPhase.ready &&
           m.releaseStrategy == ReleaseStrategy.directToOtt &&
+          (m.directOttPlatformId == plat.id || m.directOttPlatformId == 0) &&
+          !AssistantGovernance.isMovieProtected(state, m) &&
           !state.programmingSlots.any((sl) => sl.isActiveSchedule && sl.sourceType == ProgrammingSourceType.movie && sl.productionId == m.id)).toList();
       if (readyDirectMovies.isNotEmpty) {
         final rm = readyDirectMovies.first;
@@ -1969,12 +2158,16 @@ class AssistantSystem {
           actionId: 'ott_schedule_premiere',
           category: 'operating',
           summary: 'Schedule premiere of delivered original "${rm.title}" on ${plat.name}',
-          rationale: 'Movie is completed and ready for legitimate OTT release with zero free-content bypass.',
+          rationale: 'Movie is completed and targeted for ${plat.name}; zero free-content bypass.',
           payerCompanyId: owner.id,
           costM: 0.0,
-          expectedBenefitM: SimMath.round2(6.0 + rm.qualityOverall * 0.12),
+          expectedBenefitM: SimMath.round2(4.0 + rm.qualityOverall * 0.08),
           risk: 0.08,
           targetId: '${rm.id}',
+          entityKey: entKey,
+          permissionKey: AssistantPermission.changeReleaseDates,
+          baselineMetricValue: plat.totalPaidSubscribersM,
+          metricLabel: 'ott_subs_M',
           args: {'payer': owner.id, 'platformId': plat.id, 'movieId': rm.id, 'day': today + 14},
           reviewDays: 60,
         ));
@@ -2006,7 +2199,11 @@ class AssistantSystem {
             expectedBenefitM: benefit,
             risk: 0.4,
             targetId: '${plat.id}',
-            args: {'payer': owner.id, 'platformId': plat.id, 'marketId': m.id, 'localization': 2.5},
+            entityKey: entKey,
+            permissionKey: AssistantPermission.expandMarkets,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
+            args: {'payer': owner.id, 'entityKey': entKey, 'platformId': plat.id, 'marketId': m.id, 'localization': 2.5},
             reviewDays: 180,
           ));
         }
@@ -2024,11 +2221,15 @@ class AssistantSystem {
           expectedBenefitM: SimMath.round2(2.2 + plat.totalPaidSubscribersM * 0.22),
           risk: 0.25,
           targetId: '${plat.id}',
-          args: {'payer': owner.id, 'platformId': plat.id},
+          entityKey: entKey,
+          permissionKey: AssistantPermission.upgradeTech,
+          baselineMetricValue: plat.currentChurnRateMonthly,
+          metricLabel: 'churn_rate',
+          args: {'payer': owner.id, 'entityKey': entKey, 'platformId': plat.id},
           reviewDays: 180,
         ));
       }
-      // 3. Acquire a catalog title with an exclusive regional license (unless originals_only).
+      // 3. Acquire a catalog title with a legitimate NON-EXCLUSIVE regional license (unless originals_only).
       if (originalsOnly) continue;
       final licensedIds = state.contracts
           .where((c) => c.licenseePlatformId == plat.id && (c.expiryDay == 0 || c.expiryDay > state.calendar.dayIndex))
@@ -2038,6 +2239,7 @@ class AssistantSystem {
           .where((t) =>
               !licensedIds.contains(t.id) &&
               !_inGroup(state, t.ownerCompanyId) &&
+              t.isDelivered &&
               t.quality >= 55)
           .toList()
         ..sort((a, b) => b.audienceDemand.compareTo(a.audienceDemand));
@@ -2048,15 +2250,19 @@ class AssistantSystem {
           out.add(_Candidate(
             actionId: 'ott_license_title',
             category: 'licensing',
-            summary: 'License "${t.title}" exclusively for ${plat.name} (${SimMath.formatMoney(fee)})',
+            summary: 'License "${t.title}" (non-exclusive) for ${plat.name} (${SimMath.formatMoney(fee)})',
             rationale: 'Catalog title demand ${t.audienceDemand.round()}/100 and quality ${t.quality.round()}/100 '
                 'supports subscriber retention in ${MarketsData.byId(_platformPrimaryMarket(state, plat)).shortName}.',
             payerCompanyId: owner.id,
             costM: fee,
-            expectedBenefitM: SimMath.round2(fee * 1.7 + t.quality * 0.04),
+            expectedBenefitM: SimMath.round2(fee * 1.45 + t.quality * 0.03),
             risk: 0.3,
             targetId: '${plat.id}',
-            args: {'payer': owner.id, 'platformId': plat.id, 'titleId': t.id, 'fee': fee},
+            entityKey: entKey,
+            permissionKey: AssistantPermission.licenseMovies,
+            baselineMetricValue: plat.totalPaidSubscribersM,
+            metricLabel: 'ott_subs_M',
+            args: {'payer': owner.id, 'entityKey': entKey, 'platformId': plat.id, 'titleId': t.id, 'fee': fee},
             reviewDays: 120,
           ));
         }
@@ -2082,8 +2288,13 @@ class AssistantSystem {
             expectedBenefitM: SimMath.round2(plat.totalPaidSubscribersM * (raising ? 0.55 : 0.3)),
             risk: raising ? 0.45 : 0.2,
             targetId: '${plat.id}',
+            entityKey: entKey,
+            permissionKey: AssistantPermission.managePrices,
+            baselineMetricValue: plat.currentSubRevenueMonthlyM,
+            metricLabel: 'ott_monthly_rev_M',
             args: {
               'payer': owner.id,
+              'entityKey': entKey,
               'platformId': plat.id,
               'planType': stdPlan.type.id,
               'price': newPrice,
@@ -2108,51 +2319,59 @@ class AssistantSystem {
     for (final studio in studios) {
       final owner = state.companyById(studio.ownerCompanyId);
       if (owner == null) continue;
+      final gEntKey = 'game_studio:${studio.id}';
+      if (AssistantGovernance.effectiveEntityMode(state, gEntKey) == 'off') continue;
       final active = state.empire.gameProjects
           .where((p) => p.studioId == studio.id && p.stage.isPreLaunch && !p.cancelled)
           .length;
       final maxConcurrent = studio.tier == GameStudioTier.indie ? 1 : (studio.tier == GameStudioTier.mobile ? 2 : 3);
       final slotCap = SimMath.min(maxConcurrent, profile.limits.maxActiveProjects).toInt();
       if (active < slotCap && profile.limits.maxActiveProjects > 0) {
-        final genre = _pickGameGenre(state, profile);
+        final topGenre = _pickGameGenre(state, profile);
         final scope = switch (studio.tier) {
           GameStudioTier.indie => 'small',
           GameStudioTier.mobile => 'small',
           GameStudioTier.midSize => 'medium',
           GameStudioTier.aaa => 'large',
         };
-        final platforms = _pickPlatforms(studio.tier, genre);
-        final minBudget = GameStudioSystem.minBudgetM(studio.tier, genre, platforms.length);
         final ceiling = SimMath.min(profile.limits.maxProjectBudgetM, profile.limits.maxTransactionM);
         final available = _remainingProjectBudget(state, profile);
         final cap = SimMath.min(ceiling, available);
-        if (cap >= minBudget) {
-          // Evaluate multiple project sizes and pick best risk-adjusted ROI
-          // instead of always maxing the budget!
+        // v62: Evaluate MULTIPLE distinct genres & budget tiers (not just 1 genre!)
+        final genreOptions = <GameGenre>{
+          topGenre,
+          GameGenre.action,
+          GameGenre.puzzle,
+          GameGenre.rpg,
+        }.toList();
+        GameProjectSpec? bestSpec;
+        GameForecast? bestFc;
+        double bestAdj = -999999.0;
+        for (final g in genreOptions) {
+          final platforms = _pickPlatforms(studio.tier, g);
+          final minBudget = GameStudioSystem.minBudgetM(studio.tier, g, platforms.length);
+          if (cap < minBudget) continue;
           final candidateBudgets = <double>{
             SimMath.round2(minBudget * 1.15),
-            SimMath.round2(SimMath.clamp(minBudget * 1.9, minBudget, cap)),
-            SimMath.round2(SimMath.clamp(cap * 0.72, minBudget, cap)),
+            SimMath.round2(SimMath.clamp(minBudget * 1.85, minBudget, cap)),
+            SimMath.round2(SimMath.clamp(cap * 0.68, minBudget, cap)),
           }.where((b) => b >= minBudget && b <= cap && b <= profile.limits.maxProjectBudgetM).toList();
           final team = SimMath.min(studio.staff, GameStudioSystem.recommendedTeamSize(studio.tier, scope)).toInt();
-          final mon = _pickMonetization(studio.tier, genre);
-          final franId = _matchingFranchiseId(state, genre.label);
-          GameProjectSpec? bestSpec;
-          GameForecast? bestFc;
-          double bestAdj = -999999.0;
+          final mon = _pickMonetization(studio.tier, g);
+          final franId = _matchingFranchiseId(state, g.id);
           for (final b in candidateBudgets) {
             final spec = GameProjectSpec(
-              title: _gameTitle(state, genre.label),
-              genreId: genre.id,
+              title: _gameTitle(state, g.label),
+              genreId: g.id,
               platforms: platforms,
               monetization: mon,
               budgetM: b,
               teamSize: SimMath.max(1, team).toInt(),
               engineId: b >= 25 ? 'unreal_like' : studio.engineId,
               scope: b >= minBudget * 2.5 && studio.tier != GameStudioTier.indie ? 'medium' : scope,
-              storyFocus: genre == GameGenre.rpg || genre == GameGenre.adventure ? 68 : 52,
-              playabilityFocus: 62,
-              techFocus: 58,
+              storyFocus: g == GameGenre.rpg || g == GameGenre.adventure ? 70 : 52,
+              playabilityFocus: 64,
+              techFocus: g == GameGenre.openWorld || g == GameGenre.multiplayer ? 66 : 56,
               marketingBudgetM: 0,
               isLiveService: mon != GameMonetization.premium,
               franchiseId: franId,
@@ -2165,43 +2384,49 @@ class AssistantSystem {
               bestFc = fc;
             }
           }
-          if (bestSpec != null && bestFc != null) {
-            final benefit = SimMath.round2(
-                SimMath.clamp(bestFc.expectedLifetimeRevenueM - bestFc.productionCostM, -bestSpec.budgetM, bestSpec.budgetM * 2.4));
-            out.add(_Candidate(
-              actionId: 'game_greenlight',
-              category: 'production',
-              summary: 'Greenlight "${bestSpec.title}" (${genre.label}, ${bestSpec.monetization.label}, ${SimMath.formatMoney(bestSpec.budgetM)}) at ${studio.name}',
-              rationale: 'Best risk-adjusted size evaluated across ${candidateBudgets.length} budgets: quality ${bestFc.expectedQuality.round()}/100, expected rev ${SimMath.formatMoney(bestFc.expectedLifetimeRevenueM)} (risk ${(bestFc.riskScore * 100).round()}%).',
-              payerCompanyId: owner.id,
-              costM: 0.0,
-              commitmentM: bestSpec.budgetM,
-              expectedBenefitM: benefit,
-              risk: bestFc.riskScore,
-              targetId: '${studio.id}',
-              args: {
-                'payer': owner.id,
-                'entityKey': 'game_studio:${studio.id}',
-                'studioId': studio.id,
-                'title': bestSpec.title,
-                'genreId': genre.id,
-                'platforms': platforms,
-                'monetization': bestSpec.monetization.id,
-                'budget': bestSpec.budgetM,
-                'teamSize': bestSpec.teamSize,
-                'engineId': bestSpec.engineId,
-                'scope': bestSpec.scope,
-                'liveService': bestSpec.isLiveService,
-                'franchiseId': bestSpec.franchiseId,
-              },
-              reviewDays: 540,
-            ));
-          }
+        }
+        if (bestSpec != null && bestFc != null) {
+          final benefit = SimMath.round2(
+              SimMath.clamp(bestFc.expectedLifetimeRevenueM - bestFc.productionCostM, -bestSpec.budgetM, bestSpec.budgetM * 2.4));
+          out.add(_Candidate(
+            actionId: 'game_greenlight',
+            category: 'production',
+            summary: 'Greenlight "${bestSpec.title}" (${bestSpec.genreId}, ${bestSpec.monetization.label}, ${SimMath.formatMoney(bestSpec.budgetM)}) at ${studio.name}',
+            rationale: 'Best risk-adjusted concept across ${genreOptions.length} genres: quality ${bestFc.expectedQuality.round()}/100, expected rev ${SimMath.formatMoney(bestFc.expectedLifetimeRevenueM)} (risk ${(bestFc.riskScore * 100).round()}%).',
+            payerCompanyId: owner.id,
+            costM: 0.0,
+            commitmentM: bestSpec.budgetM,
+            expectedBenefitM: benefit,
+            risk: bestFc.riskScore,
+            targetId: '${studio.id}',
+            entityKey: gEntKey,
+            permissionKey: AssistantPermission.developGames,
+            metricLabel: 'game_net_M',
+            args: {
+              'payer': owner.id,
+              'entityKey': gEntKey,
+              'studioId': studio.id,
+              'title': bestSpec.title,
+              'genreId': bestSpec.genreId,
+              'platforms': bestSpec.platforms,
+              'monetization': bestSpec.monetization.id,
+              'budget': bestSpec.budgetM,
+              'teamSize': bestSpec.teamSize,
+              'engineId': bestSpec.engineId,
+              'scope': bestSpec.scope,
+              'storyFocus': bestSpec.storyFocus,
+              'playabilityFocus': bestSpec.playabilityFocus,
+              'techFocus': bestSpec.techFocus,
+              'liveService': bestSpec.isLiveService,
+              'franchiseId': bestSpec.franchiseId,
+            },
+            reviewDays: 540,
+          ));
         }
       }
 
-      // Studio upgrades: tech and staffing.
-      if (studio.techLevel < 10) {
+      // Studio upgrades: tech (only when studio has >=1 shipped game or low tech).
+      if (studio.techLevel < 10 && (studio.techLevel < 3 || studio.gamesShipped > 0)) {
         final cost = SimMath.round2(4.0 + studio.techLevel * 3.5);
         out.add(_Candidate(
           actionId: 'game_tech_upgrade',
@@ -2210,10 +2435,12 @@ class AssistantSystem {
           rationale: 'Better engine tooling raises expected game quality by ~1.4 points per level.',
           payerCompanyId: owner.id,
           costM: cost,
-          expectedBenefitM: SimMath.round2(cost * 1.35),
+          expectedBenefitM: SimMath.round2(cost * 1.25),
           risk: 0.2,
           targetId: '${studio.id}',
-          args: {'payer': owner.id, 'studioId': studio.id},
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.upgradeTech,
+          args: {'payer': owner.id, 'entityKey': gEntKey, 'studioId': studio.id},
           reviewDays: 180,
         ));
       }
@@ -2224,6 +2451,8 @@ class AssistantSystem {
       if (p.cancelled) continue;
       final owner = state.companyById(p.ownerCompanyId);
       if (owner == null) continue;
+      final gEntKey = 'game_studio:${p.studioId}';
+      if (AssistantGovernance.effectiveEntityMode(state, gEntKey) == 'off') continue;
       // QA passes near launch.
       if (p.stage.isPreLaunch && p.stage.index >= GameProjectStage.beta.index && p.bugLevel > 12) {
         final cost = SimMath.round2(0.8 + p.budgetM * 0.035 + p.teamSize * 0.01);
@@ -2234,28 +2463,37 @@ class AssistantSystem {
           rationale: 'Shipping with unresolved defects lowers review scores and increases refunds.',
           payerCompanyId: owner.id,
           costM: cost,
-          expectedBenefitM: SimMath.round2(cost * 1.5 + p.bugLevel * 0.04),
+          expectedBenefitM: SimMath.round2(cost * 1.35 + p.bugLevel * 0.03),
           risk: 0.15,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'projectId': p.id},
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.developGames,
+          args: {'payer': owner.id, 'entityKey': gEntKey, 'projectId': p.id},
           reviewDays: 60,
         ));
       }
-      // Marketing push for live or about-to-launch games.
-      if ((p.stage.isLive || p.stage == GameProjectStage.releasePrep) && p.hype < 55) {
-        final target = SimMath.round2(SimMath.clamp(p.budgetM * 0.16, 0.6, profile.limits.maxTransactionM));
+      // Marketing push (coordinated to prevent duplicate campaigns!).
+      if ((p.stage.isLive || p.stage == GameProjectStage.releasePrep) &&
+          p.hype < 55 &&
+          AssistantGovernance.canRunMarketing(state, targetKey: 'game:${p.id}', roleId: profile.role.id)) {
+        final gap = (60.0 - p.hype).clamp(5.0, 60.0);
+        final target = SimMath.round2(SimMath.clamp(gap * 0.08 + p.budgetM * 0.06, 0.5, profile.limits.maxTransactionM));
         if (target > 0.3 && p.marketingSpendM < p.budgetM * 0.4) {
           out.add(_Candidate(
             actionId: 'game_marketing',
             category: 'operating',
             summary: 'Spend ${SimMath.formatMoney(target)} marketing on "${p.title}"',
-            rationale: 'Hype is ${p.hype.round()}/100; paid acquisition has its strongest effect before launch and in the first live-service months.',
+            rationale: 'Hype is ${p.hype.round()}/100; coordinated pre-launch/live-ops acquisition.',
             payerCompanyId: owner.id,
             costM: target,
-            expectedBenefitM: SimMath.round2(target * 1.6),
+            expectedBenefitM: SimMath.round2(target * 1.35),
             risk: 0.35,
             targetId: '${p.id}',
-            args: {'payer': owner.id, 'projectId': p.id, 'amount': target},
+            entityKey: gEntKey,
+            permissionKey: AssistantPermission.manageMarketing,
+            baselineMetricValue: p.lifetimeRevenueM,
+            metricLabel: 'game_rev_M',
+            args: {'payer': owner.id, 'entityKey': gEntKey, 'projectId': p.id, 'amount': target},
             reviewDays: 90,
           ));
         }
@@ -2271,22 +2509,27 @@ class AssistantSystem {
           expectedBenefitM: SimMath.round2(p.budgetM * 0.25),
           risk: 0.1,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'projectId': p.id},
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.cancelProjects,
+          args: {'payer': owner.id, 'entityKey': gEntKey, 'projectId': p.id},
           reviewDays: 30,
         ));
       }
-      // Retire dead live-service games.
-      if (p.stage == GameProjectStage.liveOps && (p.mauM < 0.12 || p.liveServiceMonths > 60)) {
+      // v62 fix: NEVER retire a profitable live-service game merely because of age!
+      final monthlyProfit = p.revenueThisMonthM - p.serverCostM * 0.25;
+      if (p.stage == GameProjectStage.liveOps && p.liveServiceMonths >= 6 && p.mauM < 0.08 && monthlyProfit < 0.0) {
         out.add(_Candidate(
           actionId: 'game_retire',
           category: 'operating',
-          summary: 'Retire live-service game "${p.title}" (${p.mauM.toStringAsFixed(2)}M MAU)',
-          rationale: 'Server costs exceed the remaining player base value.',
+          summary: 'Retire unprofitable live-service game "${p.title}" (${p.mauM.toStringAsFixed(2)}M MAU)',
+          rationale: 'Operating below break-even (${SimMath.formatMoney(monthlyProfit)}/mo) with declining retention.',
           payerCompanyId: owner.id,
-          expectedBenefitM: SimMath.round2(0.8),
+          expectedBenefitM: SimMath.round2(0.5),
           risk: 0.05,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'projectId': p.id},
+          entityKey: gEntKey,
+          permissionKey: AssistantPermission.retireGames,
+          args: {'payer': owner.id, 'entityKey': gEntKey, 'projectId': p.id},
           reviewDays: 30,
         ));
       }
@@ -2347,10 +2590,14 @@ class AssistantSystem {
     return GameMonetization.premium;
   }
 
-  static int _matchingFranchiseId(WorldState state, String label) {
+  static int _matchingFranchiseId(WorldState state, String gameGenreId) {
+    final mappedMovieGenre = _movieGenreForGame(GameGenre.fromId(gameGenreId));
     for (final f in state.franchises) {
-      if (f.ownerCompanyId == state.playerCompanyId && f.commercialValueM > 35) {
-        if (label.toLowerCase().contains('action') || f.primaryGenreId == 'action') return f.id;
+      if (f.ownerCompanyId != state.playerCompanyId) continue;
+      if (state.v62.protections.protectedFranchiseIds.contains(f.id)) continue;
+      // v62 fix: require genuine genre alignment AND strong fanbase, never blindly pick action!
+      if (f.primaryGenreId == mappedMovieGenre && f.commercialValueM > 40 && f.fanbaseScore >= 52) {
+        return f.id;
       }
     }
     return 0;
@@ -2404,75 +2651,69 @@ class AssistantSystem {
     for (final p in playerPlatforms) {
       final owner = state.companyById(p.ownerCompanyId);
       if (owner == null) continue;
-      // Capability upgrades — pick the weakest product dimension.
-      final tracks = <String, int>{
-        'infra': p.infraLevel,
-        'recsys': p.recsysLevel,
-        'adtech': p.adTechLevel,
-        'creatorTools': p.creatorToolsLevel,
-      };
-      final sorted = tracks.entries.toList()..sort((a, b) => a.value.compareTo(b.value));
-      for (final e in sorted.take(2)) {
-        if (e.value >= 10) continue;
-        final cost = SocialPlatformSystem.upgradeBaseCostM[e.value + 1] ?? 66.0;
-        final costAdj = e.key == 'infra' ? SimMath.round2(cost * 1.15) : cost;
-        final label = switch (e.key) {
-          'infra' => 'infrastructure capacity',
-          'recsys' => 'recommendation systems',
-          'adtech' => 'advertising technology',
-          _ => 'creator tools',
-        };
-        final capacityLimited = p.mauM > SocialPlatformSystem.capacityMauM(p) * 0.85;
-        if (e.key == 'infra' && !capacityLimited && p.infraLevel >= 3) continue;
+      final sEntKey = 'social:${p.id}';
+      if (AssistantGovernance.effectiveEntityMode(state, sEntKey) == 'off') continue;
+      // Capability upgrades — prioritize REAL bottlenecks (capacity overrun,
+      // low satisfaction/moderation, churn), NOT simply lowest level number!
+      final capacityLimited = p.mauM > SocialPlatformSystem.capacityMauM(p) * 0.85;
+      final safetyBottleneck = p.moderationLevel < 5 && p.satisfaction < 60;
+      final recsysBottleneck = p.recsysLevel < 8 && p.retention30 < 0.36;
+      final adBottleneck = p.adTechLevel < 8 && p.isLive && p.mauM >= 1.5;
+      final upgradeCandidates = <({String track, String label, int lvl, String why, double priority})>[
+        if (capacityLimited && p.infraLevel < 10)
+          (track: 'infra', label: 'infrastructure capacity', lvl: p.infraLevel, why: 'MAU ${p.mauM.toStringAsFixed(1)}M is nearing capacity.', priority: 1.8),
+        if (safetyBottleneck)
+          (track: 'moderation', label: 'trust & safety', lvl: p.moderationLevel, why: 'Satisfaction ${p.satisfaction.round()}/100 needs moderation.', priority: 1.6),
+        if (recsysBottleneck)
+          (track: 'recsys', label: 'recommendation systems', lvl: p.recsysLevel, why: 'Retention ${(p.retention30 * 100).round()}% lags benchmark.', priority: 1.4),
+        if (adBottleneck)
+          (track: 'adtech', label: 'advertising technology', lvl: p.adTechLevel, why: 'Active audience ${p.mauM.toStringAsFixed(1)}M justifies ad monetization.', priority: 1.2),
+      ]..sort((a, b) => b.priority.compareTo(a.priority));
+
+      for (final up in upgradeCandidates.take(2)) {
+        final cost = SocialPlatformSystem.upgradeBaseCostM[up.lvl + 1] ?? 66.0;
+        final costAdj = up.track == 'infra'
+            ? SimMath.round2(cost * 1.15)
+            : (up.track == 'moderation' ? SimMath.round2(cost * 0.6) : cost);
         out.add(_Candidate(
           actionId: 'social_upgrade',
           category: 'operating',
-          summary: 'Upgrade ${p.name} $label to level ${e.value + 1}',
-          rationale: capacityLimited && e.key == 'infra'
-              ? 'Current ${p.mauM.toStringAsFixed(1)}M MAU exceeds comfortable capacity '
-                  '(${SocialPlatformSystem.capacityMauM(p).toStringAsFixed(1)}M), driving churn.'
-              : 'Raising $label improves appeal, engagement and retention across ${p.mauM.toStringAsFixed(1)}M MAU.',
+          summary: 'Upgrade ${p.name} ${up.label} to level ${up.lvl + 1}',
+          rationale: up.why,
           payerCompanyId: owner.id,
           costM: costAdj,
-          expectedBenefitM: SimMath.round2(costAdj * 1.45 + p.mauM * 0.12),
+          expectedBenefitM: SimMath.round2(costAdj * up.priority * 0.85),
           risk: 0.25,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'platformId': p.id, 'track': e.key},
-          reviewDays: 180,
-        ));
-      }
-      // Moderation upgrade when satisfaction is slipping.
-      if (p.moderationLevel < 5 && (p.satisfaction < 58 || p.isLive)) {
-        final cost = SimMath.round2((SocialPlatformSystem.upgradeBaseCostM[p.moderationLevel + 1] ?? 66) * 0.6);
-        out.add(_Candidate(
-          actionId: 'social_upgrade',
-          category: 'operating',
-          summary: 'Strengthen ${p.name} trust & safety to level ${p.moderationLevel + 1}',
-          rationale: 'Moderation protects user satisfaction (currently ${p.satisfaction.round()}/100) and brand reputation.',
-          payerCompanyId: owner.id,
-          costM: cost,
-          expectedBenefitM: SimMath.round2(cost * 1.2 + p.mauM * 0.05),
-          risk: 0.15,
-          targetId: '${p.id}',
-          args: {'payer': owner.id, 'platformId': p.id, 'track': 'moderation'},
+          entityKey: sEntKey,
+          permissionKey: AssistantPermission.upgradeTech,
+          baselineMetricValue: up.track == 'moderation' ? p.satisfaction : p.retention30,
+          metricLabel: up.track == 'moderation' ? 'satisfaction' : 'retention30',
+          args: {'payer': owner.id, 'entityKey': sEntKey, 'platformId': p.id, 'track': up.track},
           reviewDays: 180,
         ));
       }
       if (!p.isLive) continue;
-      // Growth budgets.
-      if (p.marketingMonthlyM < 2.5) {
+      // Growth budgets (coordinated with Marketing!).
+      if (p.marketingMonthlyM < 2.5 && p.retention30 >= 0.22 &&
+          AssistantGovernance.canRunMarketing(state, targetKey: 'social:${p.id}', roleId: profile.role.id)) {
         out.add(_Candidate(
           actionId: 'social_budget',
           category: 'operating',
           summary: 'Raise ${p.name} monthly user acquisition budget to ${SimMath.formatMoney(4.0)}',
-          rationale: 'Marketing adds on average +${(SimMath.clamp(4.0 * 0.028, 0, 0.3) * 100).toStringAsFixed(1)}% to monthly growth rate.',
+          rationale: 'Retention ${(p.retention30 * 100).round()}% supports paid acquisition without excessive churn waste.',
           payerCompanyId: owner.id,
           costM: 4.0,
           commitmentM: 48.0,
-          expectedBenefitM: SimMath.round2(6.0 + p.mauM * 0.25),
+          recurringMonthlyM: 4.0,
+          expectedBenefitM: SimMath.round2(5.5 + p.mauM * 0.2),
           risk: 0.4,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'platformId': p.id, 'marketing': 4.0},
+          entityKey: sEntKey,
+          permissionKey: AssistantPermission.manageMarketing,
+          baselineMetricValue: p.mauM,
+          metricLabel: 'social_mau_M',
+          args: {'payer': owner.id, 'entityKey': sEntKey, 'platformId': p.id, 'marketing': 4.0},
           reviewDays: 90,
         ));
       }
@@ -2485,15 +2726,20 @@ class AssistantSystem {
           payerCompanyId: owner.id,
           costM: 1.5,
           commitmentM: 18.0,
-          expectedBenefitM: SimMath.round2(4.5 + p.mauM * 0.18),
+          recurringMonthlyM: 1.5,
+          expectedBenefitM: SimMath.round2(4.0 + p.mauM * 0.16),
           risk: 0.35,
           targetId: '${p.id}',
-          args: {'payer': owner.id, 'platformId': p.id, 'creatorFund': 1.5},
+          entityKey: sEntKey,
+          permissionKey: AssistantPermission.operateSocial,
+          baselineMetricValue: p.creatorsK,
+          metricLabel: 'creators_K',
+          args: {'payer': owner.id, 'entityKey': sEntKey, 'platformId': p.id, 'creatorFund': 1.5},
           reviewDays: 120,
         ));
       }
-      // Regional expansion.
-      if (p.markets.length < 6) {
+      // Regional expansion ONLY after baseline retention is healthy!
+      if (p.markets.length < 6 && p.retention30 >= 0.25 && p.satisfaction >= 52) {
         final options = MarketsData.markets
             .where((m) => !p.markets.contains(m.id))
             .toList()
@@ -2506,14 +2752,17 @@ class AssistantSystem {
             actionId: 'social_expand',
             category: 'market_expansion',
             summary: 'Expand ${p.name} into ${m.name}',
-            rationale: '${m.name} adds ${m.populationMillions.toStringAsFixed(0)}M people and '
-                '${(m.streamingAdoption * 100).round()}% streaming adoption to the addressable market.',
+            rationale: 'Healthy retention (${(p.retention30 * 100).round()}%) justifies expanding to ${m.name} (${m.populationMillions.toStringAsFixed(0)}M pop).',
             payerCompanyId: owner.id,
             costM: cost,
-            expectedBenefitM: SimMath.round2(m.populationMillions * m.streamingAdoption * 0.9 + p.mauM * 0.2),
+            expectedBenefitM: SimMath.round2(m.populationMillions * m.streamingAdoption * 0.65 + p.mauM * 0.18),
             risk: 0.45,
             targetId: '${p.id}',
-            args: {'payer': owner.id, 'platformId': p.id, 'marketId': m.id},
+            entityKey: sEntKey,
+            permissionKey: AssistantPermission.expandMarkets,
+            baselineMetricValue: p.mauM,
+            metricLabel: 'social_mau_M',
+            args: {'payer': owner.id, 'entityKey': sEntKey, 'platformId': p.id, 'marketId': m.id},
             reviewDays: 180,
           ));
         }
@@ -2526,6 +2775,13 @@ class AssistantSystem {
     for (final s in profile.preferredGenres) {
       final match = SocialCategory.values.where((c) => c.id == s);
       if (match.isNotEmpty) return match.first;
+    }
+    if (profile.primaryObjective == AssistantObjective.maximizeProfit) {
+      return SocialCategory.longVideo;
+    }
+    if (profile.primaryObjective == AssistantObjective.brandReputation ||
+        profile.primaryObjective == AssistantObjective.buildFranchise) {
+      return SocialCategory.fanCommunity;
     }
     return SocialCategory.shortVideo;
   }
@@ -2559,8 +2815,10 @@ class AssistantSystem {
       if (chain.valuationM > profile.limits.maxTransactionM) continue;
       final market = MarketsData.byId(chain.marketId);
       final theoretical = chain.screens * market.avgSeatsPerScreen * market.showsPerDay * 7 / 1e6;
-      final estWeekly = SimMath.round2(theoretical * 0.2 * market.avgTicketUsd * (1 - market.studioRentalShare) +
-          theoretical * 0.2 * 2.8 - chain.screens * 0.011);
+      // v62 fix: use realistic $0.0022M/screen/wk booked opex (was stale $0.011M!)
+      final estWeekly = SimMath.round2(theoretical * 0.16 * market.avgTicketUsd * (1 - market.studioRentalShare) +
+          theoretical * 0.16 * 2.8 - chain.screens * 0.0022);
+      if (estWeekly <= 0) continue;
       out.add(_Candidate(
         actionId: 'cinema_buy_chain',
         category: 'acquisition',
@@ -2569,9 +2827,11 @@ class AssistantSystem {
             'estimated weekly profit ~${SimMath.formatMoney(estWeekly)}.',
         payerCompanyId: state.playerCompanyId,
         costM: chain.valuationM,
-        expectedBenefitM: SimMath.round2(estWeekly * 52 * 1.15),
+        expectedBenefitM: SimMath.round2(estWeekly * 52 * 1.1),
         risk: 0.4,
         targetId: chain.id,
+        entityKey: 'cinema:${chain.id}',
+        permissionKey: AssistantPermission.operateCinema,
         args: {'payer': state.playerCompanyId, 'chainId': chain.id},
         reviewDays: 240,
       ));
@@ -2580,8 +2840,15 @@ class AssistantSystem {
     for (final chain in owned) {
       final owner = state.companyById(chain.ownerCompanyId);
       if (owner == null) continue;
+      final cEntKey = 'cinema:${chain.id}';
+      if (AssistantGovernance.effectiveEntityMode(state, cEntKey) == 'off') continue;
       final ops = CinemaOpsSystem.ensureOps(state, chain);
       final market = MarketsData.byId(chain.marketId);
+      // v62 fix: count rival-owned screens so competitor capacity is NOT treated as free buildable headroom!
+      final totalOwnedInMarket = state.cinemaChains
+          .where((x) => x.marketId == chain.marketId)
+          .fold(0, (s, x) => s + x.screens);
+      final genuineHeadroom = (market.totalScreens - totalOwnedInMarket).clamp(0, market.totalScreens);
       if (ops.maintenanceBacklog > 18) {
         final amt = SimMath.round2(SimMath.clamp(ops.maintenanceBacklog / 9.0, 0.5, 8.0));
         out.add(_Candidate(
@@ -2591,44 +2858,56 @@ class AssistantSystem {
           rationale: 'Maintenance backlog is ${ops.maintenanceBacklog.round()}%, reducing occupancy and concession sales.',
           payerCompanyId: owner.id,
           costM: amt,
-          expectedBenefitM: SimMath.round2(amt * 1.4),
+          expectedBenefitM: SimMath.round2(amt * 1.35),
           risk: 0.15,
           targetId: chain.id,
-          args: {'payer': owner.id, 'chainId': chain.id, 'amount': amt},
+          entityKey: cEntKey,
+          permissionKey: AssistantPermission.operateCinema,
+          baselineMetricValue: ops.maintenanceBacklog,
+          metricLabel: 'maintenance_backlog',
+          args: {'payer': owner.id, 'entityKey': cEntKey, 'chainId': chain.id, 'amount': amt},
           reviewDays: 90,
         ));
       }
-      if (chain.plfScreens < chain.screens * 0.25 && chain.screens >= 40) {
+      if (chain.plfScreens < chain.screens * 0.25 && chain.screens >= 40 && ops.lastWeekendRevenueM > 0) {
         final count = SimMath.min(20, chain.screens - chain.plfScreens).toInt();
         final cost = SimMath.round2(count * 0.16);
         out.add(_Candidate(
           actionId: 'cinema_plf',
           category: 'operating',
           summary: 'Convert $count screens at ${chain.name} to premium large format',
-          rationale: 'PLF tickets carry a ~38% price premium and lift attendance.',
+          rationale: 'Active booking demand justifies PLF premium ticket yield.',
           payerCompanyId: owner.id,
           costM: cost,
-          expectedBenefitM: SimMath.round2(cost * 1.3 + count * 0.08),
+          expectedBenefitM: SimMath.round2(cost * 1.25),
           risk: 0.25,
           targetId: chain.id,
-          args: {'payer': owner.id, 'chainId': chain.id, 'screens': count},
+          entityKey: cEntKey,
+          permissionKey: AssistantPermission.operateCinema,
+          baselineMetricValue: ops.cumulativeProfitM,
+          metricLabel: 'cinema_profit_M',
+          args: {'payer': owner.id, 'entityKey': cEntKey, 'chainId': chain.id, 'screens': count},
           reviewDays: 180,
         ));
       }
-      if (chain.screens < market.totalScreens * 0.34) {
-        final count = SimMath.max(5, SimMath.min(30, (chain.screens * 0.08).round())).toInt();
+      if (genuineHeadroom >= 20 && ops.lastWeekendAttendanceM > 0.05) {
+        final count = SimMath.max(5, SimMath.min(genuineHeadroom, SimMath.min(30, (chain.screens * 0.05).round()))).toInt();
         final cost = SimMath.round2(count * CinemaOpsSystem.screenBuildCostM * (1 + market.affordabilityIndex * 0.35));
         out.add(_Candidate(
           actionId: 'cinema_build',
           category: 'operating',
           summary: 'Build $count new screens for ${chain.name}',
-          rationale: '${market.shortName} has ${market.totalScreens - chain.screens} unbuilt screens of headroom.',
+          rationale: '${market.shortName} has $genuineHeadroom unbuilt screens after competitor capacity.',
           payerCompanyId: owner.id,
           costM: cost,
-          expectedBenefitM: SimMath.round2(cost * 1.2),
+          expectedBenefitM: SimMath.round2(cost * 1.15),
           risk: 0.35,
           targetId: chain.id,
-          args: {'payer': owner.id, 'chainId': chain.id, 'count': count},
+          entityKey: cEntKey,
+          permissionKey: AssistantPermission.operateCinema,
+          baselineMetricValue: ops.cumulativeProfitM,
+          metricLabel: 'cinema_profit_M',
+          args: {'payer': owner.id, 'entityKey': cEntKey, 'chainId': chain.id, 'count': count},
           reviewDays: 240,
         ));
       }
@@ -2650,10 +2929,14 @@ class AssistantSystem {
             summary: '${target > ops.ticketPriceIndex ? 'Raise' : 'Lower'} ${chain.name} ticket prices to ${(target * 100).round()}% of baseline',
             rationale: 'Demand is tracking at ${(ratio * 100).round()}% of the modelled capacity for the current price.',
             payerCompanyId: owner.id,
-            expectedBenefitM: SimMath.round2(chain.screens * 0.006),
+            expectedBenefitM: SimMath.round2(chain.screens * 0.004),
             risk: 0.2,
             targetId: chain.id,
-            args: {'payer': owner.id, 'chainId': chain.id, 'priceIndex': target},
+            entityKey: cEntKey,
+            permissionKey: AssistantPermission.managePrices,
+            baselineMetricValue: ops.cumulativeProfitM,
+            metricLabel: 'cinema_profit_M',
+            args: {'payer': owner.id, 'entityKey': cEntKey, 'chainId': chain.id, 'priceIndex': target},
             reviewDays: 90,
           ));
         }
@@ -2664,23 +2947,28 @@ class AssistantSystem {
 
   static List<_Candidate> _gatherMarketing(WorldState state, AssistantProfile profile) {
     final out = <_Candidate>[];
-    // Finished movies needing awareness.
+    // Finished unprotected movies needing awareness (coordinated & saturation-checked!).
     for (final m in state.movies) {
       if (!_inGroup(state, m.ownerCompanyId)) continue;
+      if (AssistantGovernance.isMovieProtected(state, m)) continue;
       if (m.phase != ProductionPhase.ready && m.phase != ProductionPhase.postProduction) continue;
-      if (m.marketing.spendM >= m.budgetM * 0.6) continue;
-      final amount = SimMath.round2(SimMath.clamp(m.budgetM * 0.18, 0.5, profile.limits.maxTransactionM));
+      if (m.marketing.awareness >= 0.72 || m.marketing.spendM >= m.budgetM * 0.55) continue;
+      if (!AssistantGovernance.canRunMarketing(state, targetKey: 'movie:${m.id}', roleId: profile.role.id)) continue;
+      final gap = (0.72 - m.marketing.awareness).clamp(0.05, 0.72);
+      final amount = SimMath.round2(SimMath.clamp(gap * 12.0 + m.budgetM * 0.06, 0.5, profile.limits.maxTransactionM));
       out.add(_Candidate(
         actionId: 'movie_marketing',
         category: 'marketing',
-        summary: 'Run a ${SimMath.formatMoney(amount)} pre-release campaign for "${m.title}"',
-        rationale: 'Finished film with ${m.budgetM > 0 ? ((m.marketing.spendM / m.budgetM) * 100).round() : 0}% marketing coverage; '
-            'awareness compounds into opening weekend.',
+        summary: 'Coordinated ${SimMath.formatMoney(amount)} awareness push for "${m.title}"',
+        rationale: 'Awareness ${(m.marketing.awareness * 100).round()}% < 72% target; no active overlapping campaign.',
         payerCompanyId: m.ownerCompanyId,
         costM: amount,
-        expectedBenefitM: SimMath.round2(amount * 1.5),
+        expectedBenefitM: SimMath.round2(amount * (0.85 + gap * 1.3)),
         risk: 0.35,
         targetId: '${m.id}',
+        permissionKey: AssistantPermission.manageMarketing,
+        baselineMetricValue: m.marketing.awareness,
+        metricLabel: 'awareness',
         args: {'payer': m.ownerCompanyId, 'movieId': m.id, 'amount': amount},
         reviewDays: 120,
       ));
@@ -2688,39 +2976,55 @@ class AssistantSystem {
     // Games near launch.
     for (final p in state.empire.gameProjects) {
       if (!_inGroup(state, p.ownerCompanyId) || p.cancelled) continue;
+      final gEntKey = 'game_studio:${p.studioId}';
+      if (AssistantGovernance.effectiveEntityMode(state, gEntKey) == 'off') continue;
       if (!(p.stage == GameProjectStage.releasePrep || p.stage.isLive)) continue;
       if (p.hype >= 60) continue;
-      final amount = SimMath.round2(SimMath.clamp(p.budgetM * 0.12, 0.5, profile.limits.maxTransactionM));
+      if (!AssistantGovernance.canRunMarketing(state, targetKey: 'game:${p.id}', roleId: profile.role.id)) continue;
+      final gap = (60.0 - p.hype).clamp(5.0, 60.0);
+      final amount = SimMath.round2(SimMath.clamp(gap * 0.08 + p.budgetM * 0.05, 0.5, profile.limits.maxTransactionM));
       out.add(_Candidate(
         actionId: 'game_marketing',
         category: 'marketing',
         summary: 'Promote "${p.title}" with a ${SimMath.formatMoney(amount)} campaign',
-        rationale: 'Hype is ${p.hype.round()}/100 ahead of launch/live-service growth.',
+        rationale: 'Hype is ${p.hype.round()}/100 ahead of launch/live-service growth; no overlapping push.',
         payerCompanyId: p.ownerCompanyId,
         costM: amount,
-        expectedBenefitM: SimMath.round2(amount * 1.55),
+        expectedBenefitM: SimMath.round2(amount * 1.3),
         risk: 0.4,
         targetId: '${p.id}',
-        args: {'payer': p.ownerCompanyId, 'projectId': p.id, 'amount': amount},
+        entityKey: gEntKey,
+        permissionKey: AssistantPermission.manageMarketing,
+        baselineMetricValue: p.lifetimeRevenueM,
+        metricLabel: 'game_rev_M',
+        args: {'payer': p.ownerCompanyId, 'entityKey': gEntKey, 'projectId': p.id, 'amount': amount},
         reviewDays: 90,
       ));
     }
     // Social platform awareness.
     for (final s in state.empire.socialPlatforms) {
       if (!_inGroup(state, s.ownerCompanyId) || !s.isLive) continue;
-      if (s.marketingMonthlyM >= 3.0) continue;
+      final sEntKey = 'social:${s.id}';
+      if (AssistantGovernance.effectiveEntityMode(state, sEntKey) == 'off') continue;
+      if (s.marketingMonthlyM >= 3.0 || s.retention30 < 0.22) continue;
+      if (!AssistantGovernance.canRunMarketing(state, targetKey: 'social:${s.id}', roleId: profile.role.id)) continue;
       out.add(_Candidate(
         actionId: 'social_budget',
         category: 'marketing',
         summary: 'Increase ${s.name} user acquisition to ${SimMath.formatMoney(3.0)}/month',
-        rationale: 'Marketing is ${SimMath.formatMoney(s.marketingMonthlyM)}/mo against ${s.mauM.toStringAsFixed(1)}M MAU.',
+        rationale: 'Healthy retention (${(s.retention30 * 100).round()}%) supports scaling acquisition.',
         payerCompanyId: s.ownerCompanyId,
         costM: 3.0,
         commitmentM: 36.0,
-        expectedBenefitM: SimMath.round2(5.0 + s.mauM * 0.2),
+        recurringMonthlyM: 3.0,
+        expectedBenefitM: SimMath.round2(4.5 + s.mauM * 0.18),
         risk: 0.35,
         targetId: '${s.id}',
-        args: {'payer': s.ownerCompanyId, 'platformId': s.id, 'marketing': 3.0},
+        entityKey: sEntKey,
+        permissionKey: AssistantPermission.manageMarketing,
+        baselineMetricValue: s.mauM,
+        metricLabel: 'social_mau_M',
+        args: {'payer': s.ownerCompanyId, 'entityKey': sEntKey, 'platformId': s.id, 'marketing': 3.0},
         reviewDays: 90,
       ));
     }
@@ -2733,24 +3037,33 @@ class AssistantSystem {
       final loans = c.loans.where((l) => !l.isRepaid && l.balanceM > 0.01).toList()
         ..sort((a, b) => b.annualRate.compareTo(a.annualRate));
       if (loans.isEmpty) continue;
-      final reserve = profile.limits.minCashReserveM + monthlyMandatoryObligationsM(state) * 3;
-      final spare = SimMath.round2(c.cashM - reserve);
-      if (spare <= 0.5) continue;
+      // Protect company obligations, emergency floor, AND player-protected cash!
+      final free = AssistantBudgetEngine.freeCashForCompanyM(
+        state,
+        c.id,
+        assistantMinReserveM: profile.limits.minCashReserveM + AssistantBudgetEngine.companyMonthlyObligationsM(state, c) * 2.0,
+      );
+      if (free <= 0.5) continue;
       final loan = loans.first;
-      final pay = SimMath.round2(SimMath.min(spare, loan.balanceM));
+      // Chunk repayment to fit inside maxTransactionM AND explicitly pass loanId!
+      final pay = SimMath.round2(SimMath.min(profile.limits.maxTransactionM, SimMath.min(free, loan.balanceM)));
       if (pay <= 0.5) continue;
+      final annualSavings = SimMath.round2(pay * loan.annualRate);
       out.add(_Candidate(
         actionId: 'finance_repay',
         category: 'operating',
-        summary: 'Repay ${SimMath.formatMoney(pay)} of ${c.name} debt (${(loan.annualRate * 100).toStringAsFixed(1)}% APR)',
-        rationale: 'Cash above the protected reserve and three months of obligations is ${SimMath.formatMoney(spare)}; '
-            'repaying saves ${SimMath.formatMoney(pay * loan.annualRate)} per year in interest.',
+        summary: 'Repay ${SimMath.formatMoney(pay)} of ${c.name} Loan #${loan.id} (${(loan.annualRate * 100).toStringAsFixed(1)}% APR)',
+        rationale: 'Targeted highest-rate debt instrument (#${loan.id}); saves ${SimMath.formatMoney(annualSavings)}/yr in interest without touching protected production cash.',
         payerCompanyId: c.id,
         costM: pay,
-        expectedBenefitM: SimMath.round2(pay * loan.annualRate * 3.0),
-        risk: 0.1,
-        args: {'payer': c.id, 'amount': pay},
-        reviewDays: 120,
+        expectedBenefitM: SimMath.round2(annualSavings * 2.5),
+        risk: 0.05,
+        targetId: '${loan.id}',
+        permissionKey: AssistantPermission.manageDebt,
+        baselineMetricValue: loan.balanceM,
+        metricLabel: 'loan_balance_M',
+        args: {'payer': c.id, 'loanId': loan.id, 'amount': pay, 'annualRate': loan.annualRate},
+        reviewDays: 90,
       ));
     }
     return out;
@@ -2758,77 +3071,84 @@ class AssistantSystem {
 
   static List<_Candidate> _gatherStrategy(WorldState state, AssistantProfile profile) {
     final out = <_Candidate>[];
-    // Acquire undervalued independent production companies / small studios.
-    final targets = state.companies
-        .where((c) => c.isActive && !c.isPlayer && c.parentCompanyId.isEmpty)
-        .toList();
-    final quotes = <({CompanyEntity target, AcquisitionQuote quote})>[];
-    for (final t in targets) {
-      final q = MaSystem.quoteCompany(state, t.id);
-      final total = SimMath.round2(q.offerPriceM + q.integrationCostM);
-      if (total <= 0.5 || total > profile.limits.maxTransactionM) continue;
-      quotes.add((target: t, quote: q));
+    // Acquire ONLY profitable, low-distress strategic fits (never just cheapest!).
+    if (!profile.hasRestriction('no_acquisitions') &&
+        AssistantGovernance.isPermissionAllowed(state, 'global', AssistantPermission.acquireCompanies)) {
+      final targets = state.companies
+          .where((c) => c.isActive && !c.isPlayer && c.parentCompanyId.isEmpty && c.weeksInDistress == 0 && c.reputation >= 45)
+          .toList();
+      final scored = <({CompanyEntity target, AcquisitionQuote quote, double fitScore})>[];
+      for (final t in targets) {
+        final q = MaSystem.quoteCompany(state, t.id);
+        final total = SimMath.round2(q.offerPriceM + q.integrationCostM);
+        if (total <= 0.5 || total > profile.limits.maxTransactionM) continue;
+        final debtRatio = t.totalDebtM / SimMath.max(1.0, q.enterpriseValueM);
+        if (debtRatio > 0.65) continue; // Reject heavily leveraged targets!
+        final fit = (t.reputation * 0.4 + (1.0 - debtRatio) * 35.0 + q.regulatoryApprovalOdds * 25.0);
+        scored.add((target: t, quote: q, fitScore: fit));
+      }
+      scored.sort((a, b) => b.fitScore.compareTo(a.fitScore));
+      for (final e in scored.take(1)) {
+        final total = SimMath.round2(e.quote.offerPriceM + e.quote.integrationCostM);
+        final free = AssistantBudgetEngine.freeCashForCompanyM(state, state.playerCompanyId, assistantMinReserveM: profile.limits.minCashReserveM);
+        if (free < total * 1.6) continue;
+        out.add(_Candidate(
+          actionId: 'strategy_acquire',
+          category: 'acquisition',
+          summary: 'Acquire ${e.target.name} for ${SimMath.formatMoney(total)} (fit ${e.fitScore.round()}/100)',
+          rationale: 'Strategic fit ${e.fitScore.round()}/100, low debt load, rep ${e.target.reputation.round()}/100, reg odds ${(e.quote.regulatoryApprovalOdds * 100).round()}%.',
+          payerCompanyId: state.playerCompanyId,
+          costM: total,
+          expectedBenefitM: SimMath.round2(e.quote.enterpriseValueM * 0.22),
+          risk: SimMath.round2(1.05 - e.quote.regulatoryApprovalOdds),
+          targetId: e.target.id,
+          permissionKey: AssistantPermission.acquireCompanies,
+          baselineMetricValue: e.quote.enterpriseValueM,
+          metricLabel: 'target_ev_M',
+          args: {'payer': state.playerCompanyId, 'targetId': e.target.id},
+          reviewDays: 365,
+        ));
+      }
     }
-    quotes.sort((a, b) => (a.quote.offerPriceM + a.quote.integrationCostM)
-        .compareTo(b.quote.offerPriceM + b.quote.integrationCostM));
-    for (final e in quotes.take(2)) {
-      final total = SimMath.round2(e.quote.offerPriceM + e.quote.integrationCostM);
-      if (_groupCash(state) < total * 2.0) continue;
-      if (profile.hasRestriction('no_acquisitions')) continue;
-      out.add(_Candidate(
-        actionId: 'strategy_acquire',
-        category: 'acquisition',
-        summary: 'Acquire ${e.target.name} for ${SimMath.formatMoney(total)}',
-        rationale: '${e.target.name} (${e.target.kind.label}) has ${SimMath.formatMoney(e.target.cashM)} cash, '
-            '${e.target.ownedCinemaScreens} screens and reputation ${e.target.reputation.round()}/100. '
-            'Regulatory approval odds ${(e.quote.regulatoryApprovalOdds * 100).round()}%.',
-        payerCompanyId: state.playerCompanyId,
-        costM: total,
-        expectedBenefitM: SimMath.round2(e.quote.enterpriseValueM * 0.25 + total * 0.18),
-        risk: SimMath.round2(1.05 - e.quote.regulatoryApprovalOdds),
-        targetId: e.target.id,
-        args: {'payer': state.playerCompanyId, 'targetId': e.target.id},
-        reviewDays: 365,
-      ));
-    }
-    // Spin off a new division as a subsidiary when the group is large.
-    if (_groupCash(state) > 300 && groupSubsidiaryCount(state) < 4 && profile.limits.maxActiveProjects > 0) {
-      final capital = SimMath.round2(SimMath.clamp(_groupCash(state) * 0.03, 10.0, profile.limits.maxTransactionM));
-      out.add(_Candidate(
-        actionId: 'strategy_found_subsidiary',
-        category: 'production',
-        summary: 'Incorporate a new ${_pickDivision(state).label} subsidiary (${SimMath.formatMoney(capital)} capital)',
-        rationale: 'A separately managed subsidiary improves accountability and allows a dedicated executive assistant.',
-        payerCompanyId: state.playerCompanyId,
-        costM: SimMath.round2(capital + 1.5),
-        expectedBenefitM: SimMath.round2(capital * 0.3 + 8),
-        risk: 0.3,
-        args: {
-          'payer': state.playerCompanyId,
-          'name': '${state.playerCompany.name} ${_pickDivision(state).label}',
-          'division': _pickDivision(state).id,
-          'capital': capital,
-        },
-        reviewDays: 365,
-      ));
+    // v62 fix: NEVER spawn inactive subsidiaries solely because cash > $300M!
+    // Only propose a subsidiary when there is a concrete missing business line.
+    final needsGames = EraSystem.isAvailable(state, BusinessLine.gameStudio) &&
+        state.empire.gameStudios.where((s) => _inGroup(state, s.ownerCompanyId)).isEmpty;
+    final needsSocial = EraSystem.isAvailable(state, BusinessLine.socialPlatform) &&
+        state.empire.socialPlatforms.where((s) => _inGroup(state, s.ownerCompanyId)).isEmpty;
+    if ((needsGames || needsSocial) &&
+        groupSubsidiaryCount(state) < 3 &&
+        AssistantGovernance.isPermissionAllowed(state, 'global', AssistantPermission.foundSubsidiaries) &&
+        profile.limits.maxActiveProjects > 0) {
+      final div = needsGames ? BusinessLine.gameStudio : BusinessLine.socialPlatform;
+      final capital = SimMath.round2(SimMath.clamp(25.0, 12.0, profile.limits.maxTransactionM));
+      final free = AssistantBudgetEngine.freeCashForCompanyM(state, state.playerCompanyId, assistantMinReserveM: profile.limits.minCashReserveM);
+      if (free >= capital * 2.5) {
+        out.add(_Candidate(
+          actionId: 'strategy_found_subsidiary',
+          category: 'production',
+          summary: 'Incorporate dedicated ${div.label} subsidiary (${SimMath.formatMoney(capital)} capital)',
+          rationale: 'Fills missing strategic business line (${div.label}) with adequate parent liquidity.',
+          payerCompanyId: state.playerCompanyId,
+          costM: SimMath.round2(capital + 1.5),
+          expectedBenefitM: SimMath.round2(capital * 0.25 + 6),
+          risk: 0.35,
+          permissionKey: AssistantPermission.foundSubsidiaries,
+          args: {
+            'payer': state.playerCompanyId,
+            'name': '${state.playerCompany.name} ${div.label}',
+            'division': div.id,
+            'capital': capital,
+          },
+          reviewDays: 365,
+        ));
+      }
     }
     return out;
   }
 
   static int groupSubsidiaryCount(WorldState state) =>
       CorporateSystem.subsidiariesOf(state, state.playerCompanyId).length;
-
-  static BusinessLine _pickDivision(WorldState state) {
-    if (EraSystem.isAvailable(state, BusinessLine.gameStudio) &&
-        state.empire.gameStudios.where((s) => _inGroup(state, s.ownerCompanyId)).isEmpty) {
-      return BusinessLine.gameStudio;
-    }
-    if (EraSystem.isAvailable(state, BusinessLine.socialPlatform) &&
-        state.empire.socialPlatforms.where((s) => _inGroup(state, s.ownerCompanyId)).isEmpty) {
-      return BusinessLine.socialPlatform;
-    }
-    return BusinessLine.animationStudio;
-  }
 
   // ─────────────────────────────────────────────────────────────────────────
   // Execution dispatch — every action goes through validated systems
@@ -2838,18 +3158,11 @@ class AssistantSystem {
     final payerId = c.args['payer'] is String ? c.args['payer'] as String : c.payerCompanyId;
     switch (c.actionId) {
       case 'movie_greenlight':
-        return MovieSystem.greenlightMovie(
-          state,
-          companyId: payerId,
-          spec: MovieCreationSpec(
-            title: c.args['title'] as String,
-            genreId: c.args['genreId'] as String,
-            scale: MovieScale.fromId(c.args['scale'] as String),
-            budgetM: (c.args['budget'] as num).toDouble(),
-            homeMarketId: profile.targetMarketId.isEmpty ? state.primaryMarketId : profile.targetMarketId,
-            targetAudience: profile.targetAudience,
-          ),
-        );
+        final pid = c.args['proposalId'];
+        if (pid is int && pid > 0) {
+          return AssistantGovernance.executeProposal(state, pid);
+        }
+        return const SimResult.failure('Incomplete movie proposal rejected (requires research, script, director & cast).');
       case 'movie_option_script':
         return MovieSystem.optionScript(state, c.args['opportunityId'] as int);
       case 'movie_marketing':
@@ -2859,23 +3172,11 @@ class AssistantSystem {
           amountM: (c.args['amount'] as num).toDouble(),
         );
       case 'ott_original_movie':
-        final gm = MovieSystem.greenlightMovie(
-          state,
-          companyId: payerId,
-          spec: MovieCreationSpec(
-            title: c.args['title'] as String,
-            genreId: c.args['genreId'] as String,
-            scale: MovieScale.fromId(c.args['scale'] as String),
-            budgetM: (c.args['budget'] as num).toDouble(),
-            releaseStrategy: ReleaseStrategy.directToOtt,
-            theatricalWindowDays: 0,
-            homeMarketId: profile.targetMarketId.isEmpty ? state.primaryMarketId : profile.targetMarketId,
-          ),
-        );
-        if (gm.ok && gm.value != null) {
-          gm.value!.directOttPlatformId = c.args['platformId'] as int;
+        final pid = c.args['proposalId'];
+        if (pid is int && pid > 0) {
+          return AssistantGovernance.executeProposal(state, pid);
         }
-        return gm;
+        return const SimResult.failure('Incomplete OTT movie proposal rejected.');
       case 'ott_original_series':
         final sr = state.talent.where((t) => !t.retired && t.isAvailableOn(state.calendar.dayIndex)).firstOrNull;
         return SeriesSystem.greenlightSeries(
@@ -2937,6 +3238,9 @@ class AssistantSystem {
             teamSize: c.args['teamSize'] as int,
             engineId: c.args['engineId'] as String,
             scope: c.args['scope'] as String,
+            storyFocus: (c.args['storyFocus'] as num?)?.toDouble() ?? 55.0,
+            playabilityFocus: (c.args['playabilityFocus'] as num?)?.toDouble() ?? 60.0,
+            techFocus: (c.args['techFocus'] as num?)?.toDouble() ?? 55.0,
             isLiveService: c.args['liveService'] == true,
             franchiseId: (c.args['franchiseId'] as int?) ?? 0,
           ),
@@ -3013,6 +3317,7 @@ class AssistantSystem {
           state,
           companyId: payerId,
           amountM: (c.args['amount'] as num).toDouble(),
+          loanId: (c.args['loanId'] as int?) ?? 0,
         );
       case 'strategy_acquire':
         return MaSystem.acquireCompany(
@@ -3036,10 +3341,8 @@ class AssistantSystem {
   static String _platformPrimaryMarket(WorldState state, OttPlatform plat) =>
       plat.launchedMarketIds.isNotEmpty ? plat.launchedMarketIds.first : state.primaryMarketId;
 
-  /// Acquires a legitimate non-exclusive/regional license for an existing
-  /// title from another company. Exclusive rights already granted elsewhere
-  /// are respected: the deal is rejected if a conflicting exclusive contract
-  /// for the same territory is active.
+  /// Delegates directly to the validated [RightsSystem.executeLicense] path —
+  /// ZERO assistant-specific shortcuts, honest non-exclusive scope.
   static SimResult<dynamic> _licenseTitle(
     WorldState state, {
     required int platformId,
@@ -3049,116 +3352,135 @@ class AssistantSystem {
     final plat = state.platformById(platformId);
     final title = state.titleById(titleId);
     if (plat == null || title == null) return const SimResult.failure('Title or platform not found.');
+    if (!title.isDelivered) return const SimResult.failure('Title has not been delivered yet.');
     if (title.ownerCompanyId == plat.ownerCompanyId) {
       return const SimResult.failure('Owned titles are scheduled directly, not licensed.');
     }
-    final today = state.calendar.dayIndex;
     final platformMarkets = plat.launchedMarketIds.isEmpty ? <String>[state.primaryMarketId] : plat.launchedMarketIds;
-    final platformMarket = platformMarkets.first;
-    final conflicting = state.contracts.any((c) =>
-        c.titleId == titleId &&
-        c.licenseePlatformId != platformId &&
-        (c.expiryDay == 0 || c.expiryDay > today) &&
-        c.scope.isExclusive &&
-        c.territories.any((t) => t == 'ALL' || platformMarkets.contains(t)));
-    if (conflicting) {
-      return const SimResult.failure('Another platform already holds exclusive rights in this territory.');
-    }
-    final owner = state.companyById(plat.ownerCompanyId);
-    final licensor = state.companyById(title.ownerCompanyId);
-    if (owner == null || licensor == null) return const SimResult.failure('Companies missing.');
-    final sameGroup = _inGroup(state, owner.id) && _inGroup(state, licensor.id);
-    if (!sameGroup && !owner.ledger.spend(TxCategory.ottContentLicenseIn, feeM,
-        idempotencyKey: 'ott_lic_${platformId}_${titleId}_$today')) {
-      return const SimResult.failure('Could not fund the license.');
-    }
-    if (sameGroup) {
-      owner.ledger.spend(TxCategory.intercompanyLicense, feeM,
-          idempotencyKey: 'ott_lic_ic_${platformId}_${titleId}_$today');
-      licensor.ledger.earn(TxCategory.intercompanyLicense, feeM,
-          idempotencyKey: 'ott_lic_icr_${platformId}_${titleId}_$today');
-    } else {
-      licensor.ledger.earn(TxCategory.catalogLicensingOut, feeM,
-          idempotencyKey: 'ott_lic_out_${platformId}_${titleId}_$today');
-    }
-    state.contracts.add(LicenseContract(
-      id: state.ids.next(),
+    final res = RightsSystem.executeLicense(
+      state: state,
       titleId: titleId,
-      licensorCompanyId: title.ownerCompanyId,
       licenseePlatformId: platformId,
-      licenseeCompanyId: plat.ownerCompanyId,
       scope: RightsScope.nonExclusive,
-      territories: [platformMarket],
-      startDay: today,
-      expiryDay: today + 730,
+      territories: [platformMarkets.first],
+      durationDays: 730,
       feeUpfrontM: feeM,
-      autoRenew: false,
-    ));
-    return SimResult.success(title, 'Licensed "${title.title}" for ${plat.name}.');
+    );
+    if (!res.ok) return SimResult.failure(res.message);
+    return SimResult.success(title, 'Licensed "${title.title}" (non-exclusive) for ${plat.name}.');
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Outcome review
+  // Honest Outcome Review (ZERO fake multipliers; unfinished stay pending!)
   // ─────────────────────────────────────────────────────────────────────────
 
   static void _reviewOutcomes(WorldState state, AssistantProfile profile, int today) {
     for (final d in profile.decisions) {
       if (d.reviewed || d.reviewDay <= 0 || d.reviewDay > today) continue;
       if (d.status != AssistantActionStatus.executed) {
+        d.outcomeStatus = AssistantOutcomeStatus.insufficientData;
         d.reviewed = true;
         continue;
       }
       double benefit = 0.0;
       var note = '';
+      var status = AssistantOutcomeStatus.insufficientData;
+      var keepOpen = false;
       switch (d.actionId) {
         case 'movie_greenlight':
+        case 'ott_original_movie':
           final m = int.tryParse(d.targetId) != null ? state.movieById(int.parse(d.targetId)) : null;
-          if (m != null) {
+          if (m == null) {
+            note = 'Linked movie not found.';
+            status = AssistantOutcomeStatus.insufficientData;
+          } else if (m.phase != ProductionPhase.released) {
+            note = 'Pending evaluation: still in ${m.phase.label}.';
+            status = AssistantOutcomeStatus.pendingEvaluation;
+            keepOpen = true;
+          } else {
             benefit = m.netProfitM;
-            note = m.phase == ProductionPhase.released
-                ? 'Released; lifetime net profit ${SimMath.formatMoney(m.netProfitM)}.'
-                : 'Still in production; no revenue recognised yet.';
+            status = AssistantOutcomeStatus.measured;
+            note = 'Released; measured lifetime net profit ${SimMath.formatMoney(m.netProfitM)}.';
           }
         case 'game_greenlight':
           final p = int.tryParse(d.targetId) != null ? state.empire.projectById(int.parse(d.targetId)) : null;
-          if (p != null) {
+          if (p == null) {
+            note = 'Linked game not found.';
+          } else if (p.cancelled) {
+            benefit = -p.spentM;
+            status = AssistantOutcomeStatus.measured;
+            note = 'Cancelled before launch; sunk cost ${SimMath.formatMoney(p.spentM)}.';
+          } else if (!p.stage.isLive && p.stage != GameProjectStage.endOfSupport) {
+            note = 'Pending evaluation: still in ${p.stage.label}.';
+            status = AssistantOutcomeStatus.pendingEvaluation;
+            keepOpen = true;
+          } else {
             benefit = p.lifetimeRevenueM - p.spentM;
-            note = p.stage.isLive
-                ? 'Launched; net lifetime contribution ${SimMath.formatMoney(benefit)}.'
-                : (p.cancelled ? 'Cancelled before launch.' : 'Still in development.');
+            status = AssistantOutcomeStatus.measured;
+            note = 'Measured game operating profit ${SimMath.formatMoney(benefit)}.';
           }
         case 'social_found':
           final s = int.tryParse(d.targetId) != null ? state.empire.socialById(int.parse(d.targetId)) : null;
-          if (s != null) {
+          if (s == null) {
+            note = 'Linked social platform not found.';
+          } else if (!s.isLive) {
+            note = 'Pending evaluation: still in ${s.stage.label}.';
+            status = AssistantOutcomeStatus.pendingEvaluation;
+            keepOpen = true;
+          } else {
             benefit = s.totalRevenueM - s.totalCostM;
-            note = s.isLive
-                ? 'Live with ${s.mauM.toStringAsFixed(1)}M MAU; net contribution ${SimMath.formatMoney(benefit)}.'
-                : 'Still in product development.';
+            status = AssistantOutcomeStatus.measured;
+            note = 'Live with ${s.mauM.toStringAsFixed(1)}M MAU; net ${SimMath.formatMoney(benefit)}.';
           }
         case 'cinema_buy_chain':
+        case 'cinema_plf':
+        case 'cinema_build':
+        case 'cinema_maintenance':
+        case 'cinema_price':
           final idx = state.cinemaChains.indexWhere((c) => c.id == d.targetId);
           if (idx >= 0) {
             final ops = CinemaOpsSystem.ensureOps(state, state.cinemaChains[idx]);
-            benefit = ops.cumulativeProfitM;
-            note = 'Exhibition cumulative profit ${SimMath.formatMoney(ops.cumulativeProfitM)}.';
+            benefit = SimMath.round2(ops.cumulativeProfitM - d.baselineMetricValue);
+            status = AssistantOutcomeStatus.measured;
+            note = 'Incremental cinema profit delta ${SimMath.formatMoney(benefit)}.';
+          } else {
+            note = 'Insufficient data: chain not found.';
           }
         case 'ott_launch_market':
+        case 'ott_license_title':
+        case 'ott_price_adjust':
+        case 'ott_original_series':
+        case 'ott_renew_series':
           final p = int.tryParse(d.targetId) != null ? state.platformById(int.parse(d.targetId)) : null;
-          final s = state.empire.socialById(int.tryParse(d.targetId) ?? 0);
           if (p != null) {
-            benefit = p.totalPaidSubscribersM * 3.2;
-            note = 'Reached ${p.totalPaidSubscribersM.toStringAsFixed(1)}M paid subscribers.';
-          } else if (s != null) {
-            benefit = s.totalRevenueM - s.totalCostM;
-            note = 'Platform contribution ${SimMath.formatMoney(benefit)}.';
+            final subDelta = SimMath.round2(p.totalPaidSubscribersM - d.baselineMetricValue);
+            benefit = 0.0;
+            status = AssistantOutcomeStatus.indirectImpact;
+            note = 'Incremental subscriber delta: ${subDelta >= 0 ? '+' : ''}${subDelta.toStringAsFixed(2)}M (multi-factor impact).';
+          } else {
+            status = AssistantOutcomeStatus.insufficientData;
+            note = 'Insufficient data to isolate platform effect.';
           }
+        case 'finance_repay':
+          final estInterestSaved = SimMath.round2(d.actualCostM * 0.08 * 0.25);
+          benefit = estInterestSaved;
+          status = AssistantOutcomeStatus.estimatedContribution;
+          note = 'Estimated quarterly interest saved ~${SimMath.formatMoney(estInterestSaved)} on repaid principal ${SimMath.formatMoney(d.actualCostM)}.';
         default:
-          benefit = d.actualCostM * 0.6;
-          note = 'Operating action settled.';
+          // Strictly NO fake `d.actualCostM * 0.6` multiplier!
+          benefit = 0.0;
+          status = AssistantOutcomeStatus.indirectImpact;
+          note = 'Indirect operating effect — tracked via division P&L.';
       }
+      d.outcomeStatus = status;
       d.actualBenefitM = SimMath.round2(benefit);
       d.outcomeNote = note;
-      d.reviewed = true;
+      if (keepOpen) {
+        d.reviewDay = today + 45;
+        d.reviewed = false;
+      } else {
+        d.reviewed = true;
+      }
     }
   }
 }

@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
 import '../v61/intel_and_trends_views.dart';
 import '../v61/intelligent_empire_views.dart';
+import '../v62/assistant_wizard_sheet.dart';
 import 'assistant_views.dart';
 import 'corporate_ip_views.dart';
 import 'divisions_views.dart';
@@ -138,6 +139,20 @@ class _EmpireHubViewState extends State<EmpireHubView> {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  ActionButton(
+                    label: 'Quick Setup',
+                    icon: Icons.tune_rounded,
+                    outlined: true,
+                    color: c.gold,
+                    onPressed: () => showAssistantWizardSheet(
+                      context: context,
+                      controller: widget.controller,
+                      role: AssistantRole.movieStudio,
+                      entityKey: 'movie:${w.playerCompanyId}',
+                      entityLabel: w.playerCompany.name,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   ActionButton(
                     label: w.empire.emergencyStop ? 'Resume' : 'Stop All',
                     color: w.empire.emergencyStop ? c.good : c.bad,

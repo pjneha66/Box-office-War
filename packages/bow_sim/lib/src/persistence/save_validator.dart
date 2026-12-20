@@ -225,6 +225,19 @@ class SaveValidator {
       }
     }
 
+    // v62 Complete Assistant Overhaul invariants
+    final v62 = state.v62;
+    for (final pr in v62.proposals) {
+      if (!pr.budgetM.isFinite || pr.budgetM < 0 || !pr.marketingBudgetM.isFinite || pr.marketingBudgetM < 0) {
+        issues.add(ValidationIssue('error', 'Content proposal #${pr.id} has negative/non-finite budget.'));
+      }
+    }
+    for (final ap in state.empire.approvals) {
+      if (!ap.costM.isFinite || ap.costM < 0 || !ap.commitmentM.isFinite || ap.commitmentM < 0) {
+        issues.add(ValidationIssue('error', 'Approval #${ap.id} has negative/non-finite cost or commitment.'));
+      }
+    }
+
     return issues;
   }
 

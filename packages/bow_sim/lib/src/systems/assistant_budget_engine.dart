@@ -95,6 +95,8 @@ class AssistantBudgetEngine {
   }
 
   /// Remaining unspent production budget committed directly to [companyId].
+  /// Uses `m.spentM` (NOT `m.totalCostM`) so expensed marketing is never mixed
+  /// into capitalized production obligations, and includes active Series seasons!
   static double companyOpenProjectCommitmentsM(WorldState state, String companyId) {
     var total = 0.0;
     for (final p in state.empire.gameProjects) {
@@ -106,6 +108,13 @@ class AssistantBudgetEngine {
       if (m.ownerCompanyId != companyId) continue;
       if (m.phase == ProductionPhase.released || m.phase == ProductionPhase.cancelled) continue;
       final rem = m.budgetM - m.spentM;
+      if (rem > 0) total += rem;
+    }
+    for (final s in state.series) {
+      if (s.ownerCompanyId != companyId || s.status == 'cancelled') continue;
+      final sn = s.currentSeason;
+      if (sn == null || sn.phase == ProductionPhase.released || sn.phase == ProductionPhase.cancelled) continue;
+      final rem = sn.totalBudgetM - sn.spentM;
       if (rem > 0) total += rem;
     }
     return SimMath.round2(total);

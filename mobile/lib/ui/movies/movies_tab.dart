@@ -14,6 +14,7 @@ import '../theme/app_theme.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import '../v52_sheets.dart';
+import '../v62/assistant_wizard_sheet.dart';
 import 'movie_sheets.dart';
 
 class MoviesTab extends StatefulWidget {
@@ -192,6 +193,18 @@ class _MoviesTabState extends State<MoviesTab> {
                   DropdownMenuItem(value: 'budget', child: Text('Budget')),
                 ],
                 onChanged: (v) => setState(() => _slateSort = v ?? 'newest'),
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.outlined(
+              tooltip: 'Movie Studio Assistant',
+              icon: Icon(Icons.support_agent_rounded, color: c.gold),
+              onPressed: () => showAssistantWizardSheet(
+                context: context,
+                controller: widget.controller,
+                role: AssistantRole.movieStudio,
+                entityKey: 'movie:${w.playerCompanyId}',
+                entityLabel: w.playerCompany.name,
               ),
             ),
           ],

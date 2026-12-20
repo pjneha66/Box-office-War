@@ -104,7 +104,9 @@ class RivalAiSystem {
         // v51.1 Lifecycle Parity: rivals genuinely commission, acquire completed titles,
         // bid in rights auctions, renew/cancel series, and schedule legitimate premieres!
         if (comp.cashM > 65 && state.rng.chance(0.06)) {
-          final indies = CommissionSystem.eligibleProducers(state, comp.id);
+          final indies = CommissionSystem.eligibleProducers(state, comp.id)
+              .where((c) => !c.isPlayer)
+              .toList();
           if (indies.isNotEmpty) {
             final prod = state.rng.pick(indies);
             final g = state.rng.pick(ContentData.genres).id;

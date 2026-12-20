@@ -46,19 +46,42 @@ void main() {
       }
     }
 
-    // Exercise OTT Console sub-tabs + redesigned 14-section Storefront at 360px
+    // Exercise simplified 4-tab OTT Console + Content/Growth chips + Assistant + Storefront at 360px
     tester.view.physicalSize = const Size(360, 800);
     await tester.tap(find.text('OTT'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    for (final sub in ['Content Studio', 'Productions', 'Programming', 'Library', 'Analytics', 'Finances']) {
-      final f = find.text(sub);
+    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Content'), findsWidgets);
+    expect(find.text('Growth'), findsWidgets);
+    expect(find.text('Assistant'), findsWidgets);
+    await tester.tap(find.text('Content').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    for (final chip in ['Productions', 'Calendar', 'Acquire', 'Library']) {
+      final f = find.text(chip);
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 90));
+        await tester.pump(const Duration(milliseconds: 80));
       }
     }
+    await tester.tap(find.text('Growth').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    for (final chip in ['Markets', 'Analytics', 'Finances']) {
+      final f = find.text(chip);
+      if (f.evaluate().isNotEmpty) {
+        await tester.tap(f.first);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+    }
+    await tester.tap(find.text('Assistant').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Quick Setup'), findsWidgets);
+    expect(find.text('Enable Movie Studio Priority Preset'), findsWidgets);
     await tester.tap(find.text('Storefront'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));

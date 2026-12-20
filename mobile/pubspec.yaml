@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v61.0.0 — Intelligent Empire: Assistant 2.0, Creative Script Studio, Characters & Casting, Cinematic Universes, Publishing, Social Trends, Cinema Bookings & Analytics."
+description: "Box Office War v62.0.0 — Intelligent Assistants: Centralized Governance, Researched Proposals, Budget/Approval Integrity, Marketing Coordination & Simplified 4-Tab OTT."
 publish_to: 'none'
-version: 61.0.0+100
+version: 62.0.0+110
 
 environment:
   sdk: ^3.5.0

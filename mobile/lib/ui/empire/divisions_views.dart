@@ -5,6 +5,7 @@ import 'package:bow_sim/bow_sim.dart';
 import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
+import '../v62/assistant_wizard_sheet.dart';
 import '../widgets/common_widgets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -91,6 +92,19 @@ class GameStudiosView extends StatelessWidget {
                           final res = controller.perform((ws) => GameStudioSystem.upgradeTech(ws, s.id));
                           showFeedback(context, res.message, error: !res.ok);
                         },
+                      ),
+                      ActionButton(
+                        label: 'Assistant',
+                        outlined: true,
+                        color: c.gold,
+                        icon: Icons.support_agent_rounded,
+                        onPressed: () => showAssistantWizardSheet(
+                          context: context,
+                          controller: controller,
+                          role: AssistantRole.gameStudio,
+                          entityKey: 'game_studio:${s.id}',
+                          entityLabel: s.name,
+                        ),
                       ),
                     ],
                   ),
@@ -442,6 +456,17 @@ class SocialPlatformsView extends StatelessWidget {
                           label: const Text('Expand Market'),
                           onPressed: () => _openExpandMarketDialog(context, p),
                         ),
+                      ActionChip(
+                        avatar: Icon(Icons.support_agent_rounded, size: 16, color: c.gold),
+                        label: const Text('Assistant'),
+                        onPressed: () => showAssistantWizardSheet(
+                          context: context,
+                          controller: controller,
+                          role: AssistantRole.social,
+                          entityKey: 'social:${p.id}',
+                          entityLabel: p.name,
+                        ),
+                      ),
                     ],
                   ),
                 ],
@@ -620,6 +645,19 @@ class CinemaOpsView extends StatelessWidget {
                             final res = controller.perform((ws) => CinemaOpsSystem.performMaintenance(ws, ch.id, 2.0));
                             showFeedback(context, res.message, error: !res.ok);
                           },
+                        ),
+                        ActionButton(
+                          label: 'Assistant',
+                          outlined: true,
+                          color: c.gold,
+                          icon: Icons.support_agent_rounded,
+                          onPressed: () => showAssistantWizardSheet(
+                            context: context,
+                            controller: controller,
+                            role: AssistantRole.cinema,
+                            entityKey: 'cinema:${ch.id}',
+                            entityLabel: ch.name,
+                          ),
                         ),
                       ],
                     ),

@@ -52,23 +52,37 @@ class FinanceSystem {
     WorldState state, {
     required String companyId,
     required double amountM,
+    int loanId = 0,
   }) {
     final comp = state.companyById(companyId);
     if (comp == null) return const SimResult.failure('Company not found.');
     var remaining = SimMath.round2(amountM.clamp(0.0, comp.cashM.clamp(0.0, 100000.0)));
     if (remaining <= 0.05) return const SimResult.failure('Insufficient cash to repay debt.');
     var paid = 0.0;
-    for (final loan in comp.loans) {
-      if (loan.isRepaid || remaining <= 0) continue;
-      final pay = remaining < loan.balanceM ? remaining : loan.balanceM;
-      loan.balanceM = SimMath.round2(loan.balanceM - pay);
-      remaining = SimMath.round2(remaining - pay);
-      paid = SimMath.round2(paid + pay);
+    if (loanId > 0) {
+      final target = comp.loans.where((l) => l.id == loanId && !l.isRepaid).firstOrNull;
+      if (target == null) return const SimResult.failure('Selected loan not found or already repaid.');
+      final pay = remaining < target.balanceM ? remaining : target.balanceM;
+      target.balanceM = SimMath.round2(target.balanceM - pay);
+      paid = SimMath.round2(pay);
+    } else {
+      for (final loan in comp.loans) {
+        if (loan.isRepaid || remaining <= 0) continue;
+        final pay = remaining < loan.balanceM ? remaining : loan.balanceM;
+        loan.balanceM = SimMath.round2(loan.balanceM - pay);
+        remaining = SimMath.round2(remaining - pay);
+        paid = SimMath.round2(paid + pay);
+      }
     }
     comp.loans.removeWhere((l) => l.isRepaid);
     if (paid <= 0) return const SimResult.failure('No active loans to repay.');
     comp.ledger.spend(TxCategory.loanRepayment, paid);
-    return SimResult.success(paid, 'Repaid ${SimMath.formatMoney(paid)} of loan principal.');
+    return SimResult.success(
+      paid,
+      loanId > 0
+          ? 'Repaid ${SimMath.formatMoney(paid)} on loan #$loanId.'
+          : 'Repaid ${SimMath.formatMoney(paid)} of loan principal.',
+    );
   }
 
   static SimResult<BondRecord> issueBond(

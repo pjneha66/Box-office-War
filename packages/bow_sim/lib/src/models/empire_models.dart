@@ -92,6 +92,7 @@ enum AssistantRole {
 }
 
 enum AssistantMode {
+  off('off', 'OFF'),
   manual('manual', 'Manual'),
   advisory('advisory', 'Advisory'),
   autonomous('autonomous', 'Autonomous');
@@ -311,6 +312,10 @@ class AssistantDecision {
     this.actualCostM = 0.0,
     this.status = AssistantActionStatus.observed,
     this.targetId = '',
+    this.entityKey = '',
+    this.outcomeStatus = 'pending_evaluation',
+    this.baselineMetricValue = 0.0,
+    this.metricLabel = '',
     this.reviewDay = 0,
     this.reviewed = false,
     this.outcomeNote = '',
@@ -328,6 +333,12 @@ class AssistantDecision {
   double actualCostM;
   AssistantActionStatus status;
   String targetId;
+  String entityKey;
+  /// Honest evaluation state: pending_evaluation | insufficient_data |
+  /// indirect_impact | estimated_contribution | measured
+  String outcomeStatus;
+  double baselineMetricValue;
+  String metricLabel;
   int reviewDay;
   bool reviewed;
   String outcomeNote;
@@ -345,6 +356,10 @@ class AssistantDecision {
         'ac': actualCostM,
         'st': status.id,
         'tg': targetId,
+        'ek': entityKey,
+        'os': outcomeStatus,
+        'bm': baselineMetricValue,
+        'ml': metricLabel,
         'rv': reviewDay,
         'rd': reviewed,
         'on': outcomeNote,
@@ -363,6 +378,10 @@ class AssistantDecision {
         actualCostM: _d(j['ac']),
         status: AssistantActionStatus.fromId(j['st'] is String ? j['st'] as String : 'observed'),
         targetId: j['tg'] is String ? j['tg'] as String : '',
+        entityKey: j['ek'] is String ? j['ek'] as String : '',
+        outcomeStatus: j['os'] is String ? j['os'] as String : 'pending_evaluation',
+        baselineMetricValue: _d(j['bm']),
+        metricLabel: j['ml'] is String ? j['ml'] as String : '',
         reviewDay: j['rv'] is num ? (j['rv'] as num).toInt() : 0,
         reviewed: j['rd'] == true,
         outcomeNote: j['on'] is String ? j['on'] as String : '',
@@ -382,6 +401,13 @@ class AssistantApproval {
     required this.requestedDay,
     required this.expiresDay,
     this.costM = 0.0,
+    this.commitmentM = 0.0,
+    this.recurringMonthlyM = 0.0,
+    this.requiredReserveM = 0.0,
+    this.maxAuthorizedCostM = 0.0,
+    this.payerCompanyId = '',
+    this.entityKey = '',
+    this.permissionKey = '',
     this.expectedBenefitM = 0.0,
     this.targetId = '',
     Map<String, dynamic>? args,
@@ -396,6 +422,13 @@ class AssistantApproval {
   final int requestedDay;
   final int expiresDay;
   final double costM;
+  final double commitmentM;
+  final double recurringMonthlyM;
+  final double requiredReserveM;
+  final double maxAuthorizedCostM;
+  final String payerCompanyId;
+  final String entityKey;
+  final String permissionKey;
   final double expectedBenefitM;
   final String targetId;
   final Map<String, dynamic> args;
@@ -412,6 +445,13 @@ class AssistantApproval {
         'rqd': requestedDay,
         'ex': expiresDay,
         'c': costM,
+        'cm': commitmentM,
+        'rm': recurringMonthlyM,
+        'rr': requiredReserveM,
+        'mx': maxAuthorizedCostM,
+        'pc': payerCompanyId,
+        'ek': entityKey,
+        'pk': permissionKey,
         'eb': expectedBenefitM,
         'tg': targetId,
         'args': args,
@@ -427,6 +467,13 @@ class AssistantApproval {
         requestedDay: j['rqd'] is num ? (j['rqd'] as num).toInt() : 0,
         expiresDay: j['ex'] is num ? (j['ex'] as num).toInt() : 0,
         costM: AssistantDecision._d(j['c']),
+        commitmentM: AssistantDecision._d(j['cm']),
+        recurringMonthlyM: AssistantDecision._d(j['rm']),
+        requiredReserveM: AssistantDecision._d(j['rr']),
+        maxAuthorizedCostM: AssistantDecision._d(j['mx']),
+        payerCompanyId: j['pc'] is String ? j['pc'] as String : '',
+        entityKey: j['ek'] is String ? j['ek'] as String : '',
+        permissionKey: j['pk'] is String ? j['pk'] as String : '',
         expectedBenefitM: AssistantDecision._d(j['eb']),
         targetId: j['tg'] is String ? j['tg'] as String : '',
         args: j['args'] is Map

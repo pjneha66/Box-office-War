@@ -100,7 +100,12 @@ class _AssistantsViewState extends State<AssistantsView> {
                       label: Text(m.label),
                       onSelected: (_) {
                         final res = widget.controller.perform(
-                          (ws) => AssistantSystem.configure(ws, _selected, mode: m, enabled: m != AssistantMode.manual),
+                          (ws) => AssistantSystem.configure(
+                            ws,
+                            _selected,
+                            mode: m,
+                            enabled: m != AssistantMode.manual && m != AssistantMode.off,
+                          ),
                         );
                         showFeedback(context, res.message, error: !res.ok);
                       },

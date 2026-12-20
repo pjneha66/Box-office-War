@@ -32,6 +32,7 @@ export 'src/models/talent.dart';
 export 'src/models/v51_models.dart';
 export 'src/models/v52_models.dart';
 export 'src/models/v61_models.dart';
+export 'src/models/v62_models.dart';
 export 'src/models/world_state.dart';
 
 // Pure rule modules
@@ -61,6 +62,7 @@ export 'src/systems/talent_events_awards_system.dart';
 export 'src/systems/windows_synergy_system.dart';
 export 'src/systems/analytics_news_system.dart';
 export 'src/systems/assistant_budget_engine.dart';
+export 'src/systems/assistant_intelligence.dart';
 export 'src/systems/assistant_system.dart';
 export 'src/systems/cinema_ops_system.dart';
 export 'src/systems/corporate_system.dart';

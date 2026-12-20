@@ -506,7 +506,7 @@ class _CompanyTabState extends State<CompanyTab> {
                 showDialog<void>(
                   context: context,
                   builder: (ctx) => AlertDialog(
-                    title: const Text('Offline Save Code (v61.0)'),
+                    title: const Text('Offline Save Code (v62.0)'),
                     content: SelectableText(code.length > 160 ? '${code.substring(0, 160)}… (${code.length} chars)' : code),
                     actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
                   ),
@@ -523,7 +523,7 @@ class _CompanyTabState extends State<CompanyTab> {
                   context: context,
                   builder: (ctx) => AlertDialog(
                     title: const Text('Import Save Code / JSON'),
-                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste v61 / v60 / v52 / v51 / v50 / v49 / v48.4 save')),
+                    content: TextField(controller: ctrl, maxLines: 5, decoration: const InputDecoration(hintText: 'Paste v62 / v61 / v60 / v52 / v51 / v50 / v49 / v48.4 save')),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Cancel')),
                       ActionButton(label: 'Import', onPressed: () async {

@@ -1,8 +1,7 @@
-/// Dual-mode OTT Streaming Platform Desk (v51.1):
-/// - **CEO Console** — exact 10 destinations:
-///   1. Overview  2. Content Studio  3. Productions  4. Programming
-///   5. Rights Market  6. Library  7. Analytics  8. Subscriptions
-///   9. Global Markets  10. Finances
+/// Simplified OTT Streaming Platform Desk (v62.0.0):
+/// - **CEO Console** — 4 focused primary destinations:
+///   1. Overview  2. Content (Studio, Productions, Calendar, Acquire, Library)
+///   3. Growth (Plans, Markets, Analytics, Finances)  4. Assistant
 /// - **Storefront** — visual streaming catalog preview powered strictly by
 ///   delivered, rights-cleared titles.
 library;
@@ -14,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../visuals/cinematic_art.dart';
 import '../widgets/common_widgets.dart';
 import '../v52_sheets.dart';
+import '../v62/business_assistant_panel.dart';
 import 'ott_sheets.dart';
 import 'ott_studio_views.dart';
 
@@ -34,7 +34,9 @@ class OttTab extends StatefulWidget {
 }
 
 class _OttTabState extends State<OttTab> {
-  late int _sub;
+  int _sub = 0; // 0=Overview, 1=Content, 2=Growth, 3=Assistant
+  int _contentSub = 0; // 0=Studio, 1=Productions, 2=Calendar, 3=Acquire/Rights, 4=Library
+  int _growthSub = 0; // 0=Plans, 1=Markets, 2=Analytics, 3=Finances
   bool _previewMode = false;
   bool _showAllKpis = false;
 
@@ -57,7 +59,41 @@ class _OttTabState extends State<OttTab> {
   @override
   void initState() {
     super.initState();
-    _sub = widget.initialSubTab.clamp(0, 9);
+    _jumpLegacySub(widget.initialSubTab);
+  }
+
+  void _jumpLegacySub(int legacyIdx) {
+    switch (legacyIdx) {
+      case 1:
+        _sub = 1;
+        _contentSub = 0;
+      case 2:
+        _sub = 1;
+        _contentSub = 1;
+      case 3:
+        _sub = 1;
+        _contentSub = 2;
+      case 4:
+        _sub = 1;
+        _contentSub = 3;
+      case 5:
+        _sub = 1;
+        _contentSub = 4;
+      case 6:
+        _sub = 2;
+        _growthSub = 2;
+      case 7:
+        _sub = 2;
+        _growthSub = 0;
+      case 8:
+        _sub = 2;
+        _growthSub = 1;
+      case 9:
+        _sub = 2;
+        _growthSub = 3;
+      default:
+        _sub = 0;
+    }
   }
 
   @override
@@ -122,15 +158,9 @@ class _OttTabState extends State<OttTab> {
           SubTabRail(
             labels: const [
               'Overview',
-              'Content Studio',
-              'Productions',
-              'Programming',
-              'Rights Market',
-              'Library',
-              'Analytics',
-              'Subscriptions',
-              'Global Markets',
-              'Finances',
+              'Content',
+              'Growth',
+              'Assistant',
             ],
             selectedIndex: _sub,
             onSelected: (i) => setState(() => _sub = i),
@@ -138,32 +168,94 @@ class _OttTabState extends State<OttTab> {
           const SizedBox(height: 4),
           Expanded(
             child: switch (_sub) {
-              1 => OttContentStudioView(
+              1 => _buildContentSection(context, w, plat),
+              2 => _buildGrowthSection(context, w, plat),
+              3 => BusinessAssistantPanel(
                   controller: widget.controller,
-                  platform: plat,
-                  onJumpSub: (i) => setState(() => _sub = i),
-                  onOpenMovieWizard: _openWizard,
+                  role: AssistantRole.ott,
+                  entityKey: 'ott:${plat.id}',
+                  entityLabel: plat.name,
                 ),
-              2 => OttProductionsView(
-                  controller: widget.controller,
-                  platform: plat,
-                  onScheduleTap: () => showSchedulePremiereSheet(
-                    context: context,
-                    controller: widget.controller,
-                    platform: plat,
-                  ),
-                ),
-              3 => _buildProgrammingCalendar(context, w, plat),
-              4 => _buildRights(context, w, plat),
-              5 => _buildLibrary(context, w, plat),
-              6 => OttAnalyticsView(controller: widget.controller, platform: plat),
-              7 => _buildPlans(context, plat),
-              8 => _buildRegions(context, plat),
-              9 => OttFinancesView(platform: plat, world: w),
               _ => _buildOverview(context, w, plat),
             },
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildContentSection(BuildContext context, WorldState w, OttPlatform plat) {
+    final labels = const ['Create', 'Productions', 'Calendar', 'Acquire', 'Library'];
+    return Column(
+      children: [
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            itemCount: labels.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 6),
+            itemBuilder: (_, i) => ChoiceChip(
+              label: Text(labels[i]),
+              selected: _contentSub == i,
+              onSelected: (_) => setState(() => _contentSub = i),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Expanded(
+          child: switch (_contentSub) {
+            1 => OttProductionsView(
+                controller: widget.controller,
+                platform: plat,
+                onScheduleTap: () => showSchedulePremiereSheet(
+                  context: context,
+                  controller: widget.controller,
+                  platform: plat,
+                ),
+              ),
+            2 => _buildProgrammingCalendar(context, w, plat),
+            3 => _buildRights(context, w, plat),
+            4 => _buildLibrary(context, w, plat),
+            _ => OttContentStudioView(
+                controller: widget.controller,
+                platform: plat,
+                onJumpSub: (i) => setState(() => _jumpLegacySub(i)),
+                onOpenMovieWizard: _openWizard,
+              ),
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGrowthSection(BuildContext context, WorldState w, OttPlatform plat) {
+    final labels = const ['Plans', 'Markets', 'Analytics', 'Finances'];
+    return Column(
+      children: [
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            itemCount: labels.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 6),
+            itemBuilder: (_, i) => ChoiceChip(
+              label: Text(labels[i]),
+              selected: _growthSub == i,
+              onSelected: (_) => setState(() => _growthSub = i),
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Expanded(
+          child: switch (_growthSub) {
+            1 => _buildRegions(context, plat),
+            2 => OttAnalyticsView(controller: widget.controller, platform: plat),
+            3 => OttFinancesView(platform: plat, world: w),
+            _ => _buildPlans(context, plat),
+          },
+        ),
       ],
     );
   }
@@ -565,17 +657,20 @@ class _OttTabState extends State<OttTab> {
           children: [
             Expanded(
               child: ActionButton(
-                label: 'Content Studio',
+                label: 'Content',
                 icon: Icons.add_box_outlined,
                 color: c.ottAccent,
-                onPressed: () => setState(() => _sub = 1),
+                onPressed: () => setState(() {
+                  _sub = 1;
+                  _contentSub = 0;
+                }),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: ActionButton(
-                label: 'Programming',
-                icon: Icons.calendar_month_rounded,
+                label: 'Assistant',
+                icon: Icons.support_agent_rounded,
                 outlined: true,
                 color: c.gold,
                 onPressed: () => setState(() => _sub = 3),

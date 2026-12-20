@@ -1,11 +1,11 @@
-name: Flutter & Dart v61 CI
+name: Flutter & Dart v62 CI
 
 on:
   pull_request:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['native-v50*', 'native-v51*', 'native-v52*', 'native-v60*', 'native-v61*']
+    tags: ['native-v50*', 'native-v51*', 'native-v52*', 'native-v60*', 'native-v61*', 'native-v62*']
   workflow_dispatch:
 
 permissions:
@@ -96,12 +96,12 @@ jobs:
           name: BoxOfficeWar-flutter-apk
           path: dist/${{ env.APK_NAME }}
           retention-days: 30
-      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* / native-v60* / native-v61* tag
-        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52') || startsWith(github.ref, 'refs/tags/native-v60') || startsWith(github.ref, 'refs/tags/native-v61')
+      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* / native-v60* / native-v61* / native-v62* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52') || startsWith(github.ref, 'refs/tags/native-v60') || startsWith(github.ref, 'refs/tags/native-v61') || startsWith(github.ref, 'refs/tags/native-v62')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
-            --title "${GITHUB_REF_NAME} — Intelligent Empire Simulator (Flutter v${APP_VER})" \
-            --notes "v${APP_VER}: Intelligent Empire — Assistant 2.0 (candidate fallback, affordable bundles, unified company budget reservation engine, multi-task manager, per-business management profiles, monthly/annual evaluations & deterministic risk adaptation), Full Autonomous OTT Executive (180-day drought commissioning of original movies/series, renewals, premiere scheduling), Game Studio Assistant 2.0 (multi-size ROI, launches games reliably), Creative Screenplay Studio (diminishing revisions, readings, promote-to-greenlight), Characters & Casting, Cinematic Universe Builder & Phases, Staggered Episode Delivery, Game Publishing/DLC/Remasters, Persistent Social Creators & Organic Trends, Title-Level Cinema Bookings & Shared Audience Competition, Content Research Lab, Trade News Network, Historical Analytics, Focus Modes, v60->v61 save migration, and full bow_sim v50-v61 + 25-50yr CI suite."
+            --title "${GITHUB_REF_NAME} — Intelligent Assistants (Flutter v${APP_VER})" \
+            --notes "v${APP_VER}: Complete Assistant Overhaul — Centralized per-business 4-mode governance (OFF / Manual / Advisory / Autonomous) & 22 granular permissions, persisted approval commitments & revalidation, honest outcome tracking (no fake multipliers), researched movie/OTT production proposals with real director/cast/scripts, Movie Studio Priority preset, exact platform targeting & validated RightsSystem licensing, multi-genre Game Studio assistant preserving focus fields & profitable live-ops, retention-first Social Platform assistant, genuine-headroom Cinema assistant, coordinated marketing deduplication, exact loanId Finance repayment, strategic Corporate M&A without subsidiary spam, simplified 4-tab OTT UI (Overview / Content / Growth / Assistant + Storefront preview), Quick Assistant Setup Wizard, direct Assistant buttons across business dashboards, v61->v62 migration (zero auto-enabled permissions), and full bow_sim v50-v62 + Scenarios A-H + 25-50yr CI suite."

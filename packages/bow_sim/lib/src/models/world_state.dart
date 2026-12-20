@@ -20,6 +20,7 @@ import 'talent.dart';
 import 'v51_models.dart';
 import 'v52_models.dart';
 import 'v61_models.dart';
+import 'v62_models.dart';
 
 class ScreenplayOpportunity {
   ScreenplayOpportunity({
@@ -149,6 +150,7 @@ class WorldState {
     int? lastAdCampaignDay,
     EmpireState? empire,
     IntelligentEmpireState? v61,
+    V62AssistantState? v62,
   })  : companies = List.of(companies ?? const []),
         movies = List.of(movies ?? const []),
         series = List.of(series ?? const []),
@@ -183,11 +185,12 @@ class WorldState {
         lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
         lastAdCampaignDay = lastAdCampaignDay ?? -999,
         empire = empire ?? EmpireState(),
-        v61 = v61 ?? IntelligentEmpireState() {
+        v61 = v61 ?? IntelligentEmpireState(),
+        v62 = v62 ?? V62AssistantState() {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 61;
+  static const int currentSchemaVersion = 62;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -254,6 +257,11 @@ class WorldState {
   /// reservations/entity profiles, creative studio, characters, universes,
   /// publishing, social trends, cinema bookings, news & historical analytics).
   final IntelligentEmpireState v61;
+
+  /// v62 intelligent-assistants overhaul state (granular permissions, 4-mode
+  /// entity overrides, protection sets, researched content proposals,
+  /// shared marketing coordination, honest inactivity notes).
+  final V62AssistantState v62;
 
   // Fast O(1) lookup indexes (rebuilt on load / structural add)
   final Map<String, CompanyEntity> _companyIdx = {};
@@ -477,6 +485,7 @@ class WorldState {
         'lac': lastAdCampaignDay,
         'emp': empire.toJson(),
         'v61': v61.toJson(),
+        'v62': v62.toJson(),
       };
 
   factory WorldState.fromJson(Map<String, dynamic> j) {
@@ -587,6 +596,10 @@ class WorldState {
           ? IntelligentEmpireState.fromJson((j['v61'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))
           : IntelligentEmpireState(),
+      v62: j['v62'] is Map
+          ? V62AssistantState.fromJson((j['v62'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : V62AssistantState(),
     );
   }
 }

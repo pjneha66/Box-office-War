@@ -1927,7 +1927,7 @@ Future<void> main() async {
     AssistantSystem.configure(rep.state, AssistantRole.finance, enabled: true, mode: AssistantMode.advisory);
     final enc = SaveEnvelope.exportCode(rep.state);
     final rep2 = SaveMigrations.loadOrMigrate(enc);
-    _expect(rep2.sourceEdition == 'v61' && rep2.sourceVersion == 61, 'exports and reloads as native v61 schema 61');
+    _expect(rep2.sourceEdition == 'v62' && rep2.sourceVersion == 62, 'exports and reloads as native v62 schema 62');
     _expect(rep2.state.empire.gameStudios.length == 1, 'game studio survived round-trip');
     _expect(rep2.state.empire.socialPlatforms.length == 1, 'social platform survived round-trip');
     _expect(rep2.state.empire.assistant(AssistantRole.finance).mode == AssistantMode.advisory, 'assistant profile survived round-trip');
@@ -2224,6 +2224,480 @@ Future<void> main() async {
     _expect(w.v61.evaluations.isNotEmpty, 'monthly/annual assistant evaluations recorded');
     final launchedGames = w.empire.gameProjects.where((g) => g.stage.isLive || g.lifetimeRevenueM > 0).length;
     stdout.writeln('      (3y IntelEmpire: cash=${SimMath.formatMoney(w.playerCompany.cashM)} · games=${w.empire.gameProjects.length} (launched=$launchedGames) · snaps=${w.v61.analyticsHistory.length} · evals=${w.v61.evaluations.length} · articles=${w.v61.articles.length})');
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // V62.0.0 — Complete Assistant Overhaul, Governance, Integrity & Scenarios
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  await _test('v62 [1] OFF mode, Advisory safety, Global ON cannot override Entity OFF & Emergency Stop', () async {
+    final w = WorldFactory.createWorld(companyName: 'Gov62', origin: CareerOrigin.conglomerate, seed: 'GOV62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 300.0, idempotencyKey: 'gov62_seed');
+    final gs = GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Locked Games', tier: GameStudioTier.mobile).value!;
+    final soc = SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'Locked Social', category: SocialCategory.shortVideo, primaryMarketId: 'us_ca').value!;
+    final ch = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: ch.id);
+    final plat = w.platformsOwnedBy(w.playerCompanyId).first;
+
+    // 1. AssistantMode.off never acts
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.off);
+    final cash0 = w.playerCompany.cashM;
+    AssistantSystem.tickDaily(w);
+    _expect(w.playerCompany.cashM == cash0, 'OFF mode does not spend');
+
+    // 2. Advisory mode never spends cash or creates projects
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.advisory);
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.advisory);
+    AssistantSystem.tickDaily(w);
+    _expect(w.playerCompany.cashM == cash0, 'Advisory mode never auto-spends');
+    _expect(w.empire.gameProjects.isEmpty, 'Advisory mode never creates game projects');
+
+    // 3. Global role ON cannot override individual business OFF across OTT, Game, Social, Cinema
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.social, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.cinema, enabled: true, mode: AssistantMode.autonomous);
+    AssistantGovernance.setEntityMode(w, entityKey: 'ott:${plat.id}', label: plat.name, mode: 'off');
+    AssistantGovernance.setEntityMode(w, entityKey: 'game_studio:${gs.id}', label: gs.name, mode: 'off');
+    AssistantGovernance.setEntityMode(w, entityKey: 'social:${soc.id}', label: soc.name, mode: 'off');
+    AssistantGovernance.setEntityMode(w, entityKey: 'cinema:${ch.id}', label: ch.name, mode: 'off');
+
+    final checkOtt = AssistantGovernance.checkEntityAndPermission(
+      w,
+      entityKey: 'ott:${plat.id}',
+      permissionKey: AssistantPermission.createOriginalMovies,
+    );
+    _expect(!checkOtt.allowed, 'entity OFF blocks OTT even when global role ON');
+
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 90; d++) {
+      sim.advanceDay();
+    }
+    _expect(w.empire.gameProjects.isEmpty, 'entity OFF prevented autonomous game creation');
+    _expect(w.empire.assistant(AssistantRole.gameStudio).executedCount == 0, 'no game assistant executions while entity OFF');
+    _expect(w.empire.assistant(AssistantRole.cinema).executedCount == 0, 'no cinema assistant executions while entity OFF');
+    _expect(w.empire.assistant(AssistantRole.social).executedCount == 0, 'no social assistant executions while entity OFF');
+
+    // 4. Approval execution also enforces entity OFF!
+    final ap = AssistantApproval(
+      id: 9001,
+      role: AssistantRole.ott,
+      actionId: 'ott_upgrade_tech',
+      summary: 'Blocked approval',
+      rationale: 'test',
+      costM: 5.0,
+      commitmentM: 2.0,
+      maxAuthorizedCostM: 7.0,
+      payerCompanyId: w.playerCompanyId,
+      entityKey: 'ott:${plat.id}',
+      permissionKey: AssistantPermission.upgradeTech,
+      requestedDay: w.calendar.dayIndex,
+      expiresDay: w.calendar.dayIndex + 30,
+      args: {'platformId': plat.id},
+    );
+    w.empire.approvals.add(ap);
+    final apRes = AssistantSystem.approve(w, 9001);
+    _expect(!apRes.ok, 'approve() enforces entity OFF');
+
+    // 5. Emergency Stop halts autonomous actions immediately
+    AssistantGovernance.setEntityMode(w, entityKey: 'game_studio:${gs.id}', label: gs.name, mode: 'autonomous');
+    AssistantSystem.setEmergencyStop(w, true);
+    final execBefore = w.empire.assistant(AssistantRole.gameStudio).executedCount;
+    for (var d = 0; d < 30; d++) {
+      sim.advanceDay();
+    }
+    _expect(w.empire.assistant(AssistantRole.gameStudio).executedCount == execBefore, 'Emergency Stop halted new actions');
+  });
+
+  await _test('v62 [2] Approval commitment persistence, expiry, revalidation & series commitments in budget engine', () async {
+    final w = WorldFactory.createWorld(companyName: 'Bud62', origin: CareerOrigin.conglomerate, seed: 'BUD62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 200.0, idempotencyKey: 'bud62_seed');
+    final plat = w.platformsOwnedBy(w.playerCompanyId).first;
+    final ap = AssistantApproval(
+      id: 9010,
+      role: AssistantRole.ott,
+      actionId: 'ott_upgrade_tech',
+      summary: 'Upgrade streaming tech',
+      rationale: 'QoE',
+      costM: 8.0,
+      commitmentM: 14.0,
+      recurringMonthlyM: 1.5,
+      requiredReserveM: 25.0,
+      maxAuthorizedCostM: 10.0,
+      payerCompanyId: w.playerCompanyId,
+      entityKey: 'ott:${plat.id}',
+      permissionKey: AssistantPermission.upgradeTech,
+      requestedDay: w.calendar.dayIndex,
+      expiresDay: w.calendar.dayIndex + 10,
+      args: {'platformId': plat.id},
+    );
+    w.empire.approvals.add(ap);
+    final jsonRound = SaveEnvelope.exportCode(w);
+    final loaded = SaveMigrations.loadOrMigrate(jsonRound).state;
+    final loadedAp = loaded.empire.pendingApprovals.firstWhere((x) => x.id == 9010);
+    _expect(loadedAp.commitmentM == 14.0, 'commitmentM survived save/reload');
+    _expect(loadedAp.recurringMonthlyM == 1.5, 'recurringMonthlyM survived save/reload');
+    _expect(loadedAp.requiredReserveM == 25.0, 'requiredReserveM survived save/reload');
+    _expect(loadedAp.maxAuthorizedCostM == 10.0, 'maxAuthorizedCostM survived save/reload');
+    _expect(loadedAp.entityKey.startsWith('ott:'), 'entityKey survived save/reload');
+    _expect(loadedAp.permissionKey == AssistantPermission.upgradeTech, 'permissionKey survived save/reload');
+
+    // Expiry blocks execution
+    final simExp = WorldSimulation(loaded);
+    for (var i = 0; i < 15; i++) {
+      simExp.advanceDay();
+    }
+    final expRes = AssistantSystem.approve(loaded, 9010);
+    _expect(!expRes.ok, 'expired approval rejected');
+
+    // Active movie & series remaining commitments are included cleanly
+    final m = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Comm Movie', genreId: 'action', scale: MovieScale.mid, budgetM: 24),
+    ).value!;
+    m.spentM = 10.0;
+    final movieOnly = AssistantBudgetEngine.companyOpenProjectCommitmentsM(w, w.playerCompanyId);
+    _expect(movieOnly >= 14.0 && movieOnly < 24.5, 'movie commitment uses budgetM - spentM ($movieOnly)');
+    final srId = w.talent.firstWhere((t) => t.role == TalentRole.director && !t.retired).id;
+    final serRes = SeriesSystem.greenlightSeries(
+      w,
+      companyId: w.playerCompanyId,
+      title: 'Comm Series',
+      genreId: 'drama',
+      format: SeriesFormat.multiSeason,
+      episodeCount: 6,
+      budgetPerEpisodeM: 2.0,
+      releaseStrategy: SeriesReleaseStrategy.weekly,
+      showrunnerId: srId,
+      targetPlatformId: plat.id,
+    );
+    _expect(serRes.ok, 'series greenlit (${serRes.error})');
+    final withSeries = AssistantBudgetEngine.companyOpenProjectCommitmentsM(w, w.playerCompanyId);
+    _expect(withSeries > movieOnly + 5.0, 'active series remaining commitment added ($withSeries vs $movieOnly)');
+  });
+
+  await _test('v62 [3] Honest outcome reporting: unfinished stay pending_evaluation & no fake multipliers', () async {
+    final w = WorldFactory.createWorld(companyName: 'Honest62', origin: CareerOrigin.conglomerate, seed: 'HON62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 250.0, idempotencyKey: 'hon62_seed');
+    final prop = AssistantGovernance.buildResearchedMovieProposal(
+      w,
+      companyId: w.playerCompanyId,
+      role: AssistantRole.movieStudio,
+      entityKey: 'movie:${w.playerCompanyId}',
+      kind: 'movie',
+      genreId: 'thriller',
+      marketId: w.primaryMarketId,
+      scale: MovieScale.mid,
+      budgetM: 28.0,
+    );
+    _expect(prop != null && prop.isCompleteForMovie, 'researched proposal generated with director/cast/script');
+    final mRes = AssistantGovernance.executeProposal(w, prop!.id);
+    _expect(mRes.ok, 'proposal executed cleanly (${mRes.error})');
+    final dec = AssistantDecision(
+      id: 7001,
+      day: w.calendar.dayIndex,
+      role: AssistantRole.movieStudio,
+      actionId: 'movie_greenlight',
+      summary: 'Greenlit ${mRes.value!.title}',
+      rationale: 'researched',
+      expectedCostM: mRes.value!.budgetM,
+      actualCostM: mRes.value!.budgetM,
+      expectedBenefitM: 12.0,
+      targetId: 'movie:${mRes.value!.id}',
+      reviewDay: w.calendar.dayIndex + 1,
+      outcomeStatus: AssistantOutcomeStatus.pendingEvaluation,
+    );
+    w.empire.assistant(AssistantRole.movieStudio).decisions.insert(0, dec);
+    final sim = WorldSimulation(w);
+    for (var i = 0; i < 5; i++) {
+      sim.advanceDay();
+    }
+    AssistantSystem.tickMonthly(w);
+    _expect(!dec.reviewed, 'unfinished movie decision NOT prematurely marked reviewed');
+    _expect(dec.outcomeStatus == AssistantOutcomeStatus.pendingEvaluation, 'unfinished movie stays pending_evaluation');
+    _expect(dec.actualBenefitM == 0.0, 'no fabricated benefit while unfinished');
+  });
+
+  await _test('v62 [4] Movie Studio: rejects incomplete proposal, picks real cast/director & Movie Studio Priority protects player films', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mov62', origin: CareerOrigin.conglomerate, seed: 'MOV62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 250.0, idempotencyKey: 'mov62_seed');
+    // Incomplete proposal (empty cast + zero script) MUST be rejected!
+    final badProp = ContentProposal(
+      id: 888,
+      roleId: AssistantRole.movieStudio.id,
+      entityKey: 'movie:${w.playerCompanyId}',
+      kind: 'movie',
+      payerCompanyId: w.playerCompanyId,
+      title: 'Incomplete Film',
+      synopsis: '',
+      genreId: 'drama',
+      directorTalentId: 0,
+      castTalentIds: const [],
+      scriptQuality: 0.0,
+      budgetM: 15.0,
+      createdDay: w.calendar.dayIndex,
+    );
+    w.v62.proposals.add(badProp);
+    final badRes = AssistantGovernance.executeProposal(w, 888);
+    _expect(!badRes.ok, 'incomplete proposal rejected');
+
+    // Player starts a theatrical film and applies Movie Studio Priority
+    final pm = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Crown Jewel', genreId: 'scifi', scale: MovieScale.mid, budgetM: 25),
+    ).value!;
+    AssistantGovernance.applyPreset(
+      w,
+      role: AssistantRole.ott,
+      preset: AssistantStrategyPreset.movieStudioPriority,
+      entityKey: 'ott:${w.platformsOwnedBy(w.playerCompanyId).first.id}',
+      mode: AssistantMode.autonomous,
+    );
+    _expect(w.v62.protections.movieStudioPriority, 'Movie Studio Priority enabled');
+    _expect(AssistantGovernance.isMovieProtected(w, pm), 'player theatrical movie protected');
+    _expect(w.empire.assistant(AssistantRole.ott).limits.minCashReserveM >= 80.0, 'cash reserve raised to protect player studio');
+  });
+
+  await _test('v62 [5] OTT: exact platform targeting, permission blocks originals, RightsSystem non-exclusive honesty', () async {
+    final w = WorldFactory.createWorld(companyName: 'Ott62', origin: CareerOrigin.conglomerate, seed: 'OTT62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 400.0, idempotencyKey: 'ott62_seed');
+    final p1 = w.platformsOwnedBy(w.playerCompanyId).first;
+    final p2Res = OttSystem.launchPlatform(
+      w,
+      companyId: w.playerCompanyId,
+      name: 'IndieStream',
+      brandIdentity: 'prestige',
+      primaryMarketId: 'us_ca',
+      initialTechInvestmentM: 10.0,
+      initialMarketingM: 5.0,
+    );
+    _expect(p2Res.ok, 'launched second OTT platform');
+    final p2 = p2Res.value!;
+
+    // Scenario B logic: disable createOriginalMovies on p1, keep licenseMovies ON
+    AssistantGovernance.setEntityMode(w, entityKey: 'ott:${p1.id}', label: p1.name, mode: 'autonomous');
+    AssistantGovernance.setPermission(w, entityKey: 'ott:${p1.id}', permissionKey: AssistantPermission.createOriginalMovies, allowed: false);
+    AssistantGovernance.setPermission(w, entityKey: 'ott:${p1.id}', permissionKey: AssistantPermission.licenseMovies, allowed: true);
+    // Keep p2 OFF!
+    AssistantGovernance.setEntityMode(w, entityKey: 'ott:${p2.id}', label: p2.name, mode: 'off');
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+
+    final sim = WorldSimulation(w);
+    final moviesBefore = w.movies.where((m) => m.ownerCompanyId == w.playerCompanyId).length;
+    for (var d = 0; d < 180; d++) {
+      sim.advanceDay();
+    }
+    final moviesAfter = w.movies.where((m) => m.ownerCompanyId == w.playerCompanyId).length;
+    _expect(moviesAfter == moviesBefore, 'createOriginalMovies=false prevented OTT from greenlighting original movies');
+    final p2Targeted = w.empire.assistant(AssistantRole.ott).decisions.where((d) => d.entityKey == 'ott:${p2.id}').length;
+    _expect(p2Targeted == 0, 'OFF platform p2 received zero assistant decisions');
+
+    // Check license decision text never falsely calls non-exclusive "exclusively"
+    for (final d in w.empire.assistant(AssistantRole.ott).decisions) {
+      if (d.actionId == 'ott_license_movie') {
+        _expect(!d.summary.toLowerCase().contains('exclusively'), 'non-exclusive license not mislabeled exclusive: ${d.summary}');
+      }
+    }
+  });
+
+  await _test('v62 [6] Game Studio: multi-genre focus forwarding & keeps profitable live-service game past 60 months', () async {
+    final w = WorldFactory.createWorld(companyName: 'Game62', origin: CareerOrigin.conglomerate, seed: 'GM62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 300.0, idempotencyKey: 'gm62_seed');
+    final gs = GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Quality Forge', tier: GameStudioTier.mobile).value!;
+    final gRes = GameStudioSystem.greenlight(
+      w,
+      studioId: gs.id,
+      spec: const GameProjectSpec(
+        title: 'Evergreen Hit',
+        genreId: 'puzzle',
+        platforms: ['mobile'],
+        budgetM: 5.0,
+        teamSize: 6,
+        storyFocus: 45.0,
+        playabilityFocus: 90.0,
+        techFocus: 72.0,
+        monetization: GameMonetization.freeToPlay,
+        isLiveService: true,
+      ),
+    );
+    _expect(gRes.ok, 'game greenlit (${gRes.error})');
+    final g = gRes.value!;
+    _expect(g.gameplayQuality > g.storyQuality, 'playabilityFocus weighted higher than storyFocus (${g.gameplayQuality} vs ${g.storyQuality})');
+
+    // Make it launched, aged 72 months, yet highly profitable -> assistant MUST NOT retire it!
+    g.stage = GameProjectStage.liveOps;
+    g.launchDay = w.calendar.dayIndex - 72 * 30;
+    g.liveServiceMonths = 72;
+    g.mauM = 1.8;
+    g.lifetimeRevenueM = 120.0;
+    g.spentM = 20.0;
+    g.revenueThisMonthM = 3.5;
+    g.serverCostM = 0.4;
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantGovernance.setEntityMode(w, entityKey: 'game_studio:${gs.id}', label: gs.name, mode: 'autonomous');
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 60; d++) {
+      sim.advanceDay();
+    }
+    _expect(g.stage != GameProjectStage.endOfSupport, 'profitable 72mo live-service game was NOT retired');
+  });
+
+  await _test('v62 [7] Social retention-first expansion & Cinema genuine headroom', () async {
+    final w = WorldFactory.createWorld(companyName: 'SocCin62', origin: CareerOrigin.conglomerate, seed: 'SC62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 400.0, idempotencyKey: 'sc62_seed');
+    final soc = SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'RetainApp', category: SocialCategory.photo, primaryMarketId: 'us_ca').value!;
+    soc.stage = SocialStage.launched;
+    soc.launchedDay = w.calendar.dayIndex - 90;
+    soc.mauM = 2.0;
+    soc.retention30 = 0.14; // weak retention -> must NOT expand markets!
+    soc.satisfaction = 42.0;
+    AssistantSystem.configure(w, AssistantRole.social, enabled: true, mode: AssistantMode.autonomous);
+    AssistantGovernance.setEntityMode(w, entityKey: 'social:${soc.id}', label: soc.name, mode: 'autonomous');
+    final marketsBefore = soc.markets.length;
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 60; d++) {
+      sim.advanceDay();
+    }
+    _expect(soc.markets.length == marketsBefore, 'low-retention social app blocked premature market expansion');
+
+    // Cinema opex check: weekly projection uses calibrated 0.0022 / 0.00045 (no $150M/wk drain!)
+    final ch = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: ch.id);
+    final ops = CinemaOpsSystem.ensureOps(w, ch);
+    final proj = CinemaOpsSystem.weeklyProjectionM(w, ch, ops);
+    _expect(proj.isFinite && proj > -25.0, 'calibrated cinema weekly projection ($proj)');
+  });
+
+  await _test('v62 [8] Finance exact loanId repayment, Marketing dedup & Strategy anti-spam', () async {
+    final w = WorldFactory.createWorld(companyName: 'FinMkt62', origin: CareerOrigin.conglomerate, seed: 'FM62');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 400.0, idempotencyKey: 'fm62_seed');
+    final lowLoan = FinanceSystem.takeLoan(w, companyId: w.playerCompanyId, amountM: 20.0, termYears: 2).value!;
+    lowLoan.annualRate = 0.05;
+    final highLoan = FinanceSystem.takeLoan(w, companyId: w.playerCompanyId, amountM: 20.0, termYears: 2).value!;
+    highLoan.annualRate = 0.14;
+    // Repay explicitly by loanId targeting highLoan (listed SECOND!)
+    final repRes = FinanceSystem.repayLoan(w, companyId: w.playerCompanyId, amountM: 10.0, loanId: highLoan.id);
+    _expect(repRes.ok, 'explicit loanId repayment succeeded');
+    _expect(highLoan.balanceM < 11.0, 'targeted high-APR loan balance reduced (${highLoan.balanceM})');
+    _expect(lowLoan.balanceM > 19.5, 'low-APR loan left untouched (${lowLoan.balanceM})');
+
+    // Marketing deduplication cooldown
+    _expect(AssistantGovernance.canRunMarketing(w, targetKey: 'movie:123', roleId: 'movie_studio', cooldownDays: 21), 'first marketing allowed');
+    AssistantGovernance.recordMarketingRun(w, targetKey: 'movie:123', roleId: 'movie_studio', spendM: 2.0, cooldownDays: 21);
+    _expect(!AssistantGovernance.canRunMarketing(w, targetKey: 'movie:123', roleId: 'marketing', cooldownDays: 21), 'duplicate marketing blocked within cooldown');
+
+    // Strategy assistant should NOT spawn inactive subsidiaries just because cash > $300M
+    AssistantSystem.configure(w, AssistantRole.strategy, enabled: true, mode: AssistantMode.autonomous);
+    AssistantGovernance.setPermission(w, entityKey: 'company:${w.playerCompanyId}', permissionKey: AssistantPermission.foundSubsidiaries, allowed: false);
+    final subs0 = AssistantSystem.groupSubsidiaryCount(w);
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 90; d++) {
+      sim.advanceDay();
+    }
+    _expect(AssistantSystem.groupSubsidiaryCount(w) == subs0, 'strategy did not spam subsidiaries');
+  });
+
+  await _test('v62 [9] SaveMigrations v61 (schema 61) -> v62 (schema 62) defaults new permissions safely', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig62', origin: CareerOrigin.conglomerate, seed: 'MIG62');
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.advisory);
+    final raw61 = w.toJson()..['v'] = 61;
+    raw61.remove('v62');
+    final rep = SaveMigrations.loadOrMigrate(jsonEncode(raw61));
+    _expect(rep.sourceEdition == 'v61' && rep.sourceVersion == 61, 'detected schema 61 as v61');
+    _expect(SaveValidator.isValid(rep.state), 'migrated v62 state valid');
+    _expect(rep.state.empire.assistant(AssistantRole.ott).mode == AssistantMode.advisory, 'existing advisory preserved');
+    _expect(!rep.state.empire.assistant(AssistantRole.gameStudio).enabled, 'disabled assistant stayed OFF');
+    _expect(rep.state.v62.entityAllowedPermissions.isEmpty && rep.state.v62.entityDeniedPermissions.isEmpty, 'no new permissions auto-enabled on migration');
+  });
+
+  await _test('v62 [10] Scenarios A/D/E/F/G/H + Multi-seed/Difficulty End-to-End Playtest Matrix', () async {
+    // Scenario A + F: Manual movies + autonomous OTT, Games & Social with Movie Studio Priority
+    final w = WorldFactory.createWorld(companyName: 'Play62A', origin: CareerOrigin.conglomerate, seed: 'PLAY62A');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 450.0, idempotencyKey: 'play62a_seed');
+    final plat = w.platformsOwnedBy(w.playerCompanyId).first;
+    final gs = GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Nova Games', tier: GameStudioTier.mobile).value!;
+    final soc = SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'VibeClip', category: SocialCategory.shortVideo, primaryMarketId: 'us_ca').value!;
+    final playerMovie = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: const MovieCreationSpec(title: 'Auteur Feature', genreId: 'drama', scale: MovieScale.mid, budgetM: 22),
+    ).value!;
+    AssistantGovernance.applyPreset(
+      w,
+      role: AssistantRole.ott,
+      preset: AssistantStrategyPreset.movieStudioPriority,
+      entityKey: 'ott:${plat.id}',
+      mode: AssistantMode.autonomous,
+      monthlyBudgetM: 120,
+      annualBudgetM: 350,
+      reserveCashM: 40,
+    );
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(w, AssistantRole.gameStudio, AssistantLimits(dailyLimitM: 35, weeklyLimitM: 70, monthlyLimitM: 100, annualLimitM: 250, maxTransactionM: 30, maxProjectBudgetM: 35, minCashReserveM: 30, maxActiveProjects: 2));
+    AssistantSystem.configure(w, AssistantRole.social, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(w, AssistantRole.social, AssistantLimits(dailyLimitM: 20, weeklyLimitM: 40, monthlyLimitM: 60, annualLimitM: 160, maxTransactionM: 20, maxProjectBudgetM: 25, minCashReserveM: 30));
+
+    final sim = WorldSimulation(w);
+    var dated = false;
+    var disabledMidCareer = false;
+    var socExecAtDisable = 0;
+    for (var d = 0; d < 365 * 2 + 120; d++) {
+      sim.advanceDay();
+      if (!dated && playerMovie.phase == ProductionPhase.ready) {
+        BoxOfficeSystem.scheduleRelease(w, movieId: playerMovie.id, releaseDay: w.calendar.dayIndex + 14, strategy: ReleaseStrategy.theatricalExclusive, theatricalWindowDays: 45, targetMarkets: const ['us_ca', 'uk']);
+        dated = true;
+      }
+      // Scenario G: disable social mid-career and ensure no new social executions occur
+      if (!disabledMidCareer && d == 500) {
+        AssistantGovernance.setEntityMode(w, entityKey: 'social:${soc.id}', label: soc.name, mode: 'off');
+        socExecAtDisable = w.empire.assistant(AssistantRole.social).executedCount;
+        disabledMidCareer = true;
+      }
+    }
+    _assertWorldClean(w, 'after v62 Scenario A/D/E/F/G');
+    _expect(playerMovie.phase == ProductionPhase.released, 'manual movie completed and released under Movie Studio Priority');
+    _expect(w.empire.gameProjects.isNotEmpty, 'Scenario D: game assistant started real games (${w.empire.gameProjects.length})');
+    final launchedGames = w.empire.gameProjects.where((g) => g.stage.isLive || g.lifetimeRevenueM > 0).length;
+    _expect(w.empire.assistant(AssistantRole.social).executedCount == socExecAtDisable, 'Scenario G: disabling social mid-career halted new actions');
+    stdout.writeln('      (Scenario A-G 2.3y: cash=${SimMath.formatMoney(w.playerCompany.cashM)} · ottSubs=${SimMath.formatMillions(plat.totalPaidSubscribersM)} · games=${w.empire.gameProjects.length} (launched=$launchedGames) · socMau=${SimMath.formatMillions(soc.mauM)} · proposals=${w.v62.proposals.length} · gs=${gs.id})');
+
+    // Scenario H: Determinism across save/reload while assistants run
+    WorldState buildDet() {
+      final dw = WorldFactory.createWorld(companyName: 'Det62', origin: CareerOrigin.conglomerate, seed: 'DET62H');
+      dw.playerCompany.ledger.earn(TxCategory.equityIssuance, 300.0, idempotencyKey: 'det62_seed');
+      GameStudioSystem.foundStudio(dw, companyId: dw.playerCompanyId, name: 'Det Studio', tier: GameStudioTier.indie);
+      AssistantSystem.configure(dw, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+      return dw;
+    }
+    final a = buildDet();
+    final b0 = buildDet();
+    final simA = WorldSimulation(a);
+    final simB0 = WorldSimulation(b0);
+    for (var d = 0; d < 60; d++) {
+      simA.advanceDay();
+      simB0.advanceDay();
+    }
+    final reloaded = SaveMigrations.loadOrMigrate(SaveEnvelope.exportCode(b0)).state;
+    final simB1 = WorldSimulation(reloaded);
+    for (var d = 0; d < 90; d++) {
+      simA.advanceDay();
+      simB1.advanceDay();
+    }
+    _expect(a.playerCompany.cashM == reloaded.playerCompany.cashM, 'Scenario H: deterministic cash across save/reload');
+    _expect(a.empire.gameProjects.length == reloaded.empire.gameProjects.length, 'Scenario H: deterministic game project count');
+
+    // Multi-difficulty sanity (easy / normal / hard)
+    for (final diff in DifficultyLevel.values) {
+      final mw = WorldFactory.createWorld(companyName: 'Diff_${diff.id}', origin: CareerOrigin.conglomerate, difficulty: diff, seed: 'DIFF62_${diff.id}');
+      AssistantSystem.configure(mw, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+      final msim = WorldSimulation(mw);
+      for (var d = 0; d < 365; d++) {
+        msim.advanceDay();
+      }
+      _assertWorldClean(mw, 'after v62 difficulty=${diff.id}');
+    }
   });
 
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');

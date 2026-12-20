@@ -1,0 +1,259 @@
+/// Box Office War v62.0.0 — Embedded Per-Business Assistant Panel.
+///
+/// Renders directly inside OTT's simplified `Assistant` tab (and anywhere
+/// an individual business needs clear status, 4-mode toggle, inactivity reason,
+/// researched proposals, Movie Studio Priority preset, granular permissions,
+/// and honest outcome evaluations).
+library;
+
+import 'package:bow_sim/bow_sim.dart';
+import 'package:flutter/material.dart';
+import '../../services/game_controller.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common_widgets.dart';
+import 'assistant_wizard_sheet.dart';
+
+class BusinessAssistantPanel extends StatelessWidget {
+  const BusinessAssistantPanel({
+    super.key,
+    required this.controller,
+    required this.role,
+    required this.entityKey,
+    required this.entityLabel,
+  });
+
+  final GameController controller;
+  final AssistantRole role;
+  final String entityKey;
+  final String entityLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = controller.state!;
+    final c = context.bow;
+    final t = Theme.of(context).textTheme;
+    final prof = w.empire.assistant(role);
+    final effMode = AssistantGovernance.effectiveEntityMode(w, entityKey);
+    final reason = w.v62.inactivityReasonByRole[role.id] ?? 'Waiting for next planning cycle.';
+    final proposals = w.v62.proposals
+        .where((p) => p.entityKey == entityKey || p.roleId == role.id)
+        .take(5)
+        .toList();
+    final recentDecisions = prof.decisions.take(6).toList();
+    final pendingApprovals = w.empire.pendingApprovals.where((a) => a.role == role).toList();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+      children: [
+        PanelCard(
+          borderColor: w.empire.emergencyStop
+              ? c.bad
+              : (effMode == 'autonomous' ? c.good.withValues(alpha: 0.65) : c.line),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('ASSISTANT CONTROL', style: t.labelSmall?.copyWith(color: c.gold)),
+                        Text(entityLabel, style: t.titleLarge),
+                      ],
+                    ),
+                  ),
+                  ActionButton(
+                    label: 'Quick Setup',
+                    icon: Icons.tune_rounded,
+                    outlined: true,
+                    color: c.gold,
+                    onPressed: () => showAssistantWizardSheet(
+                      context: context,
+                      controller: controller,
+                      role: role,
+                      entityKey: entityKey,
+                      entityLabel: entityLabel,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final m in AssistantMode.values)
+                    ChoiceChip(
+                      selected: effMode == m.id || (effMode == 'inherit' && prof.mode == m),
+                      label: Text(m.label),
+                      onSelected: (_) {
+                        controller.perform((ws) {
+                          AssistantGovernance.setEntityMode(
+                            ws,
+                            entityKey: entityKey,
+                            label: entityLabel,
+                            mode: m.id,
+                          );
+                          if (m == AssistantMode.autonomous || m == AssistantMode.advisory) {
+                            AssistantSystem.configure(ws, role, enabled: true, mode: m);
+                          }
+                          return SimResult.success(true, '$entityLabel set to ${m.label}.');
+                        });
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text('Status: $reason', style: t.bodySmall?.copyWith(color: c.muted)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  StatChip(label: 'Annual Cap', value: SimMath.formatMoney(prof.limits.annualLimitM)),
+                  StatChip(label: 'Reserve', value: SimMath.formatMoney(prof.limits.minCashReserveM)),
+                  StatChip(label: 'Spent Yr', value: SimMath.formatMoney(prof.spentYearM)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ActionButton(
+                label: w.v62.protections.movieStudioPriority
+                    ? 'Movie Studio Priority Active'
+                    : 'Enable Movie Studio Priority Preset',
+                outlined: !w.v62.protections.movieStudioPriority,
+                color: c.gold,
+                icon: Icons.shield_outlined,
+                onPressed: () {
+                  final res = controller.perform((ws) => AssistantGovernance.applyPreset(
+                        ws,
+                        role: role,
+                        preset: AssistantStrategyPreset.movieStudioPriority,
+                        entityKey: entityKey,
+                        entityLabel: entityLabel,
+                      ));
+                  showFeedback(context, res.message, error: !res.ok);
+                },
+              ),
+            ],
+          ),
+        ),
+        if (pendingApprovals.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SectionHeader('Pending approvals', trailing: '${pendingApprovals.length}'),
+          for (final ap in pendingApprovals) ...[
+            PanelCard(
+              borderColor: c.warn,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(ap.summary, style: t.titleMedium),
+                  Text(
+                    'Immediate ${SimMath.formatMoney(ap.costM)} · Committed ${SimMath.formatMoney(ap.commitmentM)} · Max ${SimMath.formatMoney(ap.maxAuthorizedCostM)}',
+                    style: t.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionButton(
+                        label: 'Approve',
+                        color: c.good,
+                        onPressed: () {
+                          final r = controller.perform((ws) => AssistantSystem.approve(ws, ap.id));
+                          showFeedback(context, r.message, error: !r.ok);
+                        },
+                      ),
+                      ActionButton(
+                        label: 'Reject',
+                        outlined: true,
+                        color: c.bad,
+                        onPressed: () {
+                          final r = controller.perform((ws) => AssistantSystem.reject(ws, ap.id));
+                          showFeedback(context, r.message, error: !r.ok);
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ],
+        if (proposals.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SectionHeader('Researched production proposals', trailing: '${proposals.length}'),
+          for (final pr in proposals) ...[
+            PanelCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(pr.title, style: t.titleMedium)),
+                      Text(pr.status.toUpperCase(), style: t.labelSmall?.copyWith(color: c.gold)),
+                    ],
+                  ),
+                  Text(pr.synopsis, style: t.bodySmall, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${pr.genreId.toUpperCase()} · ${pr.language} · Script Q${pr.scriptQuality.round()} · Cast ${pr.castTalentIds.length} · ${SimMath.formatMoney(pr.budgetM)}',
+                    style: t.bodySmall?.copyWith(color: c.ottAccent),
+                  ),
+                  Text(
+                    'Range: ${SimMath.formatMoney(pr.expectedDownsideM)} / ${SimMath.formatMoney(pr.expectedBaseM)} / ${SimMath.formatMoney(pr.expectedUpsideM)}',
+                    style: t.bodySmall,
+                  ),
+                  if (pr.status == 'proposed') ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ActionButton(
+                          label: 'Greenlight Proposal',
+                          color: c.good,
+                          onPressed: () {
+                            final r = controller.perform((ws) => AssistantGovernance.executeProposal(ws, pr.id));
+                            showFeedback(context, r.message, error: !r.ok);
+                          },
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ],
+        const SizedBox(height: 10),
+        SectionHeader('Recent decisions & honest outcomes', trailing: '${recentDecisions.length}'),
+        if (recentDecisions.isEmpty)
+          PanelCard(child: Text('No decisions recorded yet. Enable Advisory or Autonomous above.', style: t.bodySmall))
+        else
+          for (final d in recentDecisions) ...[
+            PanelCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(child: Text(d.summary, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700))),
+                      Text(d.outcomeStatus.replaceAll('_', ' ').toUpperCase(), style: t.labelSmall?.copyWith(color: c.ottAccent)),
+                    ],
+                  ),
+                  Text(
+                    'Day ${d.day} · Spend ${SimMath.formatMoney(d.actualCostM)}'
+                    '${d.outcomeNote.isNotEmpty ? ' · ${d.outcomeNote}' : ''}',
+                    style: t.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+      ],
+    );
+  }
+}
