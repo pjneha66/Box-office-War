@@ -33,6 +33,7 @@ import 'series_system.dart';
 import 'shared_audience_system.dart';
 import 'social_platform_system.dart';
 import 'social_trends_system.dart';
+import 'streaming_empire_system.dart';
 import 'strategic_rival_system.dart';
 import 'talent_events_awards_system.dart';
 import 'talent_negotiation_system.dart';
@@ -106,6 +107,7 @@ class WorldSimulation {
     if (date.isEndOfMonth) {
       AudienceCohortSystem.tickMonthly(state);
       OttSystem.tickMonthly(state);
+      StreamingEmpireSystem.refreshLeaderboard(state);
       GameStudioSystem.tickMonthly(state);
       GameStudioSystem.tickMonthlyMarketing(state);
       GamePublishingSystem.tickMonthly(state);

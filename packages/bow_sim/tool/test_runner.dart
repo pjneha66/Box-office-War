@@ -1927,7 +1927,7 @@ Future<void> main() async {
     AssistantSystem.configure(rep.state, AssistantRole.finance, enabled: true, mode: AssistantMode.advisory);
     final enc = SaveEnvelope.exportCode(rep.state);
     final rep2 = SaveMigrations.loadOrMigrate(enc);
-    _expect(rep2.sourceEdition == 'v62' && rep2.sourceVersion == 62, 'exports and reloads as native v62 schema 62');
+    _expect(rep2.sourceEdition == 'v70' && rep2.sourceVersion == 70, 'exports and reloads as native v70 schema 70');
     _expect(rep2.state.empire.gameStudios.length == 1, 'game studio survived round-trip');
     _expect(rep2.state.empire.socialPlatforms.length == 1, 'social platform survived round-trip');
     _expect(rep2.state.empire.assistant(AssistantRole.finance).mode == AssistantMode.advisory, 'assistant profile survived round-trip');
@@ -2814,6 +2814,224 @@ Future<void> main() async {
       sim.advanceDay();
     }
     _expect(bTop.screens > 20 && bLow.screens < 18, 'cinema assistant reallocated screens (${bTop.screens} / ${bLow.screens})');
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // V70.0.0 — Streaming Empire (v63–v70): Engine 3.0, Analytics, Wars, Economy
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  await _test('v70 [1] V63 OTT Engine 3.0: per-platform P&L, amortization, lifecycle & multi-platform share', () async {
+    final w = WorldFactory.createWorld(companyName: 'Stream70', origin: CareerOrigin.conglomerate, seed: 'V70E1');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 400.0, idempotencyKey: 'v70e1');
+    final p1 = w.platformsOwnedBy(w.playerCompanyId).first;
+    final p2 = OttSystem.launchPlatform(
+      w,
+      companyId: w.playerCompanyId,
+      name: 'StreamTwo',
+      brandIdentity: 'prestige',
+      primaryMarketId: 'uk',
+      initialTechInvestmentM: 8.0,
+      initialMarketingM: 5.0,
+    ).value!;
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 65; d++) {
+      sim.advanceDay();
+    }
+    final a1 = w.v70.accountingFor(p1.id);
+    final a2 = w.v70.accountingFor(p2.id);
+    _expect(a1 != null && a2 != null, 'both platforms have distinct V70 accounting snapshots');
+    _expect(a1!.forecastCashflow12M.length == 12, '12-month cash-flow forecast populated');
+    _expect(a1.amortizedContentM >= 0 && a1.cashFlowM.isFinite && a1.accountingProfitM.isFinite, 'cash flow & accounting profit separated cleanly');
+    final expectedShare = (p1.globalMarketShare + p2.globalMarketShare).clamp(0.0, 1.0);
+    _expect((w.playerCompany.marketShareOtt - expectedShare).abs() < 0.01, 'multi-platform marketShareOtt aggregated (${w.playerCompany.marketShareOtt} vs $expectedShare)');
+    _expect(OttLifecycleStage.values.any((s) => s.id == a1.lifecycleStage), 'valid lifecycle stage (${a1.lifecycleStage})');
+  });
+
+  await _test('v70 [2] V64 Title Analytics: Top 10 charts & non-double-counted monthly attribution', () async {
+    final w = WorldFactory.createWorld(companyName: 'Charts70', origin: CareerOrigin.indieOttStartup, seed: 'V70C2');
+    final p = w.platformsOwnedBy(w.playerCompanyId).first;
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 40; d++) {
+      sim.advanceDay();
+    }
+    final topM = StreamingEmpireSystem.dailyTop10Movies(w, p.id);
+    final weekly = StreamingEmpireSystem.weeklyChart(w, p.id);
+    final allTime = StreamingEmpireSystem.allTimeMostWatched(w, p.id);
+    _expect(topM.isNotEmpty || weekly.isNotEmpty, 'charts populated from real delivered catalog');
+    _expect(allTime.length == RightsSystem.activeCatalogForPlatform(w, p.id).length, 'all-time chart matches active catalog');
+    final totalGrossAdds = p.monthlyHistory.fold(0.0, (s, h) => s + h.grossAddsM);
+    final sumTitleAcq = RightsSystem.activeCatalogForPlatform(w, p.id).fold(0.0, (s, t) => s + t.estimatedSubsAcquiredM);
+    _expect(sumTitleAcq <= totalGrossAdds + 0.05, 'title attribution bounded <= platform gross adds ($sumTitleAcq vs $totalGrossAdds)');
+  });
+
+  await _test('v70 [3] V65 Content Studio (12 formats) & profitability-based Series Renewal', () async {
+    _expect(StreamingEmpireSystem.allContentFormats.length == 12, 'all 12 streaming content formats exposed');
+    final w = WorldFactory.createWorld(companyName: 'Ser70', origin: CareerOrigin.conglomerate, seed: 'V70S3');
+    final p = w.platformsOwnedBy(w.playerCompanyId).first;
+    final srId = w.talent.firstWhere((t) => t.role == TalentRole.director && !t.retired).id;
+    final ser = SeriesSystem.greenlightSeries(
+      w,
+      companyId: w.playerCompanyId,
+      title: 'Weak Retention Prestige',
+      genreId: 'drama',
+      format: SeriesFormat.multiSeason,
+      episodeCount: 8,
+      budgetPerEpisodeM: 5.0,
+      releaseStrategy: SeriesReleaseStrategy.weekly,
+      showrunnerId: srId,
+      targetPlatformId: p.id,
+    ).value!;
+    // High quality (88) BUT terrible retention (0.28) -> MUST NOT renew!
+    final sn = ser.currentSeason!;
+    sn.phase = ProductionPhase.released;
+    sn.quality = 88.0;
+    sn.seasonRetention = 0.28;
+    final badEval = StreamingEmpireSystem.evaluateSeriesRenewal(w, ser.id);
+    _expect(!badEval.shouldRenew, 'high-quality weak-retention expensive series NOT renewed (${badEval.reason})');
+
+    // Strong retention (0.82) + solid views -> SHOULD renew!
+    sn.seasonRetention = 0.82;
+    for (final ep in sn.episodes) {
+      ep.viewsM = 6.0;
+    }
+    final goodEval = StreamingEmpireSystem.evaluateSeriesRenewal(w, ser.id);
+    _expect(goodEval.shouldRenew, 'strong-retention profitable series approved (${goodEval.reason})');
+  });
+
+  await _test('v70 [4] V66 Streaming Wars leaderboard & V67 dynamic 8-segment customer choice + TVOD', () async {
+    final w = WorldFactory.createWorld(companyName: 'War70', origin: CareerOrigin.conglomerate, seed: 'V70W4');
+    final p = w.platformsOwnedBy(w.playerCompanyId).first;
+    final sim = WorldSimulation(w);
+    for (var d = 0; d < 35; d++) {
+      sim.advanceDay();
+    }
+    _expect(w.v70.leaderboard.isNotEmpty, 'monthly streaming leaderboard populated');
+    _expect(w.v70.leaderboard.first.rank == 1, 'leaderboard ranked starting at #1');
+
+    // Dynamic 8-segment choice reacts to extreme Premium pricing!
+    final premPlan = p.plans.firstWhere((pl) => pl.type == SubscriptionPlanType.premium);
+    premPlan.monthlyPriceUsd = 14.99;
+    StreamingEmpireSystem.distributePlansByChoice(w, p, 20.0);
+    final subsLow = premPlan.subscribersM;
+    premPlan.monthlyPriceUsd = 49.99;
+    StreamingEmpireSystem.distributePlansByChoice(w, p, 20.0);
+    final subsHigh = premPlan.subscribersM;
+    _expect(subsHigh < subsLow, 'customer choice shifted away from overpriced Premium (\$14.99: $subsLow vs \$49.99: $subsHigh)');
+    _expect(w.v70.segmentMixByPlatform['${p.id}']?.length == 8, '8 distinct audience segments simulated');
+
+    // TVOD transactional ledger revenue
+    final tvodPlan = p.plans.where((pl) => pl.type == SubscriptionPlanType.tvod).firstOrNull;
+    if (tvodPlan != null) {
+      tvodPlan.active = true;
+      final cash0 = w.playerCompany.cashM;
+      final rev = StreamingEmpireSystem.settleTransactionalRevenue(w, p, 'test_tvod_70');
+      _expect(rev >= 0 && w.playerCompany.cashM >= cash0, 'TVOD revenue settled cleanly through ledger ($rev)');
+    }
+  });
+
+  await _test('v70 [5] V68 Ad Sponsorships & satisfaction drag under heavy ad load', () async {
+    final w = WorldFactory.createWorld(companyName: 'Ads70', origin: CareerOrigin.indieOttStartup, seed: 'V70A5');
+    final p = w.platformsOwnedBy(w.playerCompanyId).first;
+    final sat0 = p.satisfaction;
+    final sp = StreamingEmpireSystem.signSponsorship(
+      w,
+      platformId: p.id,
+      sponsorName: 'Global Motors',
+      category: 'sports',
+      monthlyFeeM: 4.0,
+      durationMonths: 6,
+      adLoadPenalty: 1.8,
+    );
+    _expect(sp.ok && p.satisfaction < sat0, 'heavy sponsorship signed and reduced satisfaction slightly');
+    final cash0 = w.playerCompany.cashM;
+    final paid = StreamingEmpireSystem.settleSponsorships(w, p, 'v70_sp_m1');
+    _expect(paid == 4.0 && w.playerCompany.cashM > cash0, 'sponsorship paid exact \$4.0M through ledger');
+  });
+
+  await _test('v70 [6] V69 Assistant 3.0: 3-alternative comparison & natural directive parsing', () async {
+    final w = WorldFactory.createWorld(companyName: 'Dir70', origin: CareerOrigin.conglomerate, seed: 'V70D6');
+    final p = w.platformsOwnedBy(w.playerCompanyId).first;
+    final eval = StreamingEmpireSystem.compareOttAlternatives(w, p.id);
+    _expect(eval.options.length >= 3, 'compared at least 3 alternatives vs Do Nothing (${eval.options.length})');
+
+    // Exact structured directives from V70 spec
+    final r1 = StreamingEmpireSystem.applyNaturalDirective(
+      w,
+      platformId: p.id,
+      directiveText: 'Grow the platform to 10 million subscribers in 2 years without spending more than \$100 million annually.',
+    );
+    _expect(r1.ok, 'directive 1 parsed (${r1.error})');
+    _expect(w.empire.assistant(AssistantRole.ott).limits.annualLimitM == 100.0, 'annual cap set to \$100M');
+    _expect(w.v61.tasks.any((t) => t.metricId == 'subscribers_m' && t.targetValue == 10.0), '10M subscriber task created');
+
+    final r2 = StreamingEmpireSystem.applyNaturalDirective(
+      w,
+      platformId: p.id,
+      directiveText: 'Manage my OTT platform while I focus on theatrical movies.',
+    );
+    _expect(r2.ok && w.v62.protections.movieStudioPriority, 'directive 2 enabled Movie Studio Priority');
+
+    final r3 = StreamingEmpireSystem.applyNaturalDirective(
+      w,
+      platformId: p.id,
+      directiveText: 'Do not produce original movies. Only acquire content and create profitable series.',
+    );
+    _expect(r3.ok && !AssistantGovernance.isPermissionAllowed(w, 'ott:${p.id}', AssistantPermission.createOriginalMovies), 'directive 3 blocked original movies');
+    _expect(AssistantGovernance.isPermissionAllowed(w, 'ott:${p.id}', AssistantPermission.createSeries), 'directive 3 allowed series');
+
+    final rBad = StreamingEmpireSystem.applyNaturalDirective(w, platformId: p.id, directiveText: 'make magic rainbow unicorn profit');
+    _expect(!rBad.ok, 'unsupported directive rejected honestly');
+  });
+
+  await _test('v70 [7] SaveMigrations v62 -> v70 preserves state & zero auto-enabled permissions + determinism', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig70', origin: CareerOrigin.conglomerate, seed: 'V70M7');
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.advisory);
+    final raw62 = w.toJson()..['v'] = 62;
+    raw62.remove('v70');
+    final rep = SaveMigrations.loadOrMigrate(jsonEncode(raw62));
+    _expect(rep.sourceEdition == 'v62' && rep.sourceVersion == 62, 'detected schema 62 as v62');
+    _expect(SaveValidator.isValid(rep.state), 'migrated v70 state valid');
+    _expect(rep.state.empire.assistant(AssistantRole.ott).mode == AssistantMode.advisory, 'advisory mode preserved');
+    _expect(!rep.state.empire.assistant(AssistantRole.gameStudio).enabled, 'disabled assistant stayed OFF');
+    _expect(rep.state.v70.sponsorships.isEmpty, 'clean empty v70 sponsorships default');
+
+    // Save/reload determinism check over 60d + 60d
+    final a = WorldFactory.createWorld(companyName: 'Det70', origin: CareerOrigin.conglomerate, seed: 'DET70');
+    final b = WorldFactory.createWorld(companyName: 'Det70', origin: CareerOrigin.conglomerate, seed: 'DET70');
+    WorldSimulation(a).advanceDays(60, respectAutoPause: false);
+    WorldSimulation(b).advanceDays(60, respectAutoPause: false);
+    final bReload = SaveMigrations.loadOrMigrate(SaveEnvelope.exportCode(b)).state;
+    WorldSimulation(a).advanceDays(60, respectAutoPause: false);
+    WorldSimulation(bReload).advanceDays(60, respectAutoPause: false);
+    _expect(a.playerCompany.cashM == bReload.playerCompany.cashM, 'deterministic cash across v70 save/reload');
+    _expect(a.playerPrimaryPlatform!.totalPaidSubscribersM == bReload.playerPrimaryPlatform!.totalPaidSubscribersM, 'deterministic subs across v70 save/reload');
+  });
+
+  await _test('v70 [8] Mandatory Career Scenarios (OTT-only, Movie-only, Combined) & 2yr Reconciliation', () async {
+    // OTT-only
+    final ottW = WorldFactory.createWorld(companyName: 'OttOnly70', origin: CareerOrigin.indieOttStartup, seed: 'SC_OTT70');
+    AssistantSystem.configure(ottW, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+    WorldSimulation(ottW).advanceDays(365 * 2, respectAutoPause: false);
+    _assertWorldClean(ottW, 'after OTT-only 2yr');
+    final op = ottW.playerPrimaryPlatform!;
+    final acc = ottW.v70.accountingFor(op.id);
+    _expect(acc != null && op.totalPaidSubscribersM > 0, 'OTT-only 2yr active (${op.totalPaidSubscribersM}M subs, stage=${acc?.lifecycleStage})');
+
+    // Movie-only (OTT OFF)
+    final movW = WorldFactory.createWorld(companyName: 'MovOnly70', origin: CareerOrigin.establishedStudio, seed: 'SC_MOV70');
+    final m = MovieSystem.greenlightMovie(movW, companyId: movW.playerCompanyId, spec: const MovieCreationSpec(title: 'Box Office Flagship', genreId: 'action', scale: MovieScale.mid, budgetM: 28)).value!;
+    WorldSimulation(movW).advanceDays(365, respectAutoPause: false);
+    _assertWorldClean(movW, 'after Movie-only 1yr');
+    _expect(m.phase == ProductionPhase.ready || m.phase == ProductionPhase.released, 'Movie-only completed cleanly');
+
+    // Combined Movie + OTT + Multi-difficulty sanity
+    for (final diff in DifficultyLevel.values) {
+      final cw = WorldFactory.createWorld(companyName: 'Comb_${diff.id}', origin: CareerOrigin.conglomerate, difficulty: diff, seed: 'CB70_${diff.id}');
+      AssistantGovernance.applyPreset(cw, role: AssistantRole.ott, preset: AssistantStrategyPreset.movieStudioPriority, entityKey: 'ott:${cw.playerPrimaryPlatform!.id}', mode: AssistantMode.autonomous);
+      WorldSimulation(cw).advanceDays(365, respectAutoPause: false);
+      _assertWorldClean(cw, 'after Combined diff=${diff.id}');
+    }
+    stdout.writeln('      (V70 OTT-only 2y: cash=${SimMath.formatMoney(ottW.playerCompany.cashM)} · subs=${SimMath.formatMillions(op.totalPaidSubscribersM)} · stage=${acc?.lifecycleStage} · rev=${SimMath.formatMoney(acc?.totalRevenueM ?? 0)} · prof=${SimMath.formatMoney(acc?.accountingProfitM ?? 0)} · leaderboard=${ottW.v70.leaderboard.length})');
   });
 
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');

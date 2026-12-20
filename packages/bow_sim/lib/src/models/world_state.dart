@@ -21,6 +21,7 @@ import 'v51_models.dart';
 import 'v52_models.dart';
 import 'v61_models.dart';
 import 'v62_models.dart';
+import 'v70_models.dart';
 
 class ScreenplayOpportunity {
   ScreenplayOpportunity({
@@ -151,6 +152,7 @@ class WorldState {
     EmpireState? empire,
     IntelligentEmpireState? v61,
     V62AssistantState? v62,
+    V70StreamingState? v70,
   })  : companies = List.of(companies ?? const []),
         movies = List.of(movies ?? const []),
         series = List.of(series ?? const []),
@@ -186,11 +188,12 @@ class WorldState {
         lastAdCampaignDay = lastAdCampaignDay ?? -999,
         empire = empire ?? EmpireState(),
         v61 = v61 ?? IntelligentEmpireState(),
-        v62 = v62 ?? V62AssistantState() {
+        v62 = v62 ?? V62AssistantState(),
+        v70 = v70 ?? V70StreamingState() {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 62;
+  static const int currentSchemaVersion = 70;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -262,6 +265,11 @@ class WorldState {
   /// entity overrides, protection sets, researched content proposals,
   /// shared marketing coordination, honest inactivity notes).
   final V62AssistantState v62;
+
+  /// v70 streaming empire state (per-platform P&L/amortization/runway/lifecycle,
+  /// sponsorships, 8-segment plan mix, competitive leaderboard & Assistant 3.0
+  /// alternative evaluations).
+  final V70StreamingState v70;
 
   // Fast O(1) lookup indexes (rebuilt on load / structural add)
   final Map<String, CompanyEntity> _companyIdx = {};
@@ -486,6 +494,7 @@ class WorldState {
         'emp': empire.toJson(),
         'v61': v61.toJson(),
         'v62': v62.toJson(),
+        'v70': v70.toJson(),
       };
 
   factory WorldState.fromJson(Map<String, dynamic> j) {
@@ -600,6 +609,10 @@ class WorldState {
           ? V62AssistantState.fromJson((j['v62'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))
           : V62AssistantState(),
+      v70: j['v70'] is Map
+          ? V70StreamingState.fromJson((j['v70'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : V70StreamingState(),
     );
   }
 }

@@ -80,7 +80,7 @@ class _StartScreenState extends State<StartScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Import Save (v62 / v61 / v60 / v52 / v51 / v50 / v49 / v48.4)'),
+          title: const Text('Import Save (v70 / v62 / v61 / v60 / v52 / v51 / v50 / v49 / v48.4)'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -188,7 +188,7 @@ class _StartScreenState extends State<StartScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'v62 — Intelligent Assistants: Researched Proposals, Central Governance, 4-Tab OTT, Budget Integrity & Coordinated Strategy.',
+                                  'v70 — Streaming Empire: OTT Engine 3.0, Title Analytics, 12-Format Studio, Streaming Wars, 8-Segment Economy, Ads & Assistant 3.0.',
                                   style: t.bodySmall?.copyWith(color: c.text.withValues(alpha: 0.88)),
                                   textAlign: TextAlign.center,
                                 ),

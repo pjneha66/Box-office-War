@@ -17,6 +17,7 @@ import 'audience_cohort_system.dart';
 import 'content_lifecycle_system.dart';
 import 'rights_system.dart';
 import 'rules_ott.dart';
+import 'streaming_empire_system.dart';
 import 'world_factory.dart';
 
 class OttSystem {
@@ -365,7 +366,6 @@ class OttSystem {
             // Non-additive watch-time attribution (sum <= actual platform daily rev!)
             t.estimatedAdContributionM = SimMath.round4(t.estimatedAdContributionM + estDailyAdPoolM * share);
             t.estimatedSubRevAttributionM = SimMath.round4(t.estimatedSubRevAttributionM + estDailySubPoolM * share);
-            t.estimatedSubsRetainedM = SimMath.round4(t.estimatedSubsRetainedM + plat.totalPaidSubscribersM * share * 0.008);
             for (final mid in launchedIds) {
               final cur = t.regionalPopularity[mid] ?? 0.0;
               t.regionalPopularity[mid] = SimMath.round4(cur + views / (launchedIds.isEmpty ? 1 : launchedIds.length));
@@ -536,42 +536,26 @@ class OttSystem {
         reasons.addAll(res.drivers.take(2));
       }
 
-      // Sync plan-level subscriber distribution proportionally
+      // v67: Dynamic 8-segment customer-choice plan distribution (replaces fixed weights!).
       final newTotalPaid = p.totalPaidSubscribersM;
-      final activePaidPlans = p.plans.where((pl) => pl.active && !pl.type.isFree && !pl.type.isTransactional).toList();
-      if (activePaidPlans.isNotEmpty) {
-        final weights = activePaidPlans.map((pl) {
-          return switch (pl.type) {
-            SubscriptionPlanType.adSupported => 0.30,
-            SubscriptionPlanType.standard => 0.34,
-            SubscriptionPlanType.mobileOnly => 0.14,
-            SubscriptionPlanType.premium => 0.14,
-            SubscriptionPlanType.annual => 0.08,
-            _ => 0.10,
-          };
-        }).toList();
-        final wSum = weights.fold(0.0, (s, w) => s + w);
-        for (var i = 0; i < activePaidPlans.length; i++) {
-          activePaidPlans[i].subscribersM = SimMath.round4(newTotalPaid * (weights[i] / wSum));
-        }
-      }
+      StreamingEmpireSystem.distributePlansByChoice(state, p, newTotalPaid);
 
-      // Realistic streaming P&L net of already-booked contracts/series spend (no double-charge!)
-      final grossRevM = totalSubRevM + totalAdRevM;
-      final bandwidthCostM = SimMath.round2(totalWatchHrsM * 0.018 * p.maxQuality.bandwidthMult);
-      final billingAndSupportM = SimMath.round2(
-        totalSubRevM * 0.08 + newTotalPaid * 1.15 + p.totalFreeUsersM * 0.16,
-      );
-      final actualContentSpendM =
-          (comp.ledger.currentMonthTx[TxCategory.ottContentLicenseIn.id] ?? 0.0).abs() +
-              (comp.ledger.currentMonthTx[TxCategory.seriesProduction.id] ?? 0.0).abs();
-      final contentReplenishM = SimMath.round2((grossRevM * 0.44 - actualContentSpendM * 0.75).clamp(0.0, grossRevM * 0.44));
-      final techCostM = SimMath.round2(p.monthlyTechInvestmentM + newTotalPaid * 0.22);
-      final territoryMktSum = activeMarkets.fold(0.0, (s, tm) => s + tm.marketingBudgetMonthlyM);
-      final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + territoryMktSum + grossRevM * 0.07);
-      final opsCostM = SimMath.round2(0.85 + billingAndSupportM);
-
+      // v63/v68: Real ledger-backed streaming P&L — ZERO mystery contentReplenishM deduction!
       final mKey = '${p.id}_d$day';
+      final sponsorshipRevM = StreamingEmpireSystem.settleSponsorships(state, p, mKey);
+      final transactionalRevM = StreamingEmpireSystem.settleTransactionalRevenue(state, p, mKey);
+      final grossRevM = totalSubRevM + totalAdRevM + sponsorshipRevM + transactionalRevM;
+      // Transparent itemized streaming OpEx (CDN/DRM bandwidth, payment/guild
+      // residuals, customer support, tech & marketing — NO mystery 44% deduction).
+      final bandwidthCostM = SimMath.round2(totalWatchHrsM * 0.032 * p.maxQuality.bandwidthMult);
+      final billingResidualsSupportM = SimMath.round2(
+        totalSubRevM * 0.22 + newTotalPaid * 1.95 + p.totalFreeUsersM * 0.26,
+      );
+      final techCostM = SimMath.round2(p.monthlyTechInvestmentM + newTotalPaid * 0.36);
+      final territoryMktSum = activeMarkets.fold(0.0, (s, tm) => s + tm.marketingBudgetMonthlyM);
+      final mktCostM = SimMath.round2(p.monthlyMarketingBudgetM + territoryMktSum + grossRevM * 0.09);
+      final opsCostM = SimMath.round2(1.25 + billingResidualsSupportM);
+
       if (totalSubRevM > 0) {
         comp.ledger.earn(TxCategory.ottSubscriptions, totalSubRevM, idempotencyKey: 'ott_sub_$mKey');
       }
@@ -579,17 +563,44 @@ class OttSystem {
         comp.ledger.earn(TxCategory.ottAds, totalAdRevM, idempotencyKey: 'ott_ad_$mKey');
       }
       comp.ledger.spend(TxCategory.ottBandwidth, bandwidthCostM, idempotencyKey: 'ott_bw_$mKey');
-      comp.ledger.spend(TxCategory.ottContentLicenseIn, contentReplenishM, idempotencyKey: 'ott_cr_$mKey');
       comp.ledger.spend(TxCategory.ottTech, techCostM, idempotencyKey: 'ott_tech_$mKey');
       comp.ledger.spend(TxCategory.ottMarketing, mktCostM, idempotencyKey: 'ott_mkt_$mKey');
       comp.ledger.spend(TxCategory.ottOperations, opsCostM, idempotencyKey: 'ott_ops_$mKey');
 
-      final totalRevM = grossRevM;
-      final totalExpM = bandwidthCostM + contentReplenishM + techCostM + mktCostM + opsCostM;
-      final opProfitM = SimMath.round2(totalRevM - totalExpM);
+      final acc = StreamingEmpireSystem.recordPlatformAccounting(
+        state,
+        p,
+        monthLabel: monthLabel,
+        subRevM: totalSubRevM,
+        adRevM: totalAdRevM,
+        transactionalRevM: transactionalRevM,
+        sponsorshipRevM: sponsorshipRevM,
+        liveEventRevM: 0.0,
+        bandwidthM: bandwidthCostM,
+        techM: techCostM,
+        marketingM: mktCostM,
+        operationsM: opsCostM,
+        effectiveFillRate: avgAdLoad > 0 ? 0.56 : 0.48,
+        avgAdCpmUsd: activeMarkets.isEmpty
+            ? 14.0
+            : activeMarkets.fold(0.0, (s, tm) => s + MarketsData.byId(tm.marketId).adCpmUsd) / activeMarkets.length,
+      );
 
-      p.currentSubRevenueMonthlyM = SimMath.round2(totalSubRevM);
-      p.currentAdRevenueMonthlyM = SimMath.round2(totalAdRevM);
+      final totalRevM = grossRevM;
+      final totalExpM = bandwidthCostM + techCostM + mktCostM + opsCostM + acc.amortizedContentM;
+      final opProfitM = acc.accountingProfitM;
+
+      // v64: Normalized non-double-counted monthly title attribution!
+      final retainedSubsM = (newTotalPaid - totalGrossAddsM).clamp(0.0, newTotalPaid);
+      StreamingEmpireSystem.reconcileMonthlyTitleAttribution(
+        state,
+        p,
+        actualGrossAddsM: totalGrossAddsM,
+        actualRetainedSubsM: retainedSubsM,
+      );
+
+      p.currentSubRevenueMonthlyM = SimMath.round2(totalSubRevM + transactionalRevM);
+      p.currentAdRevenueMonthlyM = SimMath.round2(totalAdRevM + sponsorshipRevM);
       p.currentAdImpressionsMonthlyM = SimMath.round2(totalAdImpM);
       p.currentWatchHoursMonthlyM = SimMath.round2(totalWatchHrsM);
       p.currentChurnRateMonthly = newTotalPaid > 0 ? SimMath.round4(churnWeightedSum / newTotalPaid) : 0.055;
@@ -601,10 +612,16 @@ class OttSystem {
       p.currentLtvUsd = OttRules.ltvUsd(p.currentArpuUsd, p.currentChurnRateMonthly, grossMargin: realMargin);
       p.currentMauM = SimMath.round2((newTotalPaid + p.totalFreeUsersM) * 0.88);
       p.currentOperatingProfitMonthlyM = opProfitM;
-      p.currentCashBurnMonthlyM = opProfitM < 0 ? opProfitM.abs() : 0.0;
+      p.currentCashBurnMonthlyM = acc.cashFlowM < 0 ? acc.cashFlowM.abs() : 0.0;
       p.globalMarketShare = totalAddressableM > 0 ? SimMath.round4(newTotalPaid / totalAddressableM) : 0.0;
       p.currentContentRoi = totalExpM > 0 ? SimMath.round2(totalRevM / totalExpM) : 1.0;
-      comp.marketShareOtt = p.globalMarketShare;
+      // v63 multi-platform fix: aggregate across all active owned platforms (no overwrite!).
+      comp.marketShareOtt = SimMath.round4(
+        activePlatforms
+            .where((o) => o.ownerCompanyId == comp.id)
+            .fold(0.0, (s, o) => s + o.globalMarketShare)
+            .clamp(0.0, 1.0),
+      );
 
       final explanationList = reasons.take(3).toList();
       p.latestExplanations

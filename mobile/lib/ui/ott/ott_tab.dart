@@ -16,6 +16,7 @@ import '../v52_sheets.dart';
 import '../v62/business_assistant_panel.dart';
 import 'ott_sheets.dart';
 import 'ott_studio_views.dart';
+import 'v70_ott_views.dart';
 
 class OttTab extends StatefulWidget {
   const OttTab({
@@ -66,31 +67,31 @@ class _OttTabState extends State<OttTab> {
     switch (legacyIdx) {
       case 1:
         _sub = 1;
-        _contentSub = 0;
+        _contentSub = 1;
       case 2:
         _sub = 1;
-        _contentSub = 1;
+        _contentSub = 2;
       case 3:
         _sub = 1;
-        _contentSub = 2;
+        _contentSub = 3;
       case 4:
         _sub = 1;
-        _contentSub = 3;
+        _contentSub = 4;
       case 5:
         _sub = 1;
-        _contentSub = 4;
+        _contentSub = 5;
       case 6:
         _sub = 2;
-        _growthSub = 2;
+        _growthSub = 5;
       case 7:
         _sub = 2;
-        _growthSub = 0;
+        _growthSub = 1;
       case 8:
         _sub = 2;
-        _growthSub = 1;
+        _growthSub = 4;
       case 9:
         _sub = 2;
-        _growthSub = 3;
+        _growthSub = 0;
       default:
         _sub = 0;
     }
@@ -159,7 +160,7 @@ class _OttTabState extends State<OttTab> {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               children: [
-                for (final entry in const [(0, 'Overview'), (1, 'Content'), (2, 'Growth'), (3, 'Assistant')]) ...[
+                for (final entry in const [(0, 'Home'), (1, 'Content'), (2, 'Business'), (3, 'Assistant')]) ...[
                   if (entry.$1 > 0) const SizedBox(width: 6),
                   Expanded(
                     child: Material(
@@ -215,7 +216,7 @@ class _OttTabState extends State<OttTab> {
   }
 
   Widget _buildContentSection(BuildContext context, WorldState w, OttPlatform plat) {
-    final labels = const ['Create', 'Productions', 'Calendar', 'Acquire', 'Library'];
+    final labels = const ['Charts', 'Create', 'Productions', 'Calendar', 'Acquire', 'Library'];
     return Column(
       children: [
         SizedBox(
@@ -235,7 +236,13 @@ class _OttTabState extends State<OttTab> {
         const SizedBox(height: 4),
         Expanded(
           child: switch (_contentSub) {
-            1 => OttProductionsView(
+            1 => OttContentStudioView(
+                controller: widget.controller,
+                platform: plat,
+                onJumpSub: (i) => setState(() => _jumpLegacySub(i)),
+                onOpenMovieWizard: _openWizard,
+              ),
+            2 => OttProductionsView(
                 controller: widget.controller,
                 platform: plat,
                 onScheduleTap: () => showSchedulePremiereSheet(
@@ -244,14 +251,13 @@ class _OttTabState extends State<OttTab> {
                   platform: plat,
                 ),
               ),
-            2 => _buildProgrammingCalendar(context, w, plat),
-            3 => _buildRights(context, w, plat),
-            4 => _buildLibrary(context, w, plat),
-            _ => OttContentStudioView(
-                controller: widget.controller,
+            3 => _buildProgrammingCalendar(context, w, plat),
+            4 => _buildRights(context, w, plat),
+            5 => _buildLibrary(context, w, plat),
+            _ => V70OttChartsSection(
+                world: w,
                 platform: plat,
-                onJumpSub: (i) => setState(() => _jumpLegacySub(i)),
-                onOpenMovieWizard: _openWizard,
+                batterySaver: widget.controller.batterySaver,
               ),
           },
         ),
@@ -260,7 +266,7 @@ class _OttTabState extends State<OttTab> {
   }
 
   Widget _buildGrowthSection(BuildContext context, WorldState w, OttPlatform plat) {
-    final labels = const ['Plans', 'Markets', 'Analytics', 'Finances'];
+    final labels = const ['Finances', 'Plans', 'Ads & Live', 'Competition', 'Markets', 'Analytics'];
     return Column(
       children: [
         SizedBox(
@@ -280,10 +286,36 @@ class _OttTabState extends State<OttTab> {
         const SizedBox(height: 4),
         Expanded(
           child: switch (_growthSub) {
-            1 => _buildRegions(context, plat),
-            2 => OttAnalyticsView(controller: widget.controller, platform: plat),
-            3 => OttFinancesView(platform: plat, world: w),
-            _ => _buildPlans(context, plat),
+            1 => ListView(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                children: [
+                  V70OttSegmentMixCard(world: w, platform: plat),
+                  const SizedBox(height: 10),
+                  SizedBox(height: 440, child: _buildPlans(context, plat)),
+                ],
+              ),
+            2 => ListView(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                children: [
+                  V70OttSponsorshipCard(controller: widget.controller, platform: plat),
+                ],
+              ),
+            3 => ListView(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                children: [
+                  V70OttLeaderboardCard(world: w),
+                ],
+              ),
+            4 => _buildRegions(context, plat),
+            5 => OttAnalyticsView(controller: widget.controller, platform: plat),
+            _ => ListView(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                children: [
+                  V70OttAccountingCard(world: w, platform: plat),
+                  const SizedBox(height: 10),
+                  SizedBox(height: 420, child: OttFinancesView(platform: plat, world: w)),
+                ],
+              ),
           },
         ),
       ],
@@ -755,9 +787,45 @@ class _OttTabState extends State<OttTab> {
           ),
           const SizedBox(height: 8),
         ],
+        const SectionHeader('Advance time'),
+        V70TimeAdvanceBar(controller: widget.controller, platformId: p.id),
+        const SizedBox(height: 8),
         const SectionHeader('Subscriber growth'),
         MiniLineChart(values: subHist, labels: subLbls, color: c.ottAccent, unitSuffix: 'M', label: 'Advance +1M to plot subscriber curve'),
         const SizedBox(height: 10),
+        Builder(builder: (_) {
+          final topM = StreamingEmpireSystem.dailyTop10Movies(w, p.id).take(3).toList();
+          if (topM.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionHeader('Top streaming now'),
+              SizedBox(
+                height: 112,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: topM.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (_, i) => InkWell(
+                    onTap: () => showV70TitleDetailSheet(context, w, topM[i], batterySaver: widget.controller.batterySaver),
+                    child: SizedBox(
+                      width: 78,
+                      child: MoviePosterCard(
+                        title: topM[i].title,
+                        genreId: topM[i].genreId,
+                        width: 78,
+                        height: 110,
+                        seed: topM[i].id,
+                        batterySaver: widget.controller.batterySaver,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+          );
+        }),
         if (p.latestExplanations.isNotEmpty) ...[
           const SectionHeader('Why metrics changed'),
           PanelCard(

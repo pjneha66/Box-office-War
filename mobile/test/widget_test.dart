@@ -46,19 +46,19 @@ void main() {
       }
     }
 
-    // Exercise simplified 4-tab OTT Console + Content/Growth chips + Assistant + Storefront at 360px
+    // Exercise V70 4-tab OTT Console (Home / Content / Business / Assistant) + Storefront at 360px
     tester.view.physicalSize = const Size(360, 800);
     await tester.tap(find.text('OTT'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.text('Overview'), findsWidgets);
+    expect(find.text('Home'), findsWidgets);
     expect(find.text('Content'), findsWidgets);
-    expect(find.text('Growth'), findsWidgets);
+    expect(find.text('Business'), findsWidgets);
     expect(find.text('Assistant'), findsWidgets);
-    await tester.tap(find.text('Content').first);
+    await tester.tap(find.text('Content').hitTestable().first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
-    for (final chip in ['Productions', 'Calendar', 'Acquire', 'Library']) {
+    for (final chip in ['Create', 'Productions', 'Calendar', 'Acquire', 'Library']) {
       final f = find.text(chip).hitTestable();
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
@@ -66,10 +66,10 @@ void main() {
         await tester.pump(const Duration(milliseconds: 80));
       }
     }
-    await tester.tap(find.text('Growth').first);
+    await tester.tap(find.text('Business').hitTestable().first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
-    for (final chip in ['Markets', 'Analytics', 'Finances']) {
+    for (final chip in ['Plans', 'Ads & Live', 'Competition', 'Markets']) {
       final f = find.text(chip).hitTestable();
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
@@ -81,7 +81,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Quick Setup'), findsWidgets);
-    expect(find.text('Enable Movie Studio Priority Preset'), findsWidgets);
+    expect(find.text('Structured Directive (Assistant 3.0)'), findsWidgets);
     await tester.tap(find.text('Storefront'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));

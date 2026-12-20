@@ -47,6 +47,7 @@ import 'rights_system.dart';
 import 'rules_finance.dart';
 import 'series_system.dart';
 import 'social_platform_system.dart';
+import 'streaming_empire_system.dart';
 
 class ObjectiveProgress {
   const ObjectiveProgress({
@@ -2033,6 +2034,8 @@ class AssistantSystem {
       final entProf = state.v61.entityProfiles[entKey];
       final effMode = AssistantGovernance.effectiveEntityMode(state, entKey);
       if (effMode == 'off' || effMode == 'manual') continue;
+      // v69: Record transparent 3-alternative comparison against Do Nothing!
+      StreamingEmpireSystem.compareOttAlternatives(state, plat.id);
       final owner = state.companyById(plat.ownerCompanyId) ?? state.playerCompany;
       final originalsOnly = entProf?.hasPolicy('originals_only') ?? false;
       final preferLicensing = entProf?.hasPolicy('prefer_licensing') ?? false;
@@ -2140,26 +2143,28 @@ class AssistantSystem {
         }
       }
 
-      // 0b. Auto-renew profitable ended series on this platform.
+      // 0b. v65: Auto-renew ONLY when profitability, retention, talent & value justify it!
       if (autoRenewHits && AssistantGovernance.isPermissionAllowed(state, entKey, AssistantPermission.renewSeries)) {
         final renewable = state.series.where((s) {
           if (s.targetPlatformId != plat.id || s.status == 'cancelled') return false;
           final sn = s.currentSeason;
-          return sn != null && sn.phase == ProductionPhase.released && sn.allEpisodesAired && sn.quality >= 64 && sn.seasonRetention >= 0.62;
+          if (sn == null || sn.phase != ProductionPhase.released || !sn.allEpisodesAired) return false;
+          return StreamingEmpireSystem.evaluateSeriesRenewal(state, s.id).shouldRenew;
         }).toList();
         if (renewable.isNotEmpty) {
           final s = renewable.first;
           final prev = s.currentSeason!;
-          final estUpfront = SimMath.round2(prev.totalBudgetM * 0.27);
+          final eval = StreamingEmpireSystem.evaluateSeriesRenewal(state, s.id);
+          final estUpfront = SimMath.round2(eval.expectedSeasonCostM * 0.25);
           out.add(_Candidate(
             actionId: 'ott_renew_series',
             category: 'renewal',
             summary: 'Renew "${s.title}" Season ${prev.seasonNumber + 1} for ${plat.name}',
-            rationale: 'Prior season quality ${prev.quality.round()}/100 and retention ${(prev.seasonRetention * 100).round()}% justify continuation.',
+            rationale: eval.reason,
             payerCompanyId: owner.id,
             costM: estUpfront,
-            commitmentM: prev.totalBudgetM,
-            expectedBenefitM: SimMath.round2(prev.totalBudgetM * 1.45),
+            commitmentM: eval.expectedSeasonCostM,
+            expectedBenefitM: eval.expectedSubValueM,
             risk: 0.22,
             targetId: '${s.id}',
             entityKey: entKey,
@@ -2336,7 +2341,7 @@ class AssistantSystem {
           .toSet();
       final availableSeries = state.titles
           .where((t) =>
-              t.contentType == 'series' &&
+              StreamingEmpireSystem.isSeriesTitle(t) &&
               !licensedIds.contains(t.id) &&
               !_inGroup(state, t.ownerCompanyId) &&
               t.isDelivered &&
@@ -2368,7 +2373,7 @@ class AssistantSystem {
       }
       final available = state.titles
           .where((t) =>
-              t.contentType != 'series' &&
+              !StreamingEmpireSystem.isSeriesTitle(t) &&
               !licensedIds.contains(t.id) &&
               !_inGroup(state, t.ownerCompanyId) &&
               t.isDelivered &&
@@ -3514,9 +3519,13 @@ class AssistantSystem {
           feeM: (c.args['fee'] as num).toDouble(),
         );
       case 'ott_renew_rights':
-        return RightsSystem.renewContract(state, contractId: c.args['contractId'] as int, extraDays: 365);
+        final r = RightsSystem.renewContract(state, contractId: c.args['contractId'] as int, extraDays: 365);
+        if (r.ok && c.args['platformId'] is int) {
+          StreamingEmpireSystem.recordPlatformContentCashOut(state, c.args['platformId'] as int, c.costM);
+        }
+        return r;
       case 'ott_commission_movie':
-        return CommissionSystem.commissionMovie(
+        final r = CommissionSystem.commissionMovie(
           state,
           platformId: c.args['platformId'] as int,
           producerCompanyId: c.args['producerId'] as String,
@@ -3526,6 +3535,10 @@ class AssistantSystem {
           budgetM: (c.args['budget'] as num).toDouble(),
           deliveryDeadlineDay: c.args['deadline'] as int,
         );
+        if (r.ok) {
+          StreamingEmpireSystem.recordPlatformContentCashOut(state, c.args['platformId'] as int, c.costM);
+        }
+        return r;
       case 'ott_marketing':
       case 'finance_cost_cut':
         final r = OttSystem.setPlatformBudgets(

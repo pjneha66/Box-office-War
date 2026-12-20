@@ -78,21 +78,26 @@ class SaveMigrations {
         notes.add('Upgraded v60 save cleanly to v62 (schema ${WorldState.currentSchemaVersion}): '
             'existing assistants preserved; no new autonomous permissions auto-enabled.');
       } else if (env.version == 61) {
-        notes.add('Upgraded v61 save cleanly to v62 (schema ${WorldState.currentSchemaVersion}): '
-            'existing assistants and budgets preserved; granular v62 permissions initialized without auto-enabling new authority.');
+        notes.add('Upgraded v61 save cleanly to v70 (schema ${WorldState.currentSchemaVersion}): '
+            'existing assistants and budgets preserved; granular permissions initialized without auto-enabling new authority.');
+      } else if (env.version < 70) {
+        notes.add('Upgraded v${env.version} save cleanly to v70 (schema ${WorldState.currentSchemaVersion}): '
+            'streaming empire accounting, 8-segment subscriber economy, sponsorships & leaderboard initialized with zero auto-enabled permissions.');
       } else {
-        notes.add('Loaded native v62 save cleanly.');
+        notes.add('Loaded native v70 save cleanly.');
       }
       return MigrationReport(
-        sourceEdition: env.version >= 62
-            ? 'v62'
-            : (env.version == 61
-                ? 'v61'
-                : (env.version == 60
-                    ? 'v60'
-                    : (env.version >= 54
-                        ? 'v52.1'
-                        : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50')))))),
+        sourceEdition: env.version >= 70
+            ? 'v70'
+            : (env.version >= 62
+                ? 'v62'
+                : (env.version == 61
+                    ? 'v61'
+                    : (env.version == 60
+                        ? 'v60'
+                        : (env.version >= 54
+                            ? 'v52.1'
+                            : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50'))))))),
         sourceVersion: env.version,
         state: state,
         notes: notes,

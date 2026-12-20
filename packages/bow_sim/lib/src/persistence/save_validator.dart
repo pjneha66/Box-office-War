@@ -238,6 +238,18 @@ class SaveValidator {
       }
     }
 
+    // v70 Streaming Empire invariants
+    for (final sp in state.v70.sponsorships) {
+      if (!sp.monthlyFeeM.isFinite || sp.monthlyFeeM < 0) {
+        issues.add(ValidationIssue('error', 'Sponsorship #${sp.id} invalid monthly fee.'));
+      }
+    }
+    state.v70.accountingByPlatform.forEach((k, acc) {
+      if (!acc.cashFlowM.isFinite || !acc.accountingProfitM.isFinite || !acc.amortizedContentM.isFinite) {
+        issues.add(ValidationIssue('error', 'Platform accounting $k has non-finite value.'));
+      }
+    });
+
     return issues;
   }
 

@@ -42,6 +42,12 @@ class BusinessAssistantPanel extends StatelessWidget {
     final recentDecisions = prof.decisions.take(6).toList();
     final pendingApprovals = w.empire.pendingApprovals.where((a) => a.role == role).toList();
     final reports = w.empire.reports.take(8).toList();
+    final platId = role == AssistantRole.ott && entityKey.startsWith('ott:')
+        ? (int.tryParse(entityKey.substring(4)) ?? 0)
+        : 0;
+    final altEval = platId > 0
+        ? w.v70.alternativeEvals.where((e) => e.platformId == platId).firstOrNull
+        : null;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
@@ -139,6 +145,74 @@ class BusinessAssistantPanel extends StatelessWidget {
             ],
           ),
         ),
+        if (platId > 0) ...[
+          const SizedBox(height: 10),
+          PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Structured Directive (Assistant 3.0)', style: t.titleMedium),
+                const SizedBox(height: 4),
+                Text(
+                  w.v70.activeDirectivesByPlatform[entityKey]?.isNotEmpty == true
+                      ? 'Active: "${w.v70.activeDirectivesByPlatform[entityKey]}"'
+                      : 'Examples: "Grow to 10M subscribers in 2 years under \$100M annually" or "Focus on theatrical movies".',
+                  style: t.bodySmall?.copyWith(color: c.muted),
+                ),
+                const SizedBox(height: 8),
+                ActionButton(
+                  label: 'Enter Directive',
+                  icon: Icons.edit_note_rounded,
+                  outlined: true,
+                  color: c.ottAccent,
+                  onPressed: () async {
+                    final ctrl = TextEditingController();
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Assign Streaming Directive'),
+                        content: TextField(
+                          controller: ctrl,
+                          maxLines: 3,
+                          decoration: const InputDecoration(hintText: 'Do not produce original movies. Only acquire content and create series.'),
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                          ActionButton(label: 'Apply', onPressed: () => Navigator.pop(ctx, true)),
+                        ],
+                      ),
+                    );
+                    if (ok == true && context.mounted) {
+                      final r = controller.perform((ws) => StreamingEmpireSystem.applyNaturalDirective(
+                            ws,
+                            platformId: platId,
+                            directiveText: ctrl.text,
+                          ));
+                      showFeedback(context, r.ok ? r.message : r.error, error: !r.ok);
+                    }
+                    ctrl.dispose();
+                  },
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (altEval != null) ...[
+          const SizedBox(height: 10),
+          PanelCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('3-Alternative Strategic Comparison', style: t.titleMedium),
+                Text('Problem: ${altEval.problem}', style: t.bodySmall?.copyWith(color: c.gold)),
+                const SizedBox(height: 4),
+                for (final opt in altEval.options) Text('• $opt', style: t.bodySmall),
+                const SizedBox(height: 4),
+                Text('Choice: ${altEval.chosenLabel}', style: t.labelMedium?.copyWith(color: c.good)),
+              ],
+            ),
+          ),
+        ],
         if (pendingApprovals.isNotEmpty) ...[
           const SizedBox(height: 10),
           SectionHeader('Pending approvals', trailing: '${pendingApprovals.length}'),

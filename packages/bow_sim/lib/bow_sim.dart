@@ -33,6 +33,7 @@ export 'src/models/v51_models.dart';
 export 'src/models/v52_models.dart';
 export 'src/models/v61_models.dart';
 export 'src/models/v62_models.dart';
+export 'src/models/v70_models.dart';
 export 'src/models/world_state.dart';
 
 // Pure rule modules
@@ -75,6 +76,7 @@ export 'src/systems/research_lab_system.dart';
 export 'src/systems/shared_audience_system.dart';
 export 'src/systems/social_platform_system.dart';
 export 'src/systems/social_trends_system.dart';
+export 'src/systems/streaming_empire_system.dart';
 export 'src/systems/universe_system.dart';
 export 'src/systems/world_factory.dart';
 export 'src/systems/world_simulation.dart';

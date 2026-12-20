@@ -240,6 +240,77 @@ class GameController extends ChangeNotifier {
     return report;
   }
 
+  /// v70 authoritative smart time-advance helper: steps day-by-day through
+  /// [WorldSimulation.advanceDay] until [stopWhen] triggers (max [maxDays]).
+  Future<AdvanceReport?> advanceUntil(
+    bool Function(WorldState w) stopWhen, {
+    int maxDays = 180,
+  }) async {
+    final s = sim;
+    final w = state;
+    if (s == null || w == null || advancing || w.gameOver) return null;
+    advancing = true;
+    notifyListeners();
+    var days = 0;
+    var paused = false;
+    final startNews = w.news.isEmpty ? 0 : w.news.first.id;
+    for (var i = 0; i < maxDays; i++) {
+      if (!s.advanceDay()) break;
+      days++;
+      if (stopWhen(w)) {
+        paused = true;
+        break;
+      }
+      if (w.autoPauseOnDecisions && w.openDecisions.isNotEmpty) {
+        paused = true;
+        break;
+      }
+    }
+    advancing = false;
+    final newNews = w.news.where((n) => n.id > startNews).length;
+    final report = AdvanceReport(
+      daysAdvanced: days,
+      pausedForDecision: paused,
+      gameOver: w.gameOver,
+      newNewsCount: newNews,
+    );
+    _cue('advance');
+    await _persist();
+    notifyListeners();
+    return report;
+  }
+
+  Future<AdvanceReport?> advanceUntilNextPremiere(int platformId) {
+    final startDay = state?.calendar.dayIndex ?? 0;
+    return advanceUntil((w) => w.programmingSlots.any(
+          (sl) => sl.platformId == platformId && sl.actualPremiereDay >= startDay && sl.actualPremiereDay == w.calendar.dayIndex,
+        ));
+  }
+
+  Future<AdvanceReport?> advanceUntilProductionCompletes() {
+    final activeIds = state?.movies
+            .where((m) =>
+                m.ownerCompanyId == state?.playerCompanyId &&
+                m.phase != ProductionPhase.ready &&
+                m.phase != ProductionPhase.released &&
+                m.phase != ProductionPhase.cancelled)
+            .map((m) => m.id)
+            .toSet() ??
+        <int>{};
+    return advanceUntil(
+      (w) => w.movies.any((m) => activeIds.contains(m.id) && m.phase == ProductionPhase.ready),
+      maxDays: 240,
+    );
+  }
+
+  Future<AdvanceReport?> advanceUntilApprovalNeeded() {
+    final startPending = state?.empire.pendingApprovals.length ?? 0;
+    return advanceUntil(
+      (w) => w.empire.pendingApprovals.length > startPending || w.openDecisions.isNotEmpty,
+      maxDays: 180,
+    );
+  }
+
   void toggleAutoPlay() {
     if (sim == null) return;
     if (autoPlay) {

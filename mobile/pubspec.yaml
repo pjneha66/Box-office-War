@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v62.1.0 — Deep Intelligent Assistants: Full Crew Proposals, Editable Proposals, 8-Step Setup Wizard, OTT Commission/Series/Renewals, Game Deals/DLC, Cinema Booking Reallocation, Finance Refinancing & Periodic Reports."
+description: "Box Office War v70.0.0 — Streaming Empire: OTT Engine 3.0, Title Analytics, 12-Format Content Studio, Global Streaming Wars, 8-Segment Subscriber Economy, Ad Sponsorships, Assistant 3.0 & Redesigned 4-Tab OTT."
 publish_to: 'none'
-version: 62.1.0+111
+version: 70.0.0+120
 
 environment:
   sdk: ^3.5.0
