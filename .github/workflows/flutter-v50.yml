@@ -1,11 +1,11 @@
-name: Flutter & Dart v60 CI
+name: Flutter & Dart v61 CI
 
 on:
   pull_request:
     branches: [main, 'rebuild/**']
   push:
     branches: ['rebuild/**']
-    tags: ['native-v50*', 'native-v51*', 'native-v52*', 'native-v60*']
+    tags: ['native-v50*', 'native-v51*', 'native-v52*', 'native-v60*', 'native-v61*']
   workflow_dispatch:
 
 permissions:
@@ -96,12 +96,12 @@ jobs:
           name: BoxOfficeWar-flutter-apk
           path: dist/${{ env.APK_NAME }}
           retention-days: 30
-      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* / native-v60* tag
-        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52') || startsWith(github.ref, 'refs/tags/native-v60')
+      - name: Publish GitHub Release on native-v50* / native-v51* / native-v52* / native-v60* / native-v61* tag
+        if: startsWith(github.ref, 'refs/tags/native-v50') || startsWith(github.ref, 'refs/tags/native-v51') || startsWith(github.ref, 'refs/tags/native-v52') || startsWith(github.ref, 'refs/tags/native-v60') || startsWith(github.ref, 'refs/tags/native-v61')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
           gh release create "${GITHUB_REF_NAME}" "dist/${APK_NAME}" \
-            --title "${GITHUB_REF_NAME} — Entertainment Empire Simulator (Flutter v${APP_VER})" \
-            --notes "v${APP_VER}: Entertainment Empire Expansion — Autonomous Executive Assistants (8 roles, Manual/Advisory/Autonomous, limits, approval gates, custom task parser & Emergency Stop), Game Development & Publishing Division, Social Media Platform Division, Live Cinema Exhibition Ops, Corporate Subsidiaries with Eliminated Consolidated Accounts & Cash-Conserving Divestitures, Shared IP Registry & Cross-Division Licensing, Technological Era Gating (1900-2032+), v52.1->v60 Save Migration, Empire Command Flutter UI, and full bow_sim v50-v60 regression + 25-50yr stability suite."
+            --title "${GITHUB_REF_NAME} — Intelligent Empire Simulator (Flutter v${APP_VER})" \
+            --notes "v${APP_VER}: Intelligent Empire — Assistant 2.0 (candidate fallback, affordable bundles, unified company budget reservation engine, multi-task manager, per-business management profiles, monthly/annual evaluations & deterministic risk adaptation), Full Autonomous OTT Executive (180-day drought commissioning of original movies/series, renewals, premiere scheduling), Game Studio Assistant 2.0 (multi-size ROI, launches games reliably), Creative Screenplay Studio (diminishing revisions, readings, promote-to-greenlight), Characters & Casting, Cinematic Universe Builder & Phases, Staggered Episode Delivery, Game Publishing/DLC/Remasters, Persistent Social Creators & Organic Trends, Title-Level Cinema Bookings & Shared Audience Competition, Content Research Lab, Trade News Network, Historical Analytics, Focus Modes, v60->v61 save migration, and full bow_sim v50-v61 + 25-50yr CI suite."

@@ -197,6 +197,34 @@ class SaveValidator {
       }
     }
 
+    // v61 Intelligent Empire invariants
+    final v61 = state.v61;
+    for (final r in v61.reservations) {
+      if (!r.immediateM.isFinite || r.immediateM < 0 || !r.futureCommitmentM.isFinite || r.futureCommitmentM < 0) {
+        issues.add(ValidationIssue('error', 'Budget reservation #${r.id} has negative/non-finite amount.'));
+      }
+    }
+    for (final t in v61.tasks) {
+      if (!t.progress.isFinite || t.progress < 0 || t.progress > 1.0) {
+        issues.add(ValidationIssue('error', 'Assistant task #${t.id} invalid progress ${t.progress}.'));
+      }
+    }
+    for (final b in v61.cinemaBookings) {
+      if (b.screens < 0 || b.studioRentalShare < 0 || b.studioRentalShare > 1.0 || !b.grossM.isFinite || b.grossM < 0) {
+        issues.add(ValidationIssue('error', 'Cinema booking #${b.id} invalid screens/share/gross.'));
+      }
+    }
+    for (final cr in v61.creators) {
+      if (!cr.followersM.isFinite || cr.followersM < 0 || !cr.loyalty.isFinite || cr.loyalty < 0 || cr.loyalty > 100) {
+        issues.add(ValidationIssue('error', 'Social creator "${cr.name}" invalid followers/loyalty.'));
+      }
+    }
+    for (final u in v61.universes) {
+      if (!u.continuityScore.isFinite || u.continuityScore < 0 || u.continuityScore > 100) {
+        issues.add(ValidationIssue('error', 'Cinematic universe "${u.name}" invalid continuity score.'));
+      }
+    }
+
     return issues;
   }
 

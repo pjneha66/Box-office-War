@@ -182,6 +182,16 @@ class SeriesSystem {
             s.lifetimeCostM = SimMath.round2(s.lifetimeCostM + weeklyBurn);
           }
         }
+        if (sn.productionDaysLeft > 0) {
+          // v61 staggered episode delivery: mark individual episodes delivered
+          // progressively as production advances instead of all at once!
+          final totalDays = (sn.episodeCount * 5).clamp(21, 90);
+          final elapsedFrac = SimMath.clamp(1.0 - (sn.productionDaysLeft / totalDays), 0.0, 1.0);
+          final deliveredCount = (sn.episodes.length * elapsedFrac).floor();
+          for (var i = 0; i < deliveredCount && i < sn.episodes.length; i++) {
+            sn.episodes[i].delivered = true;
+          }
+        }
         if (sn.productionDaysLeft <= 0) {
           for (final ep in sn.episodes) {
             ep.delivered = true;

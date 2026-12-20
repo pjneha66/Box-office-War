@@ -1700,9 +1700,26 @@ Future<void> main() async {
 
     final cashBefore = w.playerCompany.cashM;
     CinemaOpsSystem.tickWeekly(w);
-    _expect(ops.lastWeekendAttendanceM > 0, 'weekly tick recorded admissions');
-    _expect(ops.lastWeekendRevenueM > 0, 'weekly tick recorded revenue');
-    _expect(w.playerCompany.cashM != cashBefore, 'weekly exhibition settlement flowed through ledger');
+    _expect(w.playerCompany.cashM != cashBefore, 'weekly tick settled through ledger');
+    // Now verify real title-level booking revenue when a movie IS in theaters:
+    final rel = MovieSystem.greenlightMovie(
+      w,
+      companyId: w.playerCompanyId,
+      spec: MovieCreationSpec(title: 'Booking Test Film', genreId: 'action', scale: MovieScale.mid, budgetM: 20, homeMarketId: chain.marketId, targetMarkets: [chain.marketId]),
+    ).value!;
+    rel.phase = ProductionPhase.ready;
+    BoxOfficeSystem.scheduleRelease(
+      w,
+      movieId: rel.id,
+      releaseDay: w.calendar.dayIndex + 1,
+      strategy: ReleaseStrategy.theatricalExclusive,
+      theatricalWindowDays: 45,
+      targetMarkets: [chain.marketId],
+    );
+    WorldSimulation(w).advanceDays(3, respectAutoPause: false);
+    CinemaOpsSystem.tickWeekly(w);
+    _expect(ops.lastWeekendAttendanceM > 0, 'weekly tick recorded admissions from real CinemaBooking');
+    _expect(ops.lastWeekendRevenueM > 0, 'weekly tick recorded revenue from real CinemaBooking');
     _assertWorldClean(w, 'after CinemaOpsSystem weekly tick');
   });
 
@@ -1910,7 +1927,7 @@ Future<void> main() async {
     AssistantSystem.configure(rep.state, AssistantRole.finance, enabled: true, mode: AssistantMode.advisory);
     final enc = SaveEnvelope.exportCode(rep.state);
     final rep2 = SaveMigrations.loadOrMigrate(enc);
-    _expect(rep2.sourceEdition == 'v60' && rep2.sourceVersion == 60, 'exports and reloads as native v60 schema 60');
+    _expect(rep2.sourceEdition == 'v61' && rep2.sourceVersion == 61, 'exports and reloads as native v61 schema 61');
     _expect(rep2.state.empire.gameStudios.length == 1, 'game studio survived round-trip');
     _expect(rep2.state.empire.socialPlatforms.length == 1, 'social platform survived round-trip');
     _expect(rep2.state.empire.assistant(AssistantRole.finance).mode == AssistantMode.advisory, 'assistant profile survived round-trip');
@@ -1968,6 +1985,245 @@ Future<void> main() async {
     final stmt = CorporateSystem.consolidated(w);
     _expect(stmt.cashM.isFinite && stmt.assetsM.isFinite, 'consolidated balance sheet finite after 3yr');
     stdout.writeln('      (3y OmniEmpire: groupCash=${SimMath.formatMoney(stmt.cashM)} · games=${w.empire.gameProjects.length} · ip=${w.empire.ipAssets.length} · subs=${stmt.subsidiaryCount})');
+  });
+
+  // ── v61 Intelligent Empire regression suite ──────────────────────────────
+
+  await _test('v61 [1] AssistantBudgetEngine prevents double-spending & enforces subsidiary cash liquidity', () async {
+    final w = WorldFactory.createWorld(companyName: 'ResCo', origin: CareerOrigin.conglomerate, seed: 'BUD61');
+    final sub = CorporateSystem.foundSubsidiary(w, parentId: w.playerCompanyId, name: 'ThinSub', divisionId: 'games', capitalM: 12.0).value!;
+    final ast = w.empire.assistant(AssistantRole.gameStudio);
+    ast.limits.minCashReserveM = 5.0;
+    w.v61.emergencyLiquidityM = 15.0;
+
+    // Group cash is huge, yet ThinSub itself only has $12M!
+    final subCheck = AssistantBudgetEngine.checkAffordability(
+      w,
+      payerCompanyId: sub.id,
+      profile: ast,
+      immediateM: 15.0,
+    );
+    _expect(!subCheck.ok, 'blocks subsidiary spend exceeding subsidiary cash even when parent is rich');
+
+    // Reserve $30M on parent -> second assistant sees reduced free cash!
+    final freeBefore = AssistantBudgetEngine.freeCashForCompanyM(w, w.playerCompanyId, assistantMinReserveM: 5.0);
+    AssistantBudgetEngine.reserve(
+      w,
+      payerCompanyId: w.playerCompanyId,
+      ownerRoleId: AssistantRole.ott.id,
+      actionKey: 'hold_1',
+      immediateM: 30.0,
+      ttlDays: 10,
+    );
+    final freeAfter = AssistantBudgetEngine.freeCashForCompanyM(w, w.playerCompanyId, assistantMinReserveM: 5.0);
+    _expectClose(freeBefore - freeAfter, 30.0, 0.05, 'reservation reduces free cash for competing assistants');
+    AssistantBudgetEngine.consumeByKey(w, 'hold_1');
+    _expectClose(AssistantBudgetEngine.activeReservedM(w, w.playerCompanyId), 0.0, 0.01, 'consumed reservation releases hold');
+  });
+
+  await _test('v61 [2] Assistant 2.0 multi-task manager, dependencies, structured parser & evaluations', () async {
+    final w = WorldFactory.createWorld(companyName: 'TaskCo', origin: CareerOrigin.conglomerate, seed: 'TSK61');
+    final t1 = AssistantSystem.addTask(w, AssistantRole.ott, name: 'Grow subs', metricId: 'subscribersM', targetValue: 10.0, deadlineDays: 365, priority: 3).value!;
+    final t2 = AssistantSystem.addTask(w, AssistantRole.ott, name: 'Expand global', metricId: 'marketCount', targetValue: 4.0, deadlineDays: 365, dependencyTaskIds: [t1.id]).value!;
+    AssistantSystem.updateTasks(w, AssistantRole.ott);
+    _expect(t2.status == AssistantTaskStatus.blocked, 'dependent task waits on unfinished prerequisite');
+    final parsed = AssistantSystem.parseStructuredTasks(w, AssistantRole.gameStudio, 'Grow annual game revenue by 20% and keep spending under \$75M.');
+    _expect(parsed.ok && parsed.value!.isNotEmpty, 'structured parser creates validated AssistantTasks');
+    _expect(!AssistantSystem.parseStructuredTasks(w, AssistantRole.gameStudio, 'make magic happen').ok, 'vague text rejected');
+    final ev = AssistantSystem.evaluateAssistant(w, AssistantRole.ott, kind: 'monthly', periodLabel: 'Jan 2025');
+    _expect(ev.score >= 5 && ev.score <= 98, 'evaluation produces bounded effectiveness score');
+  });
+
+  await _test('v61 [3] Assistant 2.0 candidate fallback & autonomous Game Studio actually launches games', () async {
+    final w = WorldFactory.createWorld(companyName: 'GameAutoCo', origin: CareerOrigin.conglomerate, seed: 'GAUT61');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 250.0, idempotencyKey: 'gaut_seed');
+    GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'AutoForge', tier: GameStudioTier.mobile);
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(
+      w,
+      AssistantRole.gameStudio,
+      AssistantLimits(dailyLimitM: 40, weeklyLimitM: 80, monthlyLimitM: 120, annualLimitM: 300, maxTransactionM: 35, maxProjectBudgetM: 40, minCashReserveM: 25, maxActiveProjects: 2),
+    );
+    WorldSimulation(w).advanceDays(365 * 2, respectAutoPause: false);
+    _expect(w.empire.gameProjects.isNotEmpty, 'autonomous game assistant actually greenlights projects');
+    final launched = w.empire.gameProjects.where((p) => p.stage.isLive || p.lifetimeRevenueM > 0).length;
+    _expect(launched >= 1, 'autonomous game assistant actually completes and launches >=1 game in 2y (launched=$launched)');
+    stdout.writeln('      (2y AutoForge: projects=${w.empire.gameProjects.length} · launched=$launched)');
+    _assertWorldClean(w, 'after 2y autonomous Game Studio run');
+  });
+
+  await _test('v61 [4] Autonomous OTT Executive commissions original content on drought & respects per-platform profile', () async {
+    final w = WorldFactory.createWorld(companyName: 'OttAutoCo', origin: CareerOrigin.conglomerate, seed: 'OAUT61');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 300.0, idempotencyKey: 'oaut_seed');
+    final plat = w.playerPrimaryPlatform!;
+    AssistantSystem.configureEntityProfile(
+      w,
+      entityKey: 'ott:${plat.id}',
+      label: plat.name,
+      enabled: true,
+      mode: 'autonomous',
+      annualBudgetM: 180.0,
+      policies: {'originals_only', 'weekly_retention', 'auto_renew_hits'},
+    );
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(
+      w,
+      AssistantRole.ott,
+      AssistantLimits(dailyLimitM: 50, weeklyLimitM: 100, monthlyLimitM: 150, annualLimitM: 400, maxTransactionM: 30, maxProjectBudgetM: 40, minCashReserveM: 25),
+    );
+    final mov0 = w.movies.where((m) => m.ownerCompanyId == w.playerCompanyId).length;
+    final ser0 = w.series.where((s) => s.ownerCompanyId == w.playerCompanyId).length;
+    WorldSimulation(w).advanceDays(180, respectAutoPause: false);
+    final mov1 = w.movies.where((m) => m.ownerCompanyId == w.playerCompanyId).length;
+    final ser1 = w.series.where((s) => s.ownerCompanyId == w.playerCompanyId).length;
+    _expect(mov1 > mov0 || ser1 > ser0, 'OTT executive commissioned real original movie/series on drought (movies +${mov1 - mov0}, series +${ser1 - ser0})');
+    _assertWorldClean(w, 'after 180d autonomous OTT executive');
+  });
+
+  await _test('v61 [5] CreativeStudioSystem diminishing revisions, cap, table read, promote & character casting', () async {
+    final w = WorldFactory.createWorld(companyName: 'ScriptCo', origin: CareerOrigin.establishedStudio, seed: 'SCR61');
+    final sp = CreativeStudioSystem.createScript(w, companyId: w.playerCompanyId, title: 'Midnight Express', genreId: 'thriller').value!;
+    final rev1 = CreativeStudioSystem.reviseScript(w, sp.id, mode: 'ending');
+    _expect(rev1.ok && sp.revisionDaysLeft > 0, 'revision consumes time and money');
+    for (var i = 0; i < 6; i++) {
+      sp.revisionDaysLeft = 0;
+      if (sp.revisionsCount < sp.maxRevisions) {
+        _expect(CreativeStudioSystem.reviseScript(w, sp.id, mode: 'dialogue').ok, 'revision ${i + 2} works');
+      }
+    }
+    sp.revisionDaysLeft = 0;
+    _expect(!CreativeStudioSystem.reviseScript(w, sp.id, mode: 'polish').ok, 'revision cap blocks infinite click-spam');
+    _expect(CreativeStudioSystem.conductReading(w, sp.id).ok, 'table read succeeds');
+    final promoted = CreativeStudioSystem.promoteToMovie(w, scriptId: sp.id, scale: MovieScale.mid, budgetM: 22.0);
+    _expect(promoted.ok && sp.linkedMovieId == promoted.value!.id, 'promoted screenplay links to real movie');
+
+    final ch = CreativeStudioSystem.createCharacter(w, companyId: w.playerCompanyId, name: 'Detective Vance', genreSuitability: 'thriller').value!;
+    final actor = w.talent.firstWhere((t) => !t.retired && t.role == TalentRole.leadActor && t.isAvailableOn(w.calendar.dayIndex));
+    final aud = CreativeStudioSystem.runAudition(w, characterId: ch.id, talentId: actor.id, projectMovieId: promoted.value!.id).value!;
+    final cast1 = CreativeStudioSystem.castTalent(w, castingRecordId: aud.id);
+    _expect(cast1.ok && ch.actorTalentId == actor.id, 'casting signs actor to character & movie');
+    _expect(!CreativeStudioSystem.castTalent(w, castingRecordId: aud.id).ok, 'duplicate casting signature blocked');
+  });
+
+  await _test('v61 [6] UniverseSystem phases, story events, crossover rights & staggered series episode delivery', () async {
+    final w = WorldFactory.createWorld(companyName: 'UniCo', origin: CareerOrigin.conglomerate, seed: 'UNI61');
+    final m = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Solar Knight', genreId: 'action', scale: MovieScale.mid, budgetM: 25)).value!;
+    m.worldwideGrossM;
+    m.domesticGrossM = 120.0;
+    final f = FranchiseSystem.createFromHit(w, m);
+    final uni = UniverseSystem.createUniverse(w, companyId: w.playerCompanyId, name: 'Solarverse', initialFranchiseIds: [f.id]).value!;
+    final ph = UniverseSystem.planPhase(w, uni.id, title: 'Phase 1: Origins', budgetTargetM: 200, targetYear: w.calendar.year).value!;
+    _expect(ph.phaseNumber == 1, 'Phase 1 planned');
+    _expect(UniverseSystem.recordStoryEvent(w, uni.id, title: 'First Contact', timelineTag: 'main', continuityImpact: 2.0).ok, 'story event recorded');
+    _expect(UniverseSystem.validateCrossoverRights(w, companyId: w.playerCompanyId, franchiseIds: [f.id]).ok, 'owned franchise passes crossover check');
+    final rival = w.companies.firstWhere((c) => !c.isPlayer && c.isActive && c.parentCompanyId.isEmpty);
+    _expect(!UniverseSystem.validateCrossoverRights(w, companyId: rival.id, franchiseIds: [f.id]).ok, 'unowned franchise fails crossover check');
+
+    // Staggered episode delivery check: after 15 days of shooting a 10-ep series,
+    // some episodes are delivered while finale is NOT yet delivered!
+    final sr = w.talent.firstWhere((t) => !t.retired && t.isAvailableOn(w.calendar.dayIndex));
+    final ser = SeriesSystem.greenlightSeries(w, companyId: w.playerCompanyId, title: 'Staggered Show', genreId: 'drama', format: SeriesFormat.multiSeason, episodeCount: 10, budgetPerEpisodeM: 1.5, releaseStrategy: SeriesReleaseStrategy.weekly, showrunnerId: sr.id).value!;
+    WorldSimulation(w).advanceDays(15, respectAutoPause: false);
+    final sn = ser.currentSeason!;
+    final delivered = sn.episodes.where((e) => e.delivered).length;
+    _expect(delivered > 0 && delivered < sn.episodes.length, 'episodes deliver progressively during production ($delivered/${sn.episodes.length})');
+  });
+
+  await _test('v61 [7] GamePublishingSystem deals, early access guard, DLC & SocialTrendsSystem creators/trends', () async {
+    final w = WorldFactory.createWorld(companyName: 'PubSocCo', origin: CareerOrigin.conglomerate, seed: 'PUB61');
+    final gs = GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'PubWorks', tier: GameStudioTier.mobile).value!;
+    final gp = GameStudioSystem.greenlight(w, studioId: gs.id, spec: const GameProjectSpec(title: 'Star Drift', genreId: 'racing', platforms: ['pc'], monetization: GameMonetization.premium, budgetM: 10.0, teamSize: 10)).value!;
+    _expect(!GamePublishingSystem.openEarlyAccess(w, gp.id).ok, 'early access blocked during concept stage');
+    _expect(GamePublishingSystem.signPublishingDeal(w, projectId: gp.id, publisherCompanyId: w.playerCompanyId, advanceM: 3.0, revenueSharePct: 0.25).ok, 'publishing deal signed');
+    final sim = WorldSimulation(w);
+    for (var i = 0; i < 300 && gp.stage.isPreLaunch; i++) {
+      sim.advanceDay();
+    }
+    _expect(gp.stage.isLive, 'game launched');
+    _expect(GamePublishingSystem.releaseDlc(w, gp.id, dlcTitle: 'Apex Pack', devCostM: 1.5).ok, 'DLC released after launch');
+
+    final sp = SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'BuzzVibe', category: SocialCategory.shortVideo, primaryMarketId: 'us_ca').value!;
+    SocialTrendsSystem.ensureSeedCreators(w);
+    final cr = w.v61.creators.first;
+    _expect(SocialTrendsSystem.signCreator(w, creatorId: cr.id, platformId: sp.id, monthlyFeeM: 0.3).ok, 'creator partnership contract signed');
+    SocialTrendsSystem.recordTrendFromEvent(w, topic: gp.title, kind: 'game', entityId: gp.id, sentiment: 0.85, heat: 78);
+    _expect(SocialTrendsSystem.awarenessLiftForEntity(w, 'game', gp.id) > 0, 'positive viral trend produces bounded organic awareness lift');
+  });
+
+  await _test('v61 [8] Title-level CinemaBookings, SharedAudienceSystem, ResearchLab & Historical Analytics', () async {
+    final w = WorldFactory.createWorld(companyName: 'DistCo', origin: CareerOrigin.conglomerate, seed: 'DST61');
+    final chain = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: chain.id);
+    CinemaOpsSystem.tickWeekly(w);
+    final bookings = w.v61.cinemaBookings.where((b) => b.chainId == chain.id).toList();
+    _expect(bookings.isNotEmpty || w.movies.where((m) => m.inTheaters).isEmpty, 'cinema weekly settlement binds to real title-level CinemaBookings');
+    if (bookings.isNotEmpty) {
+      final b = bookings.first;
+      _expectClose(b.grossM, b.distributorShareM + b.exhibitorShareM, 0.05, 'ticket gross splits cleanly without double counting');
+    }
+    final hr0 = SharedAudienceSystem.theatricalAndOttHeadroom(w, 'us_ca');
+    _expect(hr0 >= 0.72 && hr0 <= 1.0, 'shared audience headroom bounded');
+    final rep = ResearchLabSystem.analyzeMovieConcept(w, title: 'Test Film', genreId: 'scifi', marketId: 'us_ca', scale: MovieScale.mid, budgetM: 25.0);
+    _expect(rep.downsideRevenueM < rep.baseRevenueM && rep.baseRevenueM < rep.upsideRevenueM, 'research lab returns uncertain range');
+    final snap = AnalyticsNewsSystem.recordMonthlySnapshot(w);
+    _expect(snap.day == w.calendar.dayIndex && w.v61.analyticsHistory.isNotEmpty, 'historical analytics snapshot recorded');
+    _assertWorldClean(w, 'after v61 [8]');
+  });
+
+  await _test('v61 [9] SaveMigrations v60 (schema 60) -> v61 (schema 61) preserves assistants without auto-enabling', () async {
+    final w = WorldFactory.createWorld(companyName: 'Mig61', origin: CareerOrigin.conglomerate, seed: 'MIG61');
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.advisory);
+    final raw60 = w.toJson()..['v'] = 60;
+    raw60.remove('v61');
+    final rep = SaveMigrations.loadOrMigrate(jsonEncode(raw60));
+    _expect(rep.sourceEdition == 'v60' && rep.sourceVersion == 60, 'identifies schema 60 as v60');
+    _expect(SaveValidator.isValid(rep.state), 'migrated v61 state valid');
+    _expect(rep.state.empire.assistant(AssistantRole.ott).mode == AssistantMode.advisory, 'existing advisory assistant preserved');
+    _expect(!rep.state.empire.assistant(AssistantRole.gameStudio).enabled, 'disabled assistants stay OFF');
+    _expect(rep.state.v61.entityProfiles.isEmpty, 'no new autonomous entity permissions auto-created');
+  });
+
+  await _test('v61 [10] 3-year intelligent empire run: manual movies + autonomous OTT & Games + social + cinema + news', () async {
+    final w = WorldFactory.createWorld(companyName: 'IntelEmpire', origin: CareerOrigin.conglomerate, seed: 'INT61');
+    w.playerCompany.ledger.earn(TxCategory.equityIssuance, 400.0, idempotencyKey: 'int61_seed');
+    GameStudioSystem.foundStudio(w, companyId: w.playerCompanyId, name: 'Apex Games', tier: GameStudioTier.mobile);
+    SocialPlatformSystem.foundPlatform(w, companyId: w.playerCompanyId, name: 'PulseApp', category: SocialCategory.shortVideo, primaryMarketId: 'us_ca');
+    final ch = w.cinemaChains.firstWhere((c) => c.ownerCompanyId.isEmpty && c.valuationM < w.playerCompany.cashM);
+    CinemaOpsSystem.acquireChain(w, buyerCompanyId: w.playerCompanyId, chainId: ch.id);
+    AssistantSystem.configure(w, AssistantRole.ott, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.configure(w, AssistantRole.gameStudio, enabled: true, mode: AssistantMode.autonomous);
+    AssistantSystem.updateLimits(w, AssistantRole.ott, AssistantLimits(dailyLimitM: 50, weeklyLimitM: 100, monthlyLimitM: 150, annualLimitM: 400, maxTransactionM: 35, maxProjectBudgetM: 45, minCashReserveM: 25));
+    AssistantSystem.updateLimits(w, AssistantRole.gameStudio, AssistantLimits(dailyLimitM: 40, weeklyLimitM: 80, monthlyLimitM: 120, annualLimitM: 300, maxTransactionM: 35, maxProjectBudgetM: 40, minCashReserveM: 25, maxActiveProjects: 2));
+
+    // Player makes a manual movie, dates it once ready, while assistants run OTT & Games!
+    final m = MovieSystem.greenlightMovie(w, companyId: w.playerCompanyId, spec: const MovieCreationSpec(title: 'Director Vision', genreId: 'drama', scale: MovieScale.mid, budgetM: 20)).value!;
+    final sim = WorldSimulation(w);
+    var dated = false;
+    for (var d = 0; d < 365 * 3; d++) {
+      sim.advanceDay();
+      if (!dated && m.phase == ProductionPhase.ready) {
+        final sr = BoxOfficeSystem.scheduleRelease(
+          w,
+          movieId: m.id,
+          releaseDay: w.calendar.dayIndex + 14,
+          strategy: ReleaseStrategy.theatricalExclusive,
+          theatricalWindowDays: 45,
+          targetMarkets: const ['us_ca', 'uk'],
+        );
+        if (!sr.ok) throw StateError('scheduleRelease failed: ${sr.message}');
+        dated = true;
+      }
+      if (dated && m.phase == ProductionPhase.ready && w.calendar.dayIndex > m.plannedReleaseDay + 3) {
+        throw StateError('movie stayed ready past plannedReleaseDay=${m.plannedReleaseDay} at day=${w.calendar.dayIndex} (inTheaters=${m.inTheaters})');
+      }
+    }
+    _assertWorldClean(w, 'after 3yr intelligent empire run');
+    _expect(m.phase == ProductionPhase.released, 'manual movie completed and released (phase=${m.phase.id})');
+    _expect(w.empire.gameProjects.isNotEmpty, 'autonomous games active');
+    _expect(w.v61.analyticsHistory.length >= 30, 'historical monthly analytics snapshots recorded');
+    _expect(w.v61.evaluations.isNotEmpty, 'monthly/annual assistant evaluations recorded');
+    final launchedGames = w.empire.gameProjects.where((g) => g.stage.isLive || g.lifetimeRevenueM > 0).length;
+    stdout.writeln('      (3y IntelEmpire: cash=${SimMath.formatMoney(w.playerCompany.cashM)} · games=${w.empire.gameProjects.length} (launched=$launchedGames) · snaps=${w.v61.analyticsHistory.length} · evals=${w.v61.evaluations.length} · articles=${w.v61.articles.length})');
   });
 
   stdout.writeln('\n=== Summary: $_passed passed, $_failed failed ===');

@@ -19,6 +19,7 @@ import 'series.dart';
 import 'talent.dart';
 import 'v51_models.dart';
 import 'v52_models.dart';
+import 'v61_models.dart';
 
 class ScreenplayOpportunity {
   ScreenplayOpportunity({
@@ -147,6 +148,7 @@ class WorldState {
     int? lastPrivateRoundDay,
     int? lastAdCampaignDay,
     EmpireState? empire,
+    IntelligentEmpireState? v61,
   })  : companies = List.of(companies ?? const []),
         movies = List.of(movies ?? const []),
         series = List.of(series ?? const []),
@@ -180,11 +182,12 @@ class WorldState {
         records = records ?? IndustryRecords(),
         lastPrivateRoundDay = lastPrivateRoundDay ?? -999,
         lastAdCampaignDay = lastAdCampaignDay ?? -999,
-        empire = empire ?? EmpireState() {
+        empire = empire ?? EmpireState(),
+        v61 = v61 ?? IntelligentEmpireState() {
     rebuildIndexes();
   }
 
-  static const int currentSchemaVersion = 60;
+  static const int currentSchemaVersion = 61;
 
   final GameCalendar calendar;
   final SeededRng rng;
@@ -246,6 +249,11 @@ class WorldState {
   /// v60 entertainment-empire expansion state (assistants, games, social,
   /// cinema operations, subsidiaries & IP registry).
   final EmpireState empire;
+
+  /// v61 intelligent-empire expansion state (Assistant 2.0 tasks/evaluations/
+  /// reservations/entity profiles, creative studio, characters, universes,
+  /// publishing, social trends, cinema bookings, news & historical analytics).
+  final IntelligentEmpireState v61;
 
   // Fast O(1) lookup indexes (rebuilt on load / structural add)
   final Map<String, CompanyEntity> _companyIdx = {};
@@ -468,6 +476,7 @@ class WorldState {
         'lpr': lastPrivateRoundDay,
         'lac': lastAdCampaignDay,
         'emp': empire.toJson(),
+        'v61': v61.toJson(),
       };
 
   factory WorldState.fromJson(Map<String, dynamic> j) {
@@ -574,6 +583,10 @@ class WorldState {
           ? EmpireState.fromJson((j['emp'] as Map<dynamic, dynamic>)
               .map((k, v) => MapEntry(k.toString(), v)))
           : EmpireState(),
+      v61: j['v61'] is Map
+          ? IntelligentEmpireState.fromJson((j['v61'] as Map<dynamic, dynamic>)
+              .map((k, v) => MapEntry(k.toString(), v)))
+          : IntelligentEmpireState(),
     );
   }
 }

@@ -1,7 +1,7 @@
 name: box_office_war_native
-description: "Box Office War v60 — Entertainment Empire: Games, Social Platforms, Cinema Operations, Corporate Subsidiaries, Shared IP Registry & Autonomous Executive Assistants."
+description: "Box Office War v61.0.0 — Intelligent Empire: Assistant 2.0, Creative Script Studio, Characters & Casting, Cinematic Universes, Publishing, Social Trends, Cinema Bookings & Analytics."
 publish_to: 'none'
-version: 60.0.0+90
+version: 61.0.0+100
 
 environment:
   sdk: ^3.5.0

@@ -72,17 +72,22 @@ class SaveMigrations {
       } else if (env.version == 53) {
         notes.add('Upgraded v52.0 save cleanly to v52.1 (additive artwork, cohort & contract fields defaulted).');
       } else if (env.version < 60) {
-        notes.add('Upgraded v${env.version} save cleanly to v60 (schema ${WorldState.currentSchemaVersion}): '
-            'assistants default OFF, entertainment-empire divisions and state initialized.');
+        notes.add('Upgraded v${env.version} save cleanly to v61 (schema ${WorldState.currentSchemaVersion}): '
+            'assistants default OFF, entertainment-empire and v61 intelligent-empire state initialized without new permissions.');
+      } else if (env.version == 60) {
+        notes.add('Upgraded v60 save cleanly to v61 (schema ${WorldState.currentSchemaVersion}): '
+            'existing assistants preserved; no new autonomous permissions auto-enabled.');
       } else {
-        notes.add('Loaded native v60 save cleanly.');
+        notes.add('Loaded native v61 save cleanly.');
       }
       return MigrationReport(
-        sourceEdition: env.version >= 60
-            ? 'v60'
-            : (env.version >= 54
-                ? 'v52.1'
-                : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50')))),
+        sourceEdition: env.version >= 61
+            ? 'v61'
+            : (env.version == 60
+                ? 'v60'
+                : (env.version >= 54
+                    ? 'v52.1'
+                    : (env.version == 53 ? 'v52' : (env.version == 52 ? 'v51.1' : (env.version == 51 ? 'v51' : 'v50'))))),
         sourceVersion: env.version,
         state: state,
         notes: notes,

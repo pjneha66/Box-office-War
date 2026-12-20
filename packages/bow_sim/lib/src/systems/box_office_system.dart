@@ -28,6 +28,8 @@ import 'gameplay_systems.dart';
 import 'movie_system.dart';
 import 'rights_system.dart';
 import 'rules_box_office.dart';
+import 'shared_audience_system.dart';
+import 'social_trends_system.dart';
 import 'talent_negotiation_system.dart';
 
 class BoxOfficeSystem {
@@ -234,7 +236,10 @@ class BoxOfficeSystem {
             title: contentTitle,
             eligibleTerritories: contentTitle.availableTerritories,
             isExclusive: true,
-            marketingAwareness: m.marketing.awareness,
+            marketingAwareness: SimMath.clamp(
+              m.marketing.awareness + SocialTrendsSystem.awarenessLiftForEntity(state, 'movie', m.id),
+              0.0,
+              0.99),
             marketingAnticipation: m.marketing.interest,
             talentStarPowerSum: starSum,
             franchiseMultiplier: franMult,
@@ -471,7 +476,10 @@ class BoxOfficeSystem {
           genreTrend: state.economy.genreTrends[m.genreId] ?? 1.0,
           languageFit: langFit,
           starPowerSum: starPower,
-          marketingAwareness: m.marketing.awareness,
+          marketingAwareness: SimMath.clamp(
+              m.marketing.awareness + SocialTrendsSystem.awarenessLiftForEntity(state, 'movie', m.id),
+              0.0,
+              0.99),
           audienceInterest: m.marketing.interest,
           socialSentiment: m.marketing.sentiment,
           advanceBookingsBoost: (m.marketing.advanceBookingsM / (m.budgetM.clamp(4, 250) * 0.4)).clamp(0, 0.42),
@@ -515,7 +523,8 @@ class BoxOfficeSystem {
 
     pendingEntries.forEach((marketId, entries) {
       final totalReq = marketReqTotal[marketId] ?? 0.0;
-      final remaining = AudienceCohortSystem.remainingAttentionHours(state, marketId);
+      final sharedHeadroom = SharedAudienceSystem.theatricalAndOttHeadroom(state, marketId);
+      final remaining = AudienceCohortSystem.remainingAttentionHours(state, marketId) * sharedHeadroom;
       final attnScale = totalReq > 0.0001 ? SimMath.clamp(remaining / totalReq, 0.0, 1.0) : 1.0;
       final consumed = totalReq * attnScale;
       AudienceCohortSystem.consumeAttentionHours(state, marketId, consumed);

@@ -10,14 +10,17 @@ import 'dart:convert';
 import '../core/math_utils.dart';
 import '../models/enums.dart';
 import '../models/world_state.dart';
+import 'analytics_news_system.dart';
 import 'assistant_system.dart';
 import 'audience_cohort_system.dart';
 import 'box_office_system.dart';
 import 'charts_system.dart';
 import 'cinema_ops_system.dart';
 import 'content_lifecycle_system.dart';
+import 'creative_studio_system.dart';
 import 'finance_system.dart';
 import 'franchise_system.dart';
+import 'game_publishing_system.dart';
 import 'game_studio_system.dart';
 import 'ip_registry_system.dart';
 import 'gameplay_systems.dart';
@@ -27,10 +30,13 @@ import 'ott_system.dart';
 import 'rights_system.dart';
 import 'rival_ai_system.dart';
 import 'series_system.dart';
+import 'shared_audience_system.dart';
 import 'social_platform_system.dart';
+import 'social_trends_system.dart';
 import 'strategic_rival_system.dart';
 import 'talent_events_awards_system.dart';
 import 'talent_negotiation_system.dart';
+import 'universe_system.dart';
 import 'windows_synergy_system.dart';
 import 'world_factory.dart';
 
@@ -72,6 +78,8 @@ class WorldSimulation {
     OttSystem.tickDaily(state);
     GameStudioSystem.tickDaily(state);
     SocialPlatformSystem.tickDaily(state);
+    CreativeStudioSystem.tickDaily(state);
+    SharedAudienceSystem.tickDaily(state);
     TalentAwardsEventsSystem.tickFestivalsDaily(state);
     AssistantSystem.tickDaily(state);
     _expireDecisions(state);
@@ -100,13 +108,17 @@ class WorldSimulation {
       OttSystem.tickMonthly(state);
       GameStudioSystem.tickMonthly(state);
       GameStudioSystem.tickMonthlyMarketing(state);
+      GamePublishingSystem.tickMonthly(state);
       SocialPlatformSystem.tickMonthly(state);
+      SocialTrendsSystem.tickMonthly(state);
       IpRegistrySystem.tickMonthly(state);
       FinanceSystem.tickMonthly(state);
       TalentAwardsEventsSystem.tickEconomyMonthly(state);
       TalentNegotiationSystem.tickCareerEventsMonthly(state);
       TalentAwardsEventsSystem.tickAwardsForMonth(state, date.month);
+      AnalyticsNewsSystem.tickMonthlyRivalMoves(state);
       AssistantSystem.tickMonthly(state);
+      AnalyticsNewsSystem.recordMonthlySnapshot(state);
       _closeMonthlyLedgers();
       _checkObjectives();
       ChartsSystem.resetPeriod(state, monthly: true);
@@ -126,6 +138,7 @@ class WorldSimulation {
       _refreshMarketShares(); // Capture final partial-week box office before reset!
       TalentAwardsEventsSystem.tickYearlyTalentAging(state);
       FranchiseSystem.tickYearly(state);
+      UniverseSystem.tickYearly(state);
       _closeYearlyLedgers();
       for (final c in state.companies) {
         c.ytdBoxOfficeM = 0.0;

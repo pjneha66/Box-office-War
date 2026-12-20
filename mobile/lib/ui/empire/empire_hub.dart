@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 import '../../services/game_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common_widgets.dart';
+import '../v61/intel_and_trends_views.dart';
+import '../v61/intelligent_empire_views.dart';
 import 'assistant_views.dart';
 import 'corporate_ip_views.dart';
 import 'divisions_views.dart';
@@ -47,11 +49,15 @@ class _EmpireHubViewState extends State<EmpireHubView> {
           labels: const [
             'Overview',
             'Assistants',
+            'Tasks+',
+            'Creative',
             'Games',
             'Social',
             'Cinemas',
             'Corporate',
             'IP & Eras',
+            'Intel',
+            'Analytics',
           ],
           selectedIndex: _section,
           accentColor: context.bow.gold,
@@ -61,11 +67,15 @@ class _EmpireHubViewState extends State<EmpireHubView> {
         Expanded(
           child: switch (_section) {
             1 => AssistantsView(controller: widget.controller),
-            2 => GameStudiosView(controller: widget.controller),
-            3 => SocialPlatformsView(controller: widget.controller),
-            4 => CinemaOpsView(controller: widget.controller),
-            5 => CorporateGroupView(controller: widget.controller),
-            6 => IpAndErasView(controller: widget.controller),
+            2 => AssistantTasksAndProfilesView(controller: widget.controller),
+            3 => CreativeStudioAndUniverseView(controller: widget.controller),
+            4 => GameStudiosView(controller: widget.controller),
+            5 => SocialPlatformsView(controller: widget.controller),
+            6 => CinemaOpsView(controller: widget.controller),
+            7 => CorporateGroupView(controller: widget.controller),
+            8 => IpAndErasView(controller: widget.controller),
+            9 => ResearchAndBookingsView(controller: widget.controller),
+            10 => NewsAndAnalyticsView(controller: widget.controller),
             _ => _buildOverview(context, w),
           },
         ),
@@ -241,38 +251,65 @@ class _EmpireHubViewState extends State<EmpireHubView> {
               onPressed: () => setState(() => _section = 1),
             ),
             ActionButton(
+              label: 'Tasks+',
+              icon: Icons.checklist_rounded,
+              outlined: true,
+              color: c.gold,
+              onPressed: () => setState(() => _section = 2),
+            ),
+            ActionButton(
+              label: 'Creative',
+              icon: Icons.auto_stories_rounded,
+              outlined: true,
+              color: c.ottAccent,
+              onPressed: () => setState(() => _section = 3),
+            ),
+            ActionButton(
               label: 'Game Studios',
               icon: Icons.sports_esports_rounded,
               outlined: true,
               color: c.ottAccent,
-              onPressed: () => setState(() => _section = 2),
+              onPressed: () => setState(() => _section = 4),
             ),
             ActionButton(
               label: 'Social Apps',
               icon: Icons.forum_rounded,
               outlined: true,
               color: c.good,
-              onPressed: () => setState(() => _section = 3),
+              onPressed: () => setState(() => _section = 5),
             ),
             ActionButton(
               label: 'Cinema Ops',
               icon: Icons.theaters_rounded,
               outlined: true,
               color: c.gold,
-              onPressed: () => setState(() => _section = 4),
+              onPressed: () => setState(() => _section = 6),
             ),
             ActionButton(
               label: 'Corporate',
               icon: Icons.account_tree_rounded,
               outlined: true,
-              onPressed: () => setState(() => _section = 5),
+              onPressed: () => setState(() => _section = 7),
             ),
             ActionButton(
               label: 'IP & Eras',
               icon: Icons.auto_awesome_rounded,
               outlined: true,
               color: c.gold,
-              onPressed: () => setState(() => _section = 6),
+              onPressed: () => setState(() => _section = 8),
+            ),
+            ActionButton(
+              label: 'Intel & Trends',
+              icon: Icons.biotech_rounded,
+              outlined: true,
+              onPressed: () => setState(() => _section = 9),
+            ),
+            ActionButton(
+              label: 'Analytics',
+              icon: Icons.query_stats_rounded,
+              outlined: true,
+              color: c.good,
+              onPressed: () => setState(() => _section = 10),
             ),
           ],
         ),

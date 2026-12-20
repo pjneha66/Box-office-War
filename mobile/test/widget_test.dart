@@ -72,7 +72,7 @@ void main() {
       await tester.tap(empire.first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 120));
-      for (final sec in ['Assistants', 'Games', 'Social', 'Cinemas', 'Corporate', 'IP & Eras', 'Overview']) {
+      for (final sec in ['Assistants', 'Tasks+', 'Creative', 'Games', 'Social', 'Cinemas', 'Corporate', 'IP & Eras', 'Intel', 'Analytics', 'Overview']) {
         final sf = find.text(sec).hitTestable();
         if (sf.evaluate().isNotEmpty) {
           await tester.tap(sf.first);
