@@ -59,7 +59,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
     for (final chip in ['Productions', 'Calendar', 'Acquire', 'Library']) {
-      final f = find.text(chip);
+      final f = find.text(chip).hitTestable();
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
         await tester.pump();
@@ -70,14 +70,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 90));
     for (final chip in ['Markets', 'Analytics', 'Finances']) {
-      final f = find.text(chip);
+      final f = find.text(chip).hitTestable();
       if (f.evaluate().isNotEmpty) {
         await tester.tap(f.first);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 80));
       }
     }
-    await tester.tap(find.text('Assistant').first);
+    await tester.tap(find.text('Assistant').hitTestable().first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('Quick Setup'), findsWidgets);

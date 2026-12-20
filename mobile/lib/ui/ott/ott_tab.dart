@@ -155,15 +155,45 @@ class _OttTabState extends State<OttTab> {
         if (_previewMode)
           Expanded(child: _buildStorefrontPreview(context, w, plat))
         else ...[
-          SubTabRail(
-            labels: const [
-              'Overview',
-              'Content',
-              'Growth',
-              'Assistant',
-            ],
-            selectedIndex: _sub,
-            onSelected: (i) => setState(() => _sub = i),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                for (final entry in const [(0, 'Overview'), (1, 'Content'), (2, 'Growth'), (3, 'Assistant')]) ...[
+                  if (entry.$1 > 0) const SizedBox(width: 6),
+                  Expanded(
+                    child: Material(
+                      color: _sub == entry.$1 ? context.bow.ottAccent : context.bow.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => setState(() => _sub = entry.$1),
+                        child: Container(
+                          height: 44,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          alignment: Alignment.center,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              entry.$2,
+                              maxLines: 1,
+                              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    color: _sub == entry.$1
+                                        ? (ThemeData.estimateBrightnessForColor(context.bow.ottAccent) == Brightness.dark
+                                            ? Colors.white
+                                            : Colors.black)
+                                        : context.bow.text,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           const SizedBox(height: 4),
           Expanded(
